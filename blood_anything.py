@@ -2067,9 +2067,10 @@ def cmd_doctor(_args):
     try:
         supported = check_compiler()
         print(f"compiler check: supported ({supported}, backend {BLOOD_BACKEND_VERSION}, stdlib profile {stdlib_profile(supported)['text_push_i64']})")
+        return 0
     except BaseException as error:
         print(f"compiler check: unsupported ({error})")
-    return 0
+        return 1
 
 
 def record_one(project, unit, extra, adapter=None, timeout=60):
