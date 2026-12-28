@@ -2426,7 +2426,7 @@ def find_py_function(project, info):
 
 
 JS_TOKEN_RE = re.compile(
-    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|[+\-*/%<>!?:=(),;.{}&|]))"
+    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|\+\+|--|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}&|]))"
 )
 
 
@@ -2523,7 +2523,55 @@ class JsParser:
             if self.accept("else"):
                 orelse = self.branch()
             return ast.If(test=cond, body=body, orelse=orelse)
+        if self.accept("for"):
+            return self.for_statement()
+        kind, name = self.peek()
+        if kind == "id":
+            self.next()
+            if self.accept("="):
+                expr = self.expression()
+                self.accept(";")
+                return ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr)
+            aug = {"+=": ast.Add, "-=": ast.Sub, "*=": ast.Mult, "/=": ast.Div}
+            for token, op in aug.items():
+                if self.accept(token):
+                    expr = self.expression()
+                    self.accept(";")
+                    if token == "/=":
+                        raise UnsupportedDraft("unsupported JS augmented division")
+                    return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
+            raise UnsupportedDraft("unsupported JS statement")
         raise UnsupportedDraft("unsupported JS statement")
+
+    def for_statement(self):
+        self.expect("(")
+        if self.accept("let") or self.accept("const") or self.accept("var"):
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad JS loop variable")
+            if self.accept("of"):
+                iter_expr = self.expression()
+                self.expect(")")
+                body = self.branch()
+                target = self.param_map.get(name, name)
+                return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=iter_expr, body=body)
+            if not self.accept("="):
+                raise UnsupportedDraft("unsupported JS for loop")
+            start = self.expression()
+            self.expect(";")
+            cond = self.expression()
+            self.expect(";")
+            pkind, post = self.next()
+            if pkind != "id" or post != name or not self.accept("++"):
+                raise UnsupportedDraft("unsupported JS for post statement")
+            self.expect(")")
+            target = self.param_map.get(name, name)
+            if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], ast.Lt) and isinstance(cond.left, ast.Name) and cond.left.id == target):
+                raise UnsupportedDraft("unsupported JS for condition")
+            stop = cond.comparators[0]
+            body = self.branch()
+            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
+        raise UnsupportedDraft("unsupported JS for loop")
 
     def branch(self):
         if self.accept("{"):

@@ -558,6 +558,27 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:add_c", "app:add_rs", "app:clamp_c", "app:clamp_rs"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_js_draft_translates_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function sumTo(n) {\n  let total = 0;\n  for (let i = 0; i < n; i++) {\n    total += i;\n  }\n  return total;\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:sumTo"])
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["drafted"], ["app:sumTo"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_draft_translates_python_loops_and_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
