@@ -87,6 +87,25 @@ class SemanticEdgeTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
 
+    def test_blood_version_cache_detects_compiler_upgrade_at_same_path(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "blood"
+            fake.write_text("#!/bin/sh\necho 'blood 0.0.24'\n")
+            fake.chmod(0o755)
+            old_bin = ba.blood_bin
+            ba.blood_bin = lambda: str(fake)
+            ba._BLOOD_VERSION_CACHE.clear()
+            try:
+                self.assertEqual(ba.blood_version(), "0.0.24")
+                fake.write_text("#!/bin/sh\necho 'blood 0.0.25'\n")
+                stat = fake.stat()
+                os.utime(fake, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+                self.assertEqual(ba.blood_version(), "0.0.25")
+            finally:
+                ba.blood_bin = old_bin
+                ba._BLOOD_VERSION_CACHE.clear()
+
     def test_doctor_fails_when_blood_compiler_is_unsupported(self):
         import argparse
         import contextlib
