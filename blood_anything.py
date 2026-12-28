@@ -2222,7 +2222,10 @@ def cmd_transfuse(args):
         raise SystemExit("no Python or JavaScript functions found and no .blood-anything/adapter present")
     prepared = 0
     skipped = {}
+    only = getattr(args, "only", None)
     python_targets = units if update_existing else [u for u in units if u["key"] not in state["units"]]
+    if only:
+        python_targets = [u for u in python_targets if u["key"] == only]
     if python_targets:
         infos, reasons = record_python_units(project, python_targets, extra, timeout)
         for unit in python_targets:
@@ -2231,7 +2234,7 @@ def cmd_transfuse(args):
                 prepared += 1
             else:
                 skipped[unit["key"]] = reasons.get(unit["key"], "skipped")
-    js_infos, js_reasons = record_js_units(project, extra, timeout)
+    js_infos, js_reasons = record_js_units(project, extra, timeout, only={only} if only else None)
     for key, info in js_infos.items():
         if not update_existing and key in state["units"]:
             continue
@@ -2240,7 +2243,7 @@ def cmd_transfuse(args):
     skipped.update(js_reasons)
     g_infos = {}
     if adapter:
-        g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout)
+        g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout, only=only)
         for key, info in g_infos.items():
             if not update_existing and key in state["units"]:
                 continue
@@ -2250,8 +2253,11 @@ def cmd_transfuse(args):
         record_adapter_meta(project, state, adapter)
     if update_existing:
         discovered = {u["key"] for u in units} | set(js_infos) | set(g_infos)
-        state["units"] = {k: v for k, v in state["units"].items() if k in discovered}
-        state["skipped"] = skipped
+        if only:
+            state["skipped"].update(skipped)
+        else:
+            state["units"] = {k: v for k, v in state["units"].items() if k in discovered}
+            state["skipped"] = skipped
     else:
         state["skipped"].update(skipped)
     save_state(project, state)
@@ -4964,6 +4970,7 @@ def main(argv=None):
     transfuse.add_argument("--inputs")
     transfuse.add_argument("--adapter", help="adapter command for other languages")
     transfuse.add_argument("--refresh", action="store_true")
+    transfuse.add_argument("--only", help="record only this unit key (module:func)")
     transfuse.add_argument("--timeout", type=float, default=60)
     gate = sub.add_parser("gate", help="verify the Blood port against recorded and held-out behavior")
     gate.add_argument("project")
