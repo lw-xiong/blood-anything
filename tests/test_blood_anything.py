@@ -63,6 +63,36 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:tag"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_records_and_gates_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function doubled(xs) {\n  const out = [];\n  for (const x of xs) {\n    out.push(x * 2);\n  }\n  return out;\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:doubled"], reasons)
+            self.assertEqual(infos["app:doubled"]["arg_types"], ["list<i64>"])
+            self.assertEqual(infos["app:doubled"]["return_type"], "list<i64>")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            port.write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_doubled(a0: Vec<i64>) -> Vec<i64> {\n"
+                "    let out = Vec.new<i64>()\n"
+                "    for x in a0 {\n"
+                "        out.push(x * 2)\n"
+                "    }\n"
+                "    out\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_js_draft_translates_case_methods(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
