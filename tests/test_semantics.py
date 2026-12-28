@@ -87,6 +87,49 @@ class SemanticEdgeTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
 
+    def test_generic_adapter_supports_list_and_map_signatures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            adapter = project / ".blood-anything/adapter"
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            adapter.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "mode = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+                "if mode == 'list':\n"
+                "    print(json.dumps({'units': [\n"
+                "        {'key': 'calc:total', 'params': [{'name': 'xs', 'type': 'list<i64>'}], 'returns': 'i64'},\n"
+                "        {'key': 'calc:pick', 'params': [{'name': 'm', 'type': 'map<str, i64>'}, {'name': 'key', 'type': 'str'}], 'returns': 'i64'},\n"
+                "    ]}))\n"
+                "else:\n"
+                "    for line in sys.stdin:\n"
+                "        if not line.strip(): continue\n"
+                "        req = json.loads(line); args = req['args']\n"
+                "        value = sum(args[0]) if req['key'] == 'calc:total' else args[0].get(args[1], -1)\n"
+                "        print(json.dumps({'id': req['id'], 'ok': True, 'value': value}))\n"
+            )
+            adapter.chmod(0o755)
+            command = ba.adapter_command(project)
+            state = ba.new_state("transfuse")
+            units = ba.generic_units(project, command, 30)
+            infos, reasons = ba.record_generic(project, command, {}, timeout=30)
+            self.assertEqual(sorted(infos), ["calc:pick", "calc:total"], reasons)
+            ba.record_adapter_meta(project, state, command)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            total_fn = state["units"]["calc:total"]["blood_fn"]
+            pick_fn = state["units"]["calc:pick"]["blood_fn"]
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                f"pub fn {total_fn}(xs: Vec<i64>) -> i64 {{\n"
+                "    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    total\n}\n\n"
+                f"pub fn {pick_fn}(m: Map<str, i64>, key: str) -> i64 {{\n"
+                "    m.get(key) ?? (-1)\n}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=9), 0)
+
     def test_blood_0_0_26_stdlib_profile_is_registered(self):
         self.assertEqual(ba.BLOOD_BACKEND_VERSION, "0.0.26")
         self.assertIn("0.0.26", ba.STDLIB_PROFILES)
