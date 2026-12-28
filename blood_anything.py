@@ -1116,7 +1116,7 @@ def blood_literal(value):
         return "[" + ", ".join(blood_literal(item) for item in value) + "]"
     if isinstance(value, tuple):
         return "(" + ", ".join(blood_literal(item) for item in value) + ")"
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("$", "$$")
     return f'"{escaped}"'
 
 
