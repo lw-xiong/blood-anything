@@ -182,7 +182,7 @@ blood-anything gate examples/godemo
 - **Coverage**: `coverage` reports discovered, recorded, skipped and missing units with reasons.
 - **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib`, and writes `.blood-anything/bridge.py` (ctypes wrapper). Only `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` signatures without recorded exceptions are exported; others are reported as skipped.
 - **TypeScript**: `.ts` and `.mts` modules are discovered, scanned, recorded, drafted and gated through the JavaScript backend using Node's native type stripping (Node 22.18+). TypeScript parameter annotations drive per-argument sampling, and JavaScript functions with mixed argument types are sampled per position as well.
-- **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array.
+- **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 - Python keyword-only parameters record and replay positionally in Blood; variadic parameters and constructors are skipped.
