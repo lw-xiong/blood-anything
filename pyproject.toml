@@ -1,6 +1,6 @@
 [project]
 name = "blood-anything"
-version = "0.2.1"
+version = "0.2.2"
 description = "Move code into Blood, verified against the original. Bleed one hot function or transfuse the whole project."
 readme = "README.md"
 license = "MIT"

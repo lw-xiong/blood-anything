@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-29
+
+### feat: JavaScript drafts and setup-agent alias
+
+- `draft` now translates simple JavaScript functions (function and arrow exports, arithmetic, comparisons, booleans, locals, early-return ifs, ternaries, string methods, Math.abs/min/max) to Blood, verified by the gate.
+- `setup` accepts the `setup-agent` alias.
+
+
 ## [0.2.1] - 2026-12-29
 
 ### feat: surpass combined migration features
@@ -50,7 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.2...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
+[0.2.2]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.2
