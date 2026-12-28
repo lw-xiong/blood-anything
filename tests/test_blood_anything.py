@@ -898,6 +898,8 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(diag[0]["category"], "syntax")
             self.assertEqual(diag[0]["unit"], "app:double")
             self.assertEqual(diag[0]["blood_fn"], fn_name)
+            self.assertEqual(diag[0]["source_file"], "app.py")
+            self.assertEqual(diag[0]["source_func"], "double")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 code = ba.cmd_upgrade(argparse.Namespace(project=str(project), repair=True, json=True, timeout=120, held_out=4, seed=1))
