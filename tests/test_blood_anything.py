@@ -42,6 +42,27 @@ class JavaScriptTests(unittest.TestCase):
             (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\npub fn app_slow(a0: i64) -> i64 {\n    a0 * 2\n}\n")
             self.assertEqual(ba.run_gate(project, state), 0)
 
+    def test_js_draft_translates_template_literals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function tag(name, n) {\n  return `hi ${name} x${n + 1}`;\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:tag"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_js_bleed_unit(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
