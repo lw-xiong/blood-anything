@@ -8,7 +8,7 @@
 [![Version](https://img.shields.io/badge/version-v0.2.12-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-c1121f)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
-[![Blood 0.0.25](https://img.shields.io/badge/blood-0.0.25-c1121f)](https://github.com/anomalyco/blood)
+[![Blood 0.0.26](https://img.shields.io/badge/blood-0.0.26-c1121f)](https://github.com/anomalyco/blood)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 [![GitHub stars](https://img.shields.io/github/stars/lw-xiong/blood-anything?color=c1121f)](https://github.com/lw-xiong/blood-anything/stargazers)
 
@@ -194,7 +194,7 @@ blood-anything gate examples/godemo
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 - Python keyword-only parameters record and replay positionally in Blood. Static and class methods draft like functions (the implicit first parameter is dropped); instance methods draft only when their body avoids instance state such as `self.base`. Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
 
-A permanent regression corpus lives under `corpus/` and is gated by `tests/test_corpus.py`; semantic tests cover integer boundaries, floats, strings, lists, maps and exceptions. Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
+A permanent regression corpus lives under `corpus/` and is gated by `tests/test_corpus.py`; semantic tests cover integer boundaries, floats, strings, lists, maps and exceptions. Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24, tested 0.0.24 through 0.0.26) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
 
 Not yet: tuple arguments, constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
