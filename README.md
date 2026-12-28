@@ -185,6 +185,7 @@ blood-anything gate examples/godemo
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
+- Python keyword-only parameters record and replay positionally in Blood; variadic parameters and constructors are skipped.
 
 Not yet: classes and methods, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for string/array/map types or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
