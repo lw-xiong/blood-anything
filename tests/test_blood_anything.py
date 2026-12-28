@@ -238,6 +238,9 @@ class HelperTests(unittest.TestCase):
     def test_type_name(self):
         self.assertEqual(ba.type_name(True), "bool")
         self.assertEqual(ba.type_name(1), "i64")
+        self.assertEqual(ba.type_name(2 ** 63 - 1), "i64")
+        self.assertIsNone(ba.type_name(2 ** 63))
+        self.assertIsNone(ba.type_name(-(2 ** 63) - 1))
         self.assertEqual(ba.type_name(1.0), "f64")
         self.assertEqual(ba.type_name("x"), "str")
         self.assertEqual(ba.type_name([1, 2]), "list<i64>")
