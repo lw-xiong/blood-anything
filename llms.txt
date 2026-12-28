@@ -64,7 +64,7 @@ A pass covers recorded cases and held-out inputs for that seed. It is not a proo
 - Any other language through an adapter at `.blood-anything/adapter` (see docs/adapters.md). A Go example is in examples/godemo.
 - Exception cases recorded by exception class name and replayed as Blood tests.
 - Source and adapter hashes, timeouts on every external command, subprocess Python recorder.
-- Python/JavaScript/TypeScript/Go/Rust/C draft translator (Python and Go loop drafts included), mutation testing, seeded fuzzing, coverage report, process benchmark, contracts, C ABI bridge with Python ctypes wrapper, MCP stdio server, and agent setup.
+- Python/JavaScript/TypeScript/Go/Rust/C draft translator (Python, JavaScript, TypeScript and Go loop drafts included), mutation testing, seeded fuzzing, coverage report, process benchmark, contracts, C ABI bridge with Python ctypes wrapper, MCP stdio server, and agent setup.
 - `.changes/` changelog fragments; releases fold fragments with `scripts/release.py`.
 
 ## Links for agents
