@@ -1633,8 +1633,9 @@ def cmd_status(args):
     port_text = port_path.read_text() if port_path.exists() else ""
     unported = dict(unported_units(port_text, state))
     stale = set(stale_units(project, state))
-    if state.get("schema") != SCHEMA:
+    if state.get("schema") != SCHEMA and not getattr(args, "json", False):
         print("warning: state schema is old; run transfuse --refresh")
+    rows = []
     for key, info in sorted(state["units"].items()):
         if key in stale:
             mark = "stale"
@@ -1642,7 +1643,17 @@ def cmd_status(args):
             mark = "stub" if unported[key] == "stub" else "missing"
         else:
             mark = "ported"
-        print(f"{mark:7} {key} ({len(info.get('records', []))} cases, {len(info.get('errors', []))} errors, {info.get('return_type')})")
+        rows.append({
+            "key": key,
+            "status": mark,
+            "cases": len(info.get("records", [])),
+            "errors": len(info.get("errors", [])),
+            "return_type": info.get("return_type"),
+        })
+        if not getattr(args, "json", False):
+            print(f"{mark:7} {key} ({len(info.get('records', []))} cases, {len(info.get('errors', []))} errors, {info.get('return_type')})")
+    if getattr(args, "json", False):
+        print(json.dumps({"schema": state.get("schema"), "stale": sorted(stale), "units": rows}, indent=2, sort_keys=True))
     return 0
 
 
@@ -3851,6 +3862,7 @@ def main(argv=None):
     gate.add_argument("--json", action="store_true")
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
+    status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
     coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
