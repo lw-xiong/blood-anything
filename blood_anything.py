@@ -3008,6 +3008,21 @@ class PyTranslator:
             if a_type != b_type:
                 raise UnsupportedDraft("if branch type mismatch")
             return f"(if {cond_code} {{ {a_code} }} else {{ {b_code} }})", a_type
+        if isinstance(node, ast.JoinedStr):
+            chunks = ['"']
+            for value in node.values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    text = value.value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("$", "$$")
+                    chunks.append(text)
+                elif isinstance(value, ast.FormattedValue) and value.format_spec is None and value.conversion in (-1, 115):
+                    code, btype = self.expr(value.value)
+                    if btype not in ("i64", "f64", "str", "bool") or any(ch in code for ch in '{}"'):
+                        raise UnsupportedDraft("unsupported f-string value")
+                    chunks.append("${" + code + "}")
+                else:
+                    raise UnsupportedDraft("unsupported f-string part")
+            chunks.append('"')
+            return "".join(chunks), "str"
         if isinstance(node, ast.Call):
             return self.call(node)
         if isinstance(node, ast.List):
