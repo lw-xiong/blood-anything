@@ -1247,6 +1247,8 @@ class FeatureTests(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
             self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            library = Path(report["library"])
             artifact = project / ".blood-anything"
             host_source = artifact / "host.c"
             host_source.write_text(
@@ -1265,7 +1267,7 @@ class FeatureTests(unittest.TestCase):
             )
             binary = artifact / "host"
             build = subprocess.run(
-                [compiler, str(host_source), "-I", str(artifact), str(artifact / "libbridge.so"), f"-Wl,-rpath,{artifact}", "-o", str(binary)],
+                [compiler, str(host_source), "-I", str(artifact), str(library), f"-Wl,-rpath,{artifact}", "-o", str(binary)],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
