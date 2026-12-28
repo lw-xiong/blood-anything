@@ -102,6 +102,7 @@ else:
 class HelperTests(unittest.TestCase):
     def test_blood_literal_escapes(self):
         self.assertEqual(ba.blood_literal('a"b\n'), '"a\\"b\\n"')
+        self.assertEqual(ba.blood_literal("$5 ${x}"), '"$$5 $${x}"')
         self.assertEqual(ba.blood_literal(True), "true")
         self.assertEqual(ba.blood_literal(3), "3")
         self.assertEqual(ba.blood_literal(1.5), "1.5")
@@ -791,6 +792,24 @@ class FeatureTests(unittest.TestCase):
                 "}\n\n"
                 "pub fn app_doubled(a: i64, extra: i64) -> i64 {\n"
                 "    a * 2\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
+    def test_python_dollar_strings_escape_in_generated_tests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def echo(s: str) -> str:\n    return s\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {"app:echo": [["$5"], ["a$$b"]]}, 30)
+            ba.prepare(project, state, unit, infos["app:echo"])
+            ba.save_state(project, state)
+            self.assertIn('assert app_echo("$$5") == "$$5"', (project / "blood/port_tests.blood").read_text())
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_echo(s: str) -> str {\n"
+                "    s.clone()\n"
                 "}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
