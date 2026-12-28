@@ -597,6 +597,36 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(report["drafted"], ["app:sumTo"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_js_draft_translates_while_and_break(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function sumDown(n) {\n"
+                "  let total = 0;\n"
+                "  let i = n;\n"
+                "  while (i > 0) {\n"
+                "    total += i;\n"
+                "    i -= 1;\n"
+                "    if (i === 2) {\n"
+                "      break;\n"
+                "    }\n"
+                "  }\n"
+                "  return total;\n"
+                "}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:sumDown"])
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sumDown"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_draft_translates_python_loops_and_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

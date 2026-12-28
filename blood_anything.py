@@ -2848,6 +2848,18 @@ class JsParser:
             return ast.If(test=cond, body=body, orelse=orelse)
         if self.accept("for"):
             return self.for_statement()
+        if self.accept("while"):
+            self.expect("(")
+            cond = self.expression()
+            self.expect(")")
+            body = self.branch()
+            return ast.While(test=cond, body=body, orelse=[])
+        if self.accept("break"):
+            self.accept(";")
+            return ast.Break()
+        if self.accept("continue"):
+            self.accept(";")
+            return ast.Continue()
         kind, name = self.peek()
         if kind == "id":
             self.next()
