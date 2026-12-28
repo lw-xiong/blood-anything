@@ -1820,6 +1820,23 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(payload["percent"], 100.0)
             self.assertIn("app:weird", payload["skipped"])
 
+    def test_mcp_ir_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, project)
+            names = {tool["name"] for tool in tools["result"]["tools"]}
+            self.assertIn("ir", names)
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ir", "arguments": {"project": str(project)}}}, project)
+            payload = json.loads(result["result"]["content"][0]["text"])
+            self.assertFalse(result["result"]["isError"])
+            self.assertEqual(payload["ir_version"], 1)
+            self.assertEqual(payload["units"][0]["key"], "app:add")
+            self.assertIn("skipped", payload)
+
     def test_mcp_handle_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
