@@ -9,6 +9,7 @@ Blood Anything covers Python, JavaScript, TypeScript, Go, Rust and C adapter fun
 - Record variadic parameters and test default values as omitted calls.
 - Bridge map and string list signatures; add generated bindings for more host languages.
 - Record state mutations and file side effects for functions that are not pure.
+- Expand the permanent regression corpus and add generated host bindings beyond C/C++.
 
 ## Later
 
