@@ -2916,6 +2916,17 @@ class UnsupportedDraft(Exception):
         self.reason = reason
 
 
+def blood_interp(chunks):
+    parts = ['"']
+    for kind, value in chunks:
+        if kind == "text":
+            parts.append(value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("$", "$$"))
+        else:
+            parts.append("${" + value + "}")
+    parts.append('"')
+    return "".join(parts)
+
+
 class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -2966,6 +2977,11 @@ class PyTranslator:
                 l = f"({left}.to_f64())" if lt == "i64" else left
                 r = f"({right}.to_f64())" if rt == "i64" else right
                 return f"({l} / {r})", "f64"
+            if isinstance(node.op, ast.Add) and lt == "str" and rt == "str":
+                chunks = []
+                self.string_chunks(node.left, chunks)
+                self.string_chunks(node.right, chunks)
+                return blood_interp(chunks), "str"
             op = self.OPS.get(type(node.op))
             if not op:
                 raise UnsupportedDraft("unsupported binary op")
@@ -3009,20 +3025,9 @@ class PyTranslator:
                 raise UnsupportedDraft("if branch type mismatch")
             return f"(if {cond_code} {{ {a_code} }} else {{ {b_code} }})", a_type
         if isinstance(node, ast.JoinedStr):
-            chunks = ['"']
-            for value in node.values:
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    text = value.value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("$", "$$")
-                    chunks.append(text)
-                elif isinstance(value, ast.FormattedValue) and value.format_spec is None and value.conversion in (-1, 115):
-                    code, btype = self.expr(value.value)
-                    if btype not in ("i64", "f64", "str", "bool") or any(ch in code for ch in '{}"'):
-                        raise UnsupportedDraft("unsupported f-string value")
-                    chunks.append("${" + code + "}")
-                else:
-                    raise UnsupportedDraft("unsupported f-string part")
-            chunks.append('"')
-            return "".join(chunks), "str"
+            chunks = []
+            self.string_chunks(node, chunks)
+            return blood_interp(chunks), "str"
         if isinstance(node, ast.Call):
             return self.call(node)
         if isinstance(node, ast.List):
@@ -3072,6 +3077,33 @@ class PyTranslator:
                 raise UnsupportedDraft("list index must be i64")
             return f"({base_code}[{index_code}.to_u64()])", base_type[5:-1]
         raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
+
+    def string_chunks(self, node, chunks):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and safe_str(node.value):
+            chunks.append(("text", node.value))
+            return
+        if isinstance(node, ast.JoinedStr):
+            for value in node.values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    chunks.append(("text", value.value))
+                elif isinstance(value, ast.FormattedValue) and value.format_spec is None and value.conversion in (-1, 115):
+                    code, btype = self.expr(value.value)
+                    if btype not in ("i64", "f64", "str", "bool") or any(ch in code for ch in '{}"'):
+                        raise UnsupportedDraft("unsupported f-string value")
+                    chunks.append(("expr", code))
+                else:
+                    raise UnsupportedDraft("unsupported f-string part")
+            return
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            self.string_chunks(node.left, chunks)
+            self.string_chunks(node.right, chunks)
+            return
+        code, btype = self.expr(node)
+        if btype != "str":
+            raise UnsupportedDraft("string concatenation needs str operands")
+        if any(ch in code for ch in '{}"'):
+            raise UnsupportedDraft("unsupported interpolated expression")
+        chunks.append(("expr", code))
 
     def call(self, node):
         if isinstance(node.func, ast.Name):
