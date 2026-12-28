@@ -3467,8 +3467,52 @@ def find_py_function(project, info):
 
 
 JS_TOKEN_RE = re.compile(
-    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|\+\+|--|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}&|]))"
+    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<tpl>`(?:\\.|[^`\\])*`)|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|\+\+|--|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}&|]))"
 )
+
+
+def parse_js_template(raw, param_map):
+    body = raw[1:-1]
+    values = []
+    text = []
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "`": "`", "$": "$"}
+    index = 0
+    while index < len(body):
+        ch = body[index]
+        if ch == "\\":
+            if index + 1 >= len(body) or body[index + 1] not in escapes:
+                raise UnsupportedDraft("unsupported template escape")
+            text.append(escapes[body[index + 1]])
+            index += 2
+            continue
+        if ch == "$" and index + 1 < len(body) and body[index + 1] == "{":
+            if text:
+                values.append(ast.Constant(value="".join(text)))
+                text = []
+            depth = 1
+            scan = index + 2
+            while scan < len(body) and depth:
+                if body[scan] == "{":
+                    depth += 1
+                elif body[scan] == "}":
+                    depth -= 1
+                scan += 1
+            if depth:
+                raise UnsupportedDraft("unterminated template expression")
+            parser = JsParser(body[index + 2:scan - 1], param_map)
+            expr = parser.expression()
+            if parser.i != len(parser.tokens):
+                raise UnsupportedDraft("unsupported template expression")
+            values.append(ast.FormattedValue(value=expr, conversion=-1, format_spec=None))
+            index = scan
+            continue
+        text.append(ch)
+        index += 1
+    if text:
+        values.append(ast.Constant(value="".join(text)))
+    if not values:
+        values.append(ast.Constant(value=""))
+    return ast.JoinedStr(values=values)
 
 
 def tokenize_js(source):
@@ -3773,6 +3817,8 @@ class JsParser:
             return ast.Constant(value=int(tok))
         if kind == "str":
             return ast.Constant(value=unescape_js_string(tok))
+        if kind == "tpl":
+            return parse_js_template(tok, self.param_map)
         if kind == "id":
             if tok == "true":
                 return ast.Constant(value=True)
