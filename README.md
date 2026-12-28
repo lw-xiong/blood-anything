@@ -165,7 +165,7 @@ blood-anything gate examples/godemo
 
 ## Supported today
 
-- **Python 3.10+**: top-level functions with scalar arguments and scalar return values (`int` → `i64`, `float` → `f64`, `str`, `bool`). Type annotations guide recording; unannotated arguments are inferred.
+- **Python 3.10+**: top-level functions plus class methods with scalar arguments and scalar return values (`int` → `i64`, `float` → `f64`, `str`, `bool`). Supported class methods are `@staticmethod`, `@classmethod`, and instance methods on classes constructible without arguments; each instance call uses a fresh instance. Type annotations guide recording; unannotated arguments are inferred.
 - **JavaScript**: ES module exports (`.js`, `.mjs`) with scalar arguments and scalar return values. Types are inferred from recorded values.
 - **Any other language**: place an adapter at `.blood-anything/adapter` (or pass `--adapter "<command>"`). The adapter answers `list` and `call` with JSON, and Blood Anything records, generates, and gates the same way. See [docs/adapters.md](docs/adapters.md) and the Go example.
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
@@ -185,9 +185,9 @@ blood-anything gate examples/godemo
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
-- Python keyword-only parameters record and replay positionally in Blood; variadic parameters and constructors are skipped.
+- Python keyword-only parameters record and replay positionally in Blood; class methods record and gate but stay manual ports (not drafted). Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
 
-Not yet: classes and methods, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps, non-numeric lists or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps, non-numeric lists or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 

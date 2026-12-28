@@ -4,7 +4,7 @@ Blood Anything is a small wrapper around three steps: record, port, gate.
 
 ## Record
 
-For a Python module, Blood Anything finds top-level functions with scalar arguments and scalar returns.
+For a Python module, Blood Anything finds top-level functions and non-private class methods with scalar arguments and scalar returns. `@staticmethod` and `@classmethod` methods call directly; instance methods require a class constructible with no arguments and receive a fresh instance per recorded call.
 
 Recording runs in a subprocess worker, so a hang or crash in the target project cannot take down the tool. The worker calls each function with generated edge-case inputs based on the type annotations:
 
@@ -107,7 +107,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). JavaScript and TypeScript arguments may have mixed types per position; TypeScript annotations drive sampling hints. Any other language needs an adapter.
 - Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>` and string-keyed homogeneous dicts of scalars as `Map<str, T>`; nested collections, non-string map keys, and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
-- Class methods, variadic parameters, and async functions are skipped. Python keyword-only parameters record and replay positionally in Blood; default values are supplied with each recorded case.
+- Variadic parameters, async functions, and instance methods whose class needs constructor arguments are skipped with reasons. Python keyword-only parameters record and replay positionally in Blood; default values are supplied with each recorded case. Recorded class methods are not drafted; fill their stubs manually.
 - Draft translation covers Python (including required keyword-only parameters), JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.
 - Bridge exports only `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` signatures without recorded exceptions; maps, other lists and errors stay in Blood for now.
 - Contracts are user-authored Blood expressions over parameter names and `r`; they are not inferred automatically.
