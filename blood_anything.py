@@ -1996,6 +1996,11 @@ def cmd_doctor(_args):
         print("node: not found (needed for JavaScript projects)")
     cc = shutil.which("cc") or shutil.which("gcc")
     print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
+    try:
+        supported = check_compiler()
+        print(f"compiler check: supported ({supported}, backend {BLOOD_BACKEND_VERSION}, stdlib profile {stdlib_profile(supported)['text_push_i64']})")
+    except BaseException as error:
+        print(f"compiler check: unsupported ({error})")
     return 0
 
 
