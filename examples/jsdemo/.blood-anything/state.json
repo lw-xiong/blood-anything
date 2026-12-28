@@ -1,55 +1,481 @@
 {
+  "adapter": null,
   "mode": "transfuse",
+  "schema": 2,
+  "skipped": {},
+  "tool_version": "0.2.0",
   "units": {
     "app:clamp": {
+      "arg_types": [
+        "i64",
+        "i64",
+        "i64"
+      ],
+      "backend": "js",
       "blood_fn": "app_clamp",
+      "cases": 24,
+      "errors": [],
+      "errors_count": 0,
       "file": "app.js",
+      "func": "clamp",
+      "key": "app:clamp",
       "line": 0,
+      "module": "app",
       "params": [
         "a0",
         "a1",
         "a2"
       ],
-      "arg_types": [
-        "i64",
-        "i64",
-        "i64"
+      "records": [
+        {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            0,
+            1,
+            2
+          ],
+          "result": 1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            0,
+            2,
+            0
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            0,
+            10,
+            2
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            1,
+            2
+          ],
+          "result": 1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            2,
+            0
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            10,
+            2
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            1,
+            2
+          ],
+          "result": 1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            2,
+            0
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            10,
+            2
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            1,
+            2
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            2,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            10,
+            2
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            1,
+            2
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            2,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            10,
+            2
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            1,
+            2
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            2,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            10,
+            2
+          ],
+          "result": 2,
+          "result_type": "i64"
+        }
       ],
       "return_type": "i64",
-      "cases": 24,
       "skipped": 0,
+      "source_sha256": "1394968612b59d420fe9ef95f8f821eede714ba16671b8736f2fd929b5bd2241",
       "stub": "pub fn app_clamp(a0: i64, a1: i64, a2: i64) -> i64 {\n    0\n}"
     },
     "app:slugify": {
-      "blood_fn": "app_slugify",
-      "file": "app.js",
-      "line": 0,
-      "params": [
-        "a0"
-      ],
       "arg_types": [
         "str"
       ],
-      "return_type": "str",
+      "backend": "js",
+      "blood_fn": "app_slugify",
       "cases": 5,
+      "errors": [],
+      "errors_count": 0,
+      "file": "app.js",
+      "func": "slugify",
+      "key": "app:slugify",
+      "line": 0,
+      "module": "app",
+      "params": [
+        "a0"
+      ],
+      "records": [
+        {
+          "args": [
+            ""
+          ],
+          "result": "",
+          "result_type": "str"
+        },
+        {
+          "args": [
+            "a"
+          ],
+          "result": "a",
+          "result_type": "str"
+        },
+        {
+          "args": [
+            "hello"
+          ],
+          "result": "hello",
+          "result_type": "str"
+        },
+        {
+          "args": [
+            "a@b"
+          ],
+          "result": "a-b",
+          "result_type": "str"
+        },
+        {
+          "args": [
+            "  padded  "
+          ],
+          "result": "padded",
+          "result_type": "str"
+        }
+      ],
+      "return_type": "str",
       "skipped": 0,
+      "source_sha256": "1394968612b59d420fe9ef95f8f821eede714ba16671b8736f2fd929b5bd2241",
       "stub": "pub fn app_slugify(a0: str) -> str {\n    \"\"\n}"
     },
     "app:sum": {
+      "arg_types": [
+        "i64",
+        "i64"
+      ],
+      "backend": "js",
       "blood_fn": "app_sum",
+      "cases": 18,
+      "errors": [],
+      "errors_count": 0,
       "file": "app.js",
+      "func": "sum",
+      "key": "app:sum",
       "line": 0,
+      "module": "app",
       "params": [
         "a0",
         "a1"
       ],
-      "arg_types": [
-        "i64",
-        "i64"
+      "records": [
+        {
+          "args": [
+            0,
+            0
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            0,
+            -1
+          ],
+          "result": -1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            0,
+            10
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            0
+          ],
+          "result": 1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            -1
+          ],
+          "result": 0,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            1,
+            10
+          ],
+          "result": 11,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            0
+          ],
+          "result": -1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            -1
+          ],
+          "result": -2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            -1,
+            10
+          ],
+          "result": 9,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            0
+          ],
+          "result": 2,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            -1
+          ],
+          "result": 1,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            2,
+            10
+          ],
+          "result": 12,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            0
+          ],
+          "result": 10,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            -1
+          ],
+          "result": 9,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            10,
+            10
+          ],
+          "result": 20,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            0
+          ],
+          "result": 100,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            -1
+          ],
+          "result": 99,
+          "result_type": "i64"
+        },
+        {
+          "args": [
+            100,
+            10
+          ],
+          "result": 110,
+          "result_type": "i64"
+        }
       ],
       "return_type": "i64",
-      "cases": 18,
       "skipped": 0,
+      "source_sha256": "1394968612b59d420fe9ef95f8f821eede714ba16671b8736f2fd929b5bd2241",
       "stub": "pub fn app_sum(a0: i64, a1: i64) -> i64 {\n    0\n}"
     }
   }

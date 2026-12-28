@@ -1,23 +1,131 @@
 namespace blood_port
 
-test "app:slugify case 1" {
-    assert app_slugify("") == ""
+test "app:clamp case 1" {
+    assert app_clamp(0, 0, 0) == 0
 }
 
-test "app:slugify case 2" {
-    assert app_slugify("a") == "a"
+test "app:clamp case 2" {
+    assert app_clamp(0, 1, 2) == 1
 }
 
-test "app:slugify case 3" {
-    assert app_slugify("hello") == "hello"
+test "app:clamp case 3" {
+    assert app_clamp(0, 2, 0) == 2
 }
 
-test "app:slugify case 4" {
-    assert app_slugify("a@b") == "a-b"
+test "app:clamp case 4" {
+    assert app_clamp(0, 10, 2) == 10
 }
 
-test "app:slugify case 5" {
-    assert app_slugify("  padded  ") == "padded"
+test "app:clamp case 5" {
+    assert app_clamp(1, 0, 0) == 0
+}
+
+test "app:clamp case 6" {
+    assert app_clamp(1, 1, 2) == 1
+}
+
+test "app:clamp case 7" {
+    assert app_clamp(1, 2, 0) == 2
+}
+
+test "app:clamp case 8" {
+    assert app_clamp(1, 10, 2) == 10
+}
+
+test "app:clamp case 9" {
+    assert app_clamp(-1, 0, 0) == 0
+}
+
+test "app:clamp case 10" {
+    assert app_clamp(-1, 1, 2) == 1
+}
+
+test "app:clamp case 11" {
+    assert app_clamp(-1, 2, 0) == 2
+}
+
+test "app:clamp case 12" {
+    assert app_clamp(-1, 10, 2) == 10
+}
+
+test "app:clamp case 13" {
+    assert app_clamp(2, 0, 0) == 0
+}
+
+test "app:clamp case 14" {
+    assert app_clamp(2, 1, 2) == 2
+}
+
+test "app:clamp case 15" {
+    assert app_clamp(2, 2, 0) == 0
+}
+
+test "app:clamp case 16" {
+    assert app_clamp(2, 10, 2) == 10
+}
+
+test "app:clamp case 17" {
+    assert app_clamp(10, 0, 0) == 0
+}
+
+test "app:clamp case 18" {
+    assert app_clamp(10, 1, 2) == 2
+}
+
+test "app:clamp case 19" {
+    assert app_clamp(10, 2, 0) == 0
+}
+
+test "app:clamp case 20" {
+    assert app_clamp(10, 10, 2) == 2
+}
+
+test "app:clamp case 21" {
+    assert app_clamp(100, 0, 0) == 0
+}
+
+test "app:clamp case 22" {
+    assert app_clamp(100, 1, 2) == 2
+}
+
+test "app:clamp case 23" {
+    assert app_clamp(100, 2, 0) == 0
+}
+
+test "app:clamp case 24" {
+    assert app_clamp(100, 10, 2) == 2
+}
+
+test "app:clamp case 25" {
+    assert app_clamp(-553, 33, -715) == 33
+}
+
+test "app:clamp case 26" {
+    assert app_clamp(194, 826, 859) == 826
+}
+
+test "app:clamp case 27" {
+    assert app_clamp(982, -24, -267) == -267
+}
+
+test "app:clamp case 28" {
+    assert app_clamp(605, 699, -379) == 699
+}
+
+test "app:clamp case 29" {
+    assert app_clamp(-5, -171, 880) == -5
+}
+
+test "app:clamp case 30" {
+    assert app_clamp(-470, 977, 47) == 977
+}
+
+test "app:clamp case 31" {
+    assert app_clamp(823, -139, -918) == -918
+}
+
+test "app:clamp case 32" {
+    assert app_clamp(729, -212, 552) == 552
 }
 
 test "app:repeat case 1" {
@@ -116,98 +224,86 @@ test "app:repeat case 24" {
     assert app_repeat("a@b", 100) == "a@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@b"
 }
 
-test "app:clamp case 1" {
-    assert app_clamp(0, 0, 0) == 0
+test "app:repeat case 25" {
+    assert app_repeat("LpQA", 973) == "LpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQALpQA"
 }
 
-test "app:clamp case 2" {
-    assert app_clamp(0, 1, 2) == 1
+test "app:repeat case 26" {
+    assert app_repeat("CEs5lkO@ ", -777) == ""
 }
 
-test "app:clamp case 3" {
-    assert app_clamp(0, 2, 0) == 2
+test "app:repeat case 27" {
+    assert app_repeat("y", 878) == "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
 }
 
-test "app:clamp case 4" {
-    assert app_clamp(0, 10, 2) == 10
+test "app:repeat case 28" {
+    assert app_repeat("blZa-QFP", 441) == "blZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFPblZa-QFP"
 }
 
-test "app:clamp case 5" {
-    assert app_clamp(1, 0, 0) == 0
+test "app:repeat case 29" {
+    assert app_repeat("", 648) == ""
 }
 
-test "app:clamp case 6" {
-    assert app_clamp(1, 1, 2) == 1
+test "app:repeat case 30" {
+    assert app_repeat("Q8mT3OA94.", -467) == ""
 }
 
-test "app:clamp case 7" {
-    assert app_clamp(1, 2, 0) == 2
+test "app:repeat case 31" {
+    assert app_repeat("j", 840) == "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj"
 }
 
-test "app:clamp case 8" {
-    assert app_clamp(1, 10, 2) == 10
+test "app:repeat case 32" {
+    assert app_repeat("rmGs", -365) == ""
 }
 
-test "app:clamp case 9" {
-    assert app_clamp(-1, 0, 0) == 0
+test "app:slugify case 1" {
+    assert app_slugify("") == ""
 }
 
-test "app:clamp case 10" {
-    assert app_clamp(-1, 1, 2) == 1
+test "app:slugify case 2" {
+    assert app_slugify("a") == "a"
 }
 
-test "app:clamp case 11" {
-    assert app_clamp(-1, 2, 0) == 2
+test "app:slugify case 3" {
+    assert app_slugify("hello") == "hello"
 }
 
-test "app:clamp case 12" {
-    assert app_clamp(-1, 10, 2) == 10
+test "app:slugify case 4" {
+    assert app_slugify("a@b") == "a-b"
 }
 
-test "app:clamp case 13" {
-    assert app_clamp(2, 0, 0) == 0
+test "app:slugify case 5" {
+    assert app_slugify("  padded  ") == "padded"
 }
 
-test "app:clamp case 14" {
-    assert app_clamp(2, 1, 2) == 2
+test "app:slugify case 6" {
+    assert app_slugify("mHiCjMS3x") == "mhicjms3x"
 }
 
-test "app:clamp case 15" {
-    assert app_clamp(2, 2, 0) == 0
+test "app:slugify case 7" {
+    assert app_slugify("cyxp9Ahc2") == "cyxp9ahc2"
 }
 
-test "app:clamp case 16" {
-    assert app_clamp(2, 10, 2) == 10
+test "app:slugify case 8" {
+    assert app_slugify("jdpypYlVo") == "jdpypylvo"
 }
 
-test "app:clamp case 17" {
-    assert app_clamp(10, 0, 0) == 0
+test "app:slugify case 9" {
+    assert app_slugify("IoCVvQ2hmsC") == "iocvvq2hmsc"
 }
 
-test "app:clamp case 18" {
-    assert app_clamp(10, 1, 2) == 2
+test "app:slugify case 10" {
+    assert app_slugify("o QyF") == "o-qyf"
 }
 
-test "app:clamp case 19" {
-    assert app_clamp(10, 2, 0) == 0
+test "app:slugify case 11" {
+    assert app_slugify("/J.EB1J5-Tk") == "j-eb1j5-tk"
 }
 
-test "app:clamp case 20" {
-    assert app_clamp(10, 10, 2) == 2
+test "app:slugify case 12" {
+    assert app_slugify("ilqtekY") == "ilqteky"
 }
 
-test "app:clamp case 21" {
-    assert app_clamp(100, 0, 0) == 0
-}
-
-test "app:clamp case 22" {
-    assert app_clamp(100, 1, 2) == 2
-}
-
-test "app:clamp case 23" {
-    assert app_clamp(100, 2, 0) == 0
-}
-
-test "app:clamp case 24" {
-    assert app_clamp(100, 10, 2) == 2
+test "app:slugify case 13" {
+    assert app_slugify("K4lXOELxyxeH") == "k4lxoelxyxeh"
 }

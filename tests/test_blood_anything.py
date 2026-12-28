@@ -1,3 +1,6 @@
+import argparse
+import contextlib
+import io
 import json
 import shutil
 import sys
@@ -160,6 +163,185 @@ class BloodTests(unittest.TestCase):
             project = Path(tmp)
             (project / "cases.json").write_text(json.dumps({"app:add": [[2, 3]]}))
             self.assertEqual(ba.load_extra(project, "cases.json"), {"app:add": [[2, 3]]})
+
+
+@unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler not installed")
+class ProvenanceTests(unittest.TestCase):
+    def setup_add(self, project, source="def add(a: int, b: int) -> int:\n    return a + b\n"):
+        (project / "app.py").write_text(source)
+        state = ba.new_state("bleed")
+        unit = ba.discover_units(project)[0]
+        infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+        self.assertIn(unit["key"], infos, reasons)
+        ba.prepare(project, state, unit, infos[unit["key"]])
+        return state
+
+    def test_stale_recording_fails_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 1)
+            args = argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=30)
+            self.assertEqual(ba.cmd_transfuse(args), 0)
+            loaded = ba.load_state(project)
+            self.assertEqual(ba.run_gate(project, loaded, held_out=0), 0)
+            self.assertEqual(loaded["units"]["app:add"]["blood_fn"], "app_add")
+            self.assertIn("pub fn app_add", (project / "blood/port.blood").read_text())
+
+    def test_tampered_tests_are_regenerated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    999\n}\n")
+            (project / "blood/port_tests.blood").write_text('namespace blood_port\n\ntest "fake" {\n    assert app_add(1, 2) == 999\n}\n')
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 1)
+            self.assertNotIn("assert app_add(1, 2) == 999", (project / "blood/port_tests.blood").read_text())
+
+    def test_stub_detection_ignores_whitespace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n  0\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.run_gate(project, state, held_out=0, as_json=True), 1)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["reason"], "unported_units")
+
+    def test_collision_gets_unique_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "a_b.py").write_text("def c(x: int) -> int:\n    return x\n")
+            (project / "a.py").write_text("def b_c(x: int) -> int:\n    return x\n")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            state = ba.new_state("transfuse")
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            names = {info["blood_fn"] for info in state["units"].values()}
+            self.assertEqual(len(names), 2)
+
+    def test_injected_key_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            unit = {"key": 'app:bad"key', "module": "app", "func": "bad", "file": "", "line": 1}
+            info = {**unit, "params": ["x"], "arg_types": ["i64"], "return_type": "i64", "records": [{"args": [1], "result": 1, "result_type": "i64"}], "errors": [], "skipped": 0, "backend": "python"}
+            state = ba.new_state("transfuse")
+            ba.prepare(project, state, unit, info)
+            fn = state["units"][unit["key"]]["blood_fn"]
+            (project / "blood/port.blood").write_text(f"namespace blood_port\n\npub fn {fn}(x: i64) -> i64 {{\n    x\n}}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_exception_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            source = "def check(x: int) -> int:\n    if x < 0:\n        raise ValueError\n    return x * 2\n"
+            (project / "app.py").write_text(source)
+            state = ba.new_state("bleed")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn(unit["key"], infos, reasons)
+            info = infos[unit["key"]]
+            self.assertGreater(len(info["errors"]), 0)
+            self.assertEqual({e["error"] for e in info["errors"]}, {"ValueError"})
+            ba.prepare(project, state, unit, info)
+            port = project / "blood/port.blood"
+            text = port.read_text()
+            self.assertIn("pub enum PortError", text)
+            self.assertIn("fails { PortError }", text)
+            fn = state["units"][unit["key"]]["blood_fn"]
+            good = f"""namespace blood_port
+
+@derive(Discard)
+pub enum PortError {{
+    Failed {{ kind: str }}
+}}
+
+pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
+    if x < 0 {{
+        fail PortError.Failed {{ kind: "ValueError" }}
+    }} else {{
+        x * 2
+    }}
+}}
+"""
+            port.write_text(good)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            port.write_text(good.replace('kind: "ValueError"', 'kind: "TypeError"'))
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 1)
+
+    def test_held_out_catches_cheating_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def inc(x: int) -> int:\n    return x + 1\n")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {"app:inc": [[1]]}, 30, samples=False)
+            self.assertIn("app:inc", infos, reasons)
+            state = ba.new_state("bleed")
+            ba.prepare(project, state, unit, infos["app:inc"])
+            fn = state["units"]["app:inc"]["blood_fn"]
+            (project / "blood/port.blood").write_text(f"namespace blood_port\n\npub fn {fn}(x: i64) -> i64 {{\n    if x == 1 {{ 2 }} else {{ 3 }}\n}}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=2), 1)
+
+    def test_adapter_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with self.assertRaises(SystemExit) as ctx:
+                ba.record_generic(project, ["sh", "-c", "sleep 2"], {}, timeout=0.3)
+            self.assertIn("timed out", str(ctx.exception))
+
+    def test_scan_does_not_execute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "bad.py").write_text("raise RuntimeError('import must not run')\ndef ok(a: int) -> int:\n    return a\n")
+            (project / "app.js").write_text("export async function later(x) {\n  return x;\n}\nexport function now(x) {\n  return x;\n}\n")
+            units = ba.scan_units(project)
+            keys = {u["key"]: u for u in units}
+            self.assertIn("bad:ok", keys)
+            self.assertIn("app:now", keys)
+            self.assertTrue(keys["app:later"]["async"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_scan(argparse.Namespace(project=str(project), adapter=None, json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["units"]), len(units))
+
+    def test_gate_json_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.run_gate(project, state, held_out=0, as_json=True)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(code, 0)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["units"], 1)
+
+    def test_cli_accepts_unit_after_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.main(["bleed", str(project), "--unit", "app:add"])
+            self.assertEqual(code, 0)
+            self.assertIn("pub fn app_add", (project / "blood/port.blood").read_text())
+
+    def test_legacy_schema_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = {"mode": "bleed", "units": {}}
+            (project / "blood").mkdir()
+            (project / "blood/port.blood").write_text("namespace blood_port\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.run_gate(project, state, held_out=0, as_json=True)
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(buf.getvalue())["reason"], "legacy_state")
 
 
 if __name__ == "__main__":

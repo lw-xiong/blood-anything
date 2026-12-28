@@ -96,6 +96,38 @@ test "app:clamp case 24" {
     assert app_clamp(100, 10, 2) == 2
 }
 
+test "app:clamp case 25" {
+    assert app_clamp(729, -212, 552) == 552
+}
+
+test "app:clamp case 26" {
+    assert app_clamp(823, -139, -918) == -918
+}
+
+test "app:clamp case 27" {
+    assert app_clamp(-470, 977, 47) == 977
+}
+
+test "app:clamp case 28" {
+    assert app_clamp(-5, -171, 880) == -5
+}
+
+test "app:clamp case 29" {
+    assert app_clamp(605, 699, -379) == 699
+}
+
+test "app:clamp case 30" {
+    assert app_clamp(982, -24, -267) == -267
+}
+
+test "app:clamp case 31" {
+    assert app_clamp(194, 826, 859) == 826
+}
+
+test "app:clamp case 32" {
+    assert app_clamp(-553, 33, -715) == 33
+}
+
 test "app:slugify case 1" {
     assert app_slugify("") == ""
 }
@@ -114,6 +146,38 @@ test "app:slugify case 4" {
 
 test "app:slugify case 5" {
     assert app_slugify("  padded  ") == "padded"
+}
+
+test "app:slugify case 6" {
+    assert app_slugify("rmGs") == "rmgs"
+}
+
+test "app:slugify case 7" {
+    assert app_slugify("mjQ8") == "mjq8"
+}
+
+test "app:slugify case 8" {
+    assert app_slugify("mT3OA94.") == "mt3oa94"
+}
+
+test "app:slugify case 9" {
+    assert app_slugify("hblZ") == "hblz"
+}
+
+test "app:slugify case 10" {
+    assert app_slugify("a-QFPiyCEs5") == "a-qfpiyces5"
+}
+
+test "app:slugify case 11" {
+    assert app_slugify("k") == "k"
+}
+
+test "app:slugify case 12" {
+    assert app_slugify("@ nML") == "nml"
+}
+
+test "app:slugify case 13" {
+    assert app_slugify("pQAK4lXOELx") == "pqak4lxoelx"
 }
 
 test "app:sum case 1" {
@@ -186,4 +250,36 @@ test "app:sum case 17" {
 
 test "app:sum case 18" {
     assert app_sum(100, 10) == 110
+}
+
+test "app:sum case 19" {
+    assert app_sum(-613, 682) == 69
+}
+
+test "app:sum case 20" {
+    assert app_sum(-618, -933) == -1551
+}
+
+test "app:sum case 21" {
+    assert app_sum(254, 344) == 598
+}
+
+test "app:sum case 22" {
+    assert app_sum(-468, -25) == -493
+}
+
+test "app:sum case 23" {
+    assert app_sum(-859, -817) == -1676
+}
+
+test "app:sum case 24" {
+    assert app_sum(390, 551) == 941
+}
+
+test "app:sum case 25" {
+    assert app_sum(-734, 795) == 61
+}
+
+test "app:sum case 26" {
+    assert app_sum(-694, 891) == 197
 }
