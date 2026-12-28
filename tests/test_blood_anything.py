@@ -764,6 +764,68 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_class_methods_record_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "class Calc:\n"
+                "    def __init__(self):\n"
+                "        self.base = 10\n\n"
+                "    def bump(self, x: int) -> int:\n"
+                "        self.base = self.base + x\n"
+                "        return self.base\n\n"
+                "    @staticmethod\n"
+                "    def triple(x: int) -> int:\n"
+                "        return x * 3\n\n"
+                "    @classmethod\n"
+                "    def pair_sum(cls, a: int, b: int) -> int:\n"
+                "        return a + b\n\n"
+                "class NeedsArgs:\n"
+                "    def __init__(self, value: int):\n"
+                "        self.value = value\n\n"
+                "    def get(self) -> int:\n"
+                "        return self.value\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            self.assertEqual(sorted(u["key"] for u in units), [
+                "app:Calc.bump", "app:Calc.pair_sum", "app:Calc.triple", "app:NeedsArgs.get",
+            ])
+            self.assertIn("app:Calc.bump", [u["key"] for u in ba.scan_units(project)])
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:Calc.bump", "app:Calc.pair_sum", "app:Calc.triple"])
+            self.assertEqual(reasons["app:NeedsArgs.get"], "constructor failed")
+            self.assertEqual(infos["app:Calc.bump"]["arg_types"], ["i64"])
+            self.assertEqual(infos["app:Calc.bump"]["records"][0]["result"], 10 + infos["app:Calc.bump"]["records"][0]["args"][0])
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            bump = state["units"]["app:Calc.bump"]["blood_fn"]
+            triple = state["units"]["app:Calc.triple"]["blood_fn"]
+            pair = state["units"]["app:Calc.pair_sum"]["blood_fn"]
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                f"pub fn {bump}(x: i64) -> i64 {{\n    x + 10\n}}\n\n"
+                f"pub fn {triple}(x: i64) -> i64 {{\n    x * 3\n}}\n\n"
+                f"pub fn {pair}(a: i64, b: i64) -> i64 {{\n    a + b\n}}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                bench_code = ba.cmd_bench(argparse.Namespace(project=str(project), unit="app:Calc.triple", runs=1, timeout=60, json=True, all=False, single_unit=True))
+            self.assertEqual(bench_code, 0, buf.getvalue())
+            self.assertIn('"speedup"', buf.getvalue())
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n" + "\n\n".join(state["units"][key]["stub"] for key in sorted(state["units"])) + "\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
+                report = json.loads(buf.getvalue())
+            self.assertEqual(report["drafted"], [])
+            self.assertTrue(all(reason == "class methods are not drafted" for reason in report["skipped"].values()), report)
+
     def test_python_draft_translates_list_comprehensions(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

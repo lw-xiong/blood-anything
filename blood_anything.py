@@ -128,6 +128,23 @@ def discover_units(project):
                     "line": node.lineno,
                     "async": isinstance(node, ast.AsyncFunctionDef),
                 })
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                for method in node.body:
+                    if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) or method.name.startswith("_"):
+                        continue
+                    decorators = {dec.id for dec in method.decorator_list if isinstance(dec, ast.Name)}
+                    kind = "static" if "staticmethod" in decorators else "class" if "classmethod" in decorators else "instance"
+                    units.append({
+                        "key": f"{module}:{node.name}.{method.name}",
+                        "module": module,
+                        "func": f"{node.name}.{method.name}",
+                        "class": node.name,
+                        "method": method.name,
+                        "kind": kind,
+                        "file": str(rel),
+                        "line": method.lineno,
+                        "async": isinstance(method, ast.AsyncFunctionDef),
+                    })
     return units
 
 
@@ -175,7 +192,7 @@ def scan_units(project):
         units.append({
             "key": unit["key"], "module": unit["module"], "func": unit["func"],
             "file": unit["file"], "line": unit["line"], "language": "python",
-            "async": unit.get("async", False),
+            "async": unit.get("async", False), "kind": unit.get("kind", "module"),
         })
     units.extend(scan_js_units(project))
     return units
@@ -848,11 +865,41 @@ def record_unit(project, unit, extra, samples=True):
         if isinstance(error, (KeyboardInterrupt, SystemExit)) and isinstance(error, KeyboardInterrupt):
             raise
         return None, f"import failed: {type(error).__name__}"
-    fn = getattr(module, unit["func"], None)
-    if fn is None or not callable(fn):
-        return None, "not callable"
+    call_target = None
+    if unit.get("class"):
+        owner = getattr(module, unit["class"], None)
+        method_name = unit.get("method")
+        method_attr = getattr(owner, method_name, None) if owner is not None and method_name else None
+        if method_attr is None or not callable(method_attr):
+            return None, "not callable"
+        kind = unit.get("kind", "instance")
+        if kind == "instance":
+            try:
+                sig_source = getattr(owner(), method_name)
+            except Exception:
+                return None, "constructor failed"
+            if not callable(sig_source):
+                return None, "not callable"
+
+            def call_target(positional, keywords):
+                instance = owner()
+                return getattr(instance, method_name)(*positional, **keywords)
+        else:
+            sig_source = method_attr
+
+            def call_target(positional, keywords):
+                return method_attr(*positional, **keywords)
+        fn = method_attr
+    else:
+        fn = getattr(module, unit["func"], None)
+        if fn is None or not callable(fn):
+            return None, "not callable"
+        sig_source = fn
+
+        def call_target(positional, keywords):
+            return fn(*positional, **keywords)
     try:
-        signature = inspect.signature(fn)
+        signature = inspect.signature(sig_source)
     except (TypeError, ValueError):
         return None, "no signature"
     params = []
@@ -864,10 +911,8 @@ def record_unit(project, unit, extra, samples=True):
     positional_count = len(params) - len(kwonly_indices)
 
     def call_fn(values):
-        if not kwonly_indices:
-            return fn(*values)
         keywords = {params[index].name: values[index] for index in kwonly_indices}
-        return fn(*values[:positional_count], **keywords)
+        return call_target(list(values[:positional_count]), keywords)
 
     param_types = [type_from_annotation(param.annotation) for param in params]
     extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
@@ -980,6 +1025,9 @@ def record_unit(project, unit, extra, samples=True):
         "errors": errors,
         "skipped": skipped,
         "backend": "python",
+        "class": unit.get("class"),
+        "method": unit.get("method"),
+        "kind": unit.get("kind"),
     }, None
 
 
@@ -1202,6 +1250,9 @@ def prepare(project, state, unit, info):
         "stub": stub,
         "source_sha256": file_sha(project, unit.get("file", "")),
         "backend": info.get("backend", "python"),
+        "class": unit.get("class") or info.get("class"),
+        "method": unit.get("method") or info.get("method"),
+        "kind": unit.get("kind") or info.get("kind"),
     }
     write_tests(project, state)
 
@@ -1348,7 +1399,7 @@ def profile_hot(project, workload, timeout=60):
     units = discover_units(project)
     for _tottime, filename, funcname in candidates:
         for unit in units:
-            if unit["func"] == funcname and str((project / unit["file"]).resolve()) == filename:
+            if (unit["func"] == funcname or unit.get("method") == funcname) and str((project / unit["file"]).resolve()) == filename:
                 return unit
     raise SystemExit("no project function found in profile; pass --unit module:func")
 
@@ -1417,6 +1468,9 @@ def collect_heldout(project, state, extra, timeout):
                 "line": info.get("line", 0),
                 "arg_types": info.get("arg_types") or [],
                 "return_type": info.get("return_type"),
+                "class": info.get("class"),
+                "method": info.get("method"),
+                "kind": info.get("kind"),
             })
         elif backend == "js":
             js_keys.add(key)
@@ -3830,6 +3884,8 @@ def draft_unit(project, info):
     if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return):
         return None, "unsupported return type"
     if backend == "python":
+        if info.get("class"):
+            return None, "class methods are not drafted"
         node = find_py_function(project, info)
         if node is None:
             return None, "source function not found"
@@ -4153,8 +4209,13 @@ def cmd_bench(args):
                 f"spec = importlib.util.spec_from_file_location('benchmod', {str((project / info['file']).resolve())!r})\n"
                 "mod = importlib.util.module_from_spec(spec)\n"
                 "spec.loader.exec_module(mod)\n"
-                f"fn = getattr(mod, {info['func']!r})\n"
-                f"args = json.loads({json.dumps(case['args'])})\n"
+                + (
+                    f"cls = getattr(mod, {info['class']!r})\n"
+                    f"method = getattr(cls, {info['method']!r})\n"
+                    + ("fn = lambda *a: getattr(cls(), %r)(*a)\n" % info['method'] if info.get('kind') == 'instance' else "fn = method\n")
+                    if info.get("class") else f"fn = getattr(mod, {info['func']!r})\n"
+                )
+                + f"args = json.loads({json.dumps(case['args'])})\n"
                 "fn(*args)\n"
             )
             original_cmd = [sys.executable, str(runner)]
