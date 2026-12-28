@@ -228,6 +228,7 @@ def build_ir(state):
         "ir_version": 1,
         "tool_version": __version__,
         "backend": {"name": "blood", "version": BLOOD_BACKEND_VERSION, "stdlib_profile": compiler_metadata()["stdlib_profile"]},
+        "skipped": dict(sorted((state.get("skipped") or {}).items())),
         "units": units,
     }
 
