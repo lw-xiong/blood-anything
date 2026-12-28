@@ -105,7 +105,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 ## Limits in 0.2.x
 
 - Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). JavaScript and TypeScript arguments may have mixed types per position; TypeScript annotations drive sampling hints. Any other language needs an adapter.
-- Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>` and string-keyed homogeneous dicts of scalars as `Map<str, T>`; nested collections, non-string map keys, and custom types are not recorded.
+- Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>`, string-keyed homogeneous dicts of scalars as `Map<str, T>`, and tuple returns of scalar values as Blood tuples; tuple arguments, nested collections, non-string map keys, and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
 - Variadic parameters, async functions, and instance methods whose class needs constructor arguments are skipped with reasons. Python keyword-only parameters record and replay positionally in Blood; default values are supplied with each recorded case. Recorded class methods are not drafted; fill their stubs manually.
 - Draft translation covers Python (including required keyword-only parameters), JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.
