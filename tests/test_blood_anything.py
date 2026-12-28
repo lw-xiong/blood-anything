@@ -1823,6 +1823,16 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(any("-> /" in label for label in labels))
         self.assertTrue(any("-> *" in label for label in labels))
 
+    def test_mutate_candidates_skip_strings_and_comments(self):
+        text = 'let msg = "a + b"\n// x == y\nlet v = a + b\n'
+        labels = [label for label, _ in ba.mutation_candidates(text)]
+        self.assertEqual(len(labels), 1)
+        self.assertIn("line 3", labels[0])
+        other = 'let s = "a + b"\nlet t = a - b\n'
+        mask = ba.mutable_positions(other)
+        self.assertFalse(mask[other.index('"')])
+        self.assertTrue(mask[other.index("a - b")])
+
     def test_mutate_kills_arithmetic_mutants(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
