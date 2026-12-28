@@ -560,6 +560,29 @@ def record_generic(project, adapter, extra, only=None, keys=None, samples=True, 
         for args in cases:
             if len(args) != len(unit["params"]):
                 continue
+            normalized = []
+            for arg, expected in zip(args, unit["arg_types"]):
+                if isinstance(expected, str) and tuple_parts(expected) is not None and isinstance(arg, list):
+                    arg = tuple(arg)
+                normalized.append(arg)
+            args = tuple(normalized)
+            if not all(safe_value(arg) for arg in args):
+                continue
+            ok = True
+            for arg, expected in zip(args, unit["arg_types"]):
+                actual = type_name(arg)
+                if actual == expected:
+                    continue
+                if isinstance(expected, str) and expected.startswith("list<") and actual == "list<unknown>":
+                    continue
+                if isinstance(expected, str) and expected.startswith("map<") and actual == "map<unknown>":
+                    continue
+                if expected == "f64" and actual == "i64":
+                    continue
+                ok = False
+                break
+            if not ok:
+                continue
             label = json.dumps(list(args), sort_keys=True)
             if label in seen:
                 continue
