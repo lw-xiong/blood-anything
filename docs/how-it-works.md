@@ -71,6 +71,8 @@ Raise `PortError.Failed { kind: "<kind>" }` with the recorded kind string. Gener
 
 Generated test titles, arguments and expected strings are embedded as Blood string literals with quotes, backslashes, control characters and `$` escaped (`$` becomes `$$`), so recorded dollar signs stay literal instead of triggering interpolation.
 
+A corrupt `.blood-anything/state.json` fails with a message naming the file and the JSON error.
+
 `blood/package.blood` is created with the package name `blood_port`.
 
 ## Gate
