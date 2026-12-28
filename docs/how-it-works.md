@@ -40,7 +40,7 @@ Passing `--inputs` also refreshes existing units with the new cases.
 
 ## JavaScript
 
-For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder in a temporary directory. It imports each module, lists exported functions, and tries integer, string, boolean and float inputs. Types are inferred from the recorded argument and return values. Write the module as ESM (`export function ...`).
+For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder in a temporary directory. It imports each module, lists exported functions, and tries integer, string, boolean, float and one-level scalar list inputs. Types are inferred from the recorded argument and return values; array results become `list<T>` and empty arrays resolve against the non-empty cases. Write the module as ESM (`export function ...`).
 
 Because JavaScript has no type annotations, a function that accepts several types keeps the first type that produces scalar results. Pass `--inputs` to pin exact cases. Thrown errors are recorded by `error.name`.
 
@@ -121,7 +121,7 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 ## Limits in 0.2.x
 
 - Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). JavaScript and TypeScript arguments may have mixed types per position; TypeScript annotations drive sampling hints. Any other language needs an adapter.
-- Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>`, string-keyed homogeneous dicts of scalars as `Map<str, T>`, and tuple arguments and returns of scalar values as Blood tuples; nested collections, non-string map keys, and custom types are not recorded.
+- Scalar arguments and returns plus one-level homogeneous lists of scalars as `Vec<T>` (Python and JavaScript/TypeScript), string-keyed homogeneous dicts of scalars as `Map<str, T>` (Python), and tuple arguments and returns of scalar values as Blood tuples (Python); nested collections, non-string map keys, maps in JavaScript and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
 - Variadic parameters, async functions, and instance methods whose class needs constructor arguments are skipped with reasons. Python keyword-only parameters record and replay positionally in Blood; scalar default parameter values are sampled as explicit recorded cases when they are representable, so the port is checked against them too. Static and class methods draft like top-level functions with the implicit first parameter dropped; instance methods draft only when their bodies avoid `self` state, otherwise they stay manual stubs.
 - Draft translation covers Python (including required keyword-only parameters), JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.

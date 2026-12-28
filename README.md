@@ -173,7 +173,7 @@ blood-anything gate examples/godemo
 ## Supported today
 
 - **Python 3.10+**: top-level functions plus class methods with scalar arguments and scalar return values (`int` → `i64`, `float` → `f64`, `str`, `bool`). Supported class methods are `@staticmethod`, `@classmethod`, and instance methods on classes constructible without arguments; each instance call uses a fresh instance. Tuple arguments and returns of scalar values record as Blood tuples and gate by equality. Type annotations guide recording; unannotated arguments are inferred.
-- **JavaScript**: ES module exports (`.js`, `.mjs`) with scalar arguments and scalar return values. Types are inferred from recorded values.
+- **JavaScript**: ES module exports (`.js`, `.mjs`) with scalar arguments and scalar return values, plus one-level homogeneous scalar lists (`Vec<T>`) as arguments and returns. Types are inferred from recorded values.
 - **Any other language**: place an adapter at `.blood-anything/adapter` (or pass `--adapter "<command>"`). The adapter answers `list` and `call` with JSON, and Blood Anything records, generates, and gates the same way. See [docs/adapters.md](docs/adapters.md) and the Go example.
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
 - **Provenance**: source and adapter SHA-256 hashes, tool version, records, and exceptions live in schema 2 state.
