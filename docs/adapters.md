@@ -23,7 +23,7 @@ Print one JSON object to stdout:
 }
 ```
 
-Supported types: `i64`, `f64`, `str`, `bool`. `file`, `line`, `module`, and `func` are optional. `key` must be a non-empty string and unique. Blood Anything sanitizes generated Blood names and escapes test titles, so arbitrary keys are safe.
+Supported types: `i64`, `f64`, `str`, `bool`, one-level scalar lists (`list<i64>`, `list<f64>`, `list<str>`, `list<bool>`) and string-keyed scalar maps (`map<str, i64>`, `map<str, f64>`, `map<str, str>`, `map<str, bool>`). `file`, `line`, `module`, and `func` are optional. `key` must be a non-empty string and unique. Blood Anything sanitizes generated Blood names and escapes test titles, so arbitrary keys are safe.
 
 ## `adapter call`
 
@@ -40,7 +40,7 @@ Write one JSON line per request to stdout, in any order:
 {"id": 1, "ok": false, "error": "ZeroDivisionError"}
 ```
 
-`ok: true` requires `value` to be a JSON scalar matching the declared `returns` type. `ok: false` with an `error` string is recorded as an exception case; generated Blood tests assert the port raises `PortError.Failed { kind: "<error>" }`. A missing response for a request is counted as skipped.
+`ok: true` requires `value` to be a JSON value matching the declared `returns` type (scalar, list or map). `ok: false` with an `error` string is recorded as an exception case; generated Blood tests assert the port raises `PortError.Failed { kind: "<error>" }`. A missing response for a request is counted as skipped.
 
 ## How Blood Anything uses it
 
@@ -56,4 +56,4 @@ Run `blood-anything transfuse . --adapter "node adapter.js"` to use a command wi
 
 - `examples/godemo` uses a Go adapter at `.blood-anything/adapter` that runs `go run ./cmd/adapter`. The same pattern works for Rust, C, C++, Zig, Java, Ruby, or any other language: compile or run a small CLI that prints `list` and answers `call` lines.
 
-An AI agent can write an adapter for a new language in one pass: list the functions, map parameter types to `i64`/`f64`/`str`/`bool`, and call the originals from the `call` loop.
+An AI agent can write an adapter for a new language in one pass: list the functions, map parameter types to `i64`/`f64`/`str`/`bool` or supported list/map types, and call the originals from the `call` loop.
