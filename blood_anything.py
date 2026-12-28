@@ -314,7 +314,16 @@ def load_extra(project, inputs):
         path = project / path
     if not path.exists():
         raise SystemExit(f"inputs file not found: {path}")
-    return json.loads(path.read_text())
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"inputs file is not valid JSON: {path}: {error}")
+    if not isinstance(data, dict):
+        raise SystemExit(f"inputs file must be a JSON object mapping unit keys to case lists: {path}")
+    for key, cases in data.items():
+        if not isinstance(key, str) or not isinstance(cases, list) or not all(isinstance(case, list) for case in cases):
+            raise SystemExit(f"inputs file entries must map unit keys to lists of argument lists: {key!r} in {path}")
+    return data
 
 
 def discover_units(project):
