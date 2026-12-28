@@ -6,6 +6,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-29
+
+### feat: Python loop drafts
+
+- `draft` now translates Python `for` loops over `range(...)` and scalar Python lists, assignment/augmented-assignment and `if`/`else` bodies inside loops, `break`/`continue`, list `len()`, and loop-local typing.
+- Shared translator types are restored after each loop body; list parameters and returns emit Blood `Vec<T>` signatures.
+
+### feat: Go loop drafts
+
+- Go draft parser now translates `for i := 0; i < n; i++` range loops and `for _, x := range xs` list loops through the shared Python AST translator.
+- Go function discovery matches CamelCase names against snake_case adapter keys (`SumTo` matches `sum_to`).
+
+### feat: JavaScript and TypeScript loop drafts
+
+- JS/TS draft parser supports `for (let i = 0; i < n; i++)` and `for (const x of xs)` loops, assignment, `+=`/`-=`/`*=` statements, and loop-body ifs through the shared translator.
+
+### feat: draft dry-run
+
+- `draft --dry-run` previews which stubs would be drafted and which would be skipped without writing `blood/port.blood`; JSON output includes `dry_run`.
+
+### feat: coverage threshold
+
+- `coverage --fail-under N` exits 1 with a stderr message when recorded coverage percentage is below N; JSON output still prints the payload.
+
+### feat: bench all units
+
+- `bench --all` benchmarks every ported success-only unit in one command, printing a summary or a JSON array with per-unit timing, build time and speedup.
+
+### test: C loop drafts
+
+- Added coverage for C `for (long i = 0; i < n; i++)` and accumulator assignment drafts through the JS-compatible parser and shared translator.
+
+### feat: Rust loop drafts
+
+- Rust draft parser supports `for i in 0..n` and `for x in xs` loops, `+=`/`-=`/`*=` assignments, and `let mut` bindings through the shared translator.
+
+### feat: status JSON output
+
+- `status --json` prints `{schema, stale, units}` with per-unit status, case count, error count and return type.
+
+### feat: Python list builder drafts
+
+- `draft` supports Python functions returning `list<T>`, list literals, `list.append(...)`, list indexing with `i64` indices, and clones borrowed `str`/`Vec<T>` parameters on return.
+- Empty list initializers use the function's declared return list type.
+
+### feat: MCP contracts/fuzz tools and fresh setup skill
+
+- MCP stdio server now exposes `contracts` and `fuzz` tools.
+- `setup --write` installs an updated skill describing scan, transfuse, dry-run drafting, gate, coverage, fuzz, mutate, bench, bridge and contracts.
+
+### feat: bridge unit filter and scalar coverage
+
+- `bridge --unit module:func` exports a single ported function instead of all eligible units.
+- Added end-to-end coverage for `i64`, `f64` and `bool` bridge exports through generated ctypes wrappers.
+
+### feat: Python map support
+
+- Python string-keyed homogeneous scalar dicts record, replay, fuzz and gate as Blood `Map<str, T>`.
+- Generated tests build map arguments with `Map.new<str, T>()` plus `insert`, compare returned maps by length and `get` per key, and support empty dict results via annotations.
+- `draft`, `bench` and `bridge` explicitly skip map signatures with clear reasons.
+
+
 ## [0.2.5] - 2026-12-29
 
 ### feat: Blood contracts command
@@ -95,7 +157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.6...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -103,3 +165,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.3]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.3
 [0.2.4]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.4
 [0.2.5]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.5
+[0.2.6]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.6
