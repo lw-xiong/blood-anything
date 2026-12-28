@@ -3025,6 +3025,18 @@ class PyTranslator:
             if isinstance(node.slice, ast.Slice):
                 raise UnsupportedDraft("list slicing is unsupported")
             base_code, base_type = self.expr(node.value)
+            parts = tuple_parts(base_type)
+            if parts is not None:
+                if not isinstance(node.value, ast.Name) or not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool)):
+                    raise UnsupportedDraft("tuple index must be a constant integer on a parameter")
+                index = node.slice.value
+                if not 0 <= index < len(parts):
+                    raise UnsupportedDraft("tuple index out of range")
+                part_type = parts[index]
+                code = f"{base_code}.{index}"
+                if part_type == "str":
+                    code = f"{code}.clone()"
+                return code, part_type
             if not (base_type.startswith("list<") and base_type.endswith(">")):
                 raise UnsupportedDraft("unsupported subscript target")
             index_code, index_type = self.expr(node.slice)
