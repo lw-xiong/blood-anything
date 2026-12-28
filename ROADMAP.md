@@ -5,7 +5,7 @@ Blood Anything covers Python, JavaScript, TypeScript, Go, Rust and C adapter fun
 ## Next
 
 - Record class constructors with arguments and capture instance state transitions.
-- Support optional values, default parameters, nested collections and non-string map keys.
+- Support optional values, None defaults, nested collections and non-string map keys.
 - Record variadic parameters and test default values as omitted calls.
 - Bridge map and string list signatures; add generated bindings for more host languages.
 - Record state mutations and file side effects for functions that are not pure.

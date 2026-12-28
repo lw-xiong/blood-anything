@@ -192,11 +192,11 @@ blood-anything gate examples/godemo
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
-- Python keyword-only parameters record and replay positionally in Blood. Static and class methods draft like functions (the implicit first parameter is dropped); instance methods draft only when their body avoids instance state such as `self.base`. Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
+- Python keyword-only parameters record and replay positionally in Blood, and scalar default parameter values are sampled as explicit recorded cases. Static and class methods draft like functions (the implicit first parameter is dropped); instance methods draft only when their body avoids instance state such as `self.base`. Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
 
 A permanent regression corpus lives under `corpus/` and is gated by `tests/test_corpus.py`; semantic tests cover integer boundaries, floats, strings, lists, maps and exceptions. Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24, tested 0.0.24 through 0.0.26) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
 
-Not yet: constructors with required arguments, nested collections and non-string map keys, optional and default parameter values, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: constructors with required arguments, nested collections and non-string map keys, optional values, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
