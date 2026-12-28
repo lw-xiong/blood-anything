@@ -558,6 +558,24 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:add_c", "app:add_rs", "app:clamp_c", "app:clamp_rs"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_draft_dry_run_does_not_modify_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            before = (project / "blood/port.blood").read_text()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["drafted"], ["app:add"])
+            self.assertTrue(report["dry_run"])
+            self.assertEqual((project / "blood/port.blood").read_text(), before)
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_js_draft_translates_loops(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3534,14 +3534,16 @@ def cmd_draft(args):
             continue
         port_text = port_text.replace(block, code, 1)
         drafted.append(key)
-    port_path.write_text(port_text)
+    dry_run = bool(getattr(args, "dry_run", False))
+    if not dry_run:
+        port_path.write_text(port_text)
     if args.json:
-        print(json.dumps({"drafted": drafted, "skipped": dict(skipped)}, indent=2, sort_keys=True))
+        print(json.dumps({"drafted": drafted, "skipped": dict(skipped), "dry_run": dry_run}, indent=2, sort_keys=True))
     else:
-        print(f"drafted {len(drafted)} units: {', '.join(drafted) if drafted else 'none'}")
+        print(f"drafted {len(drafted)} units: {', '.join(drafted) if drafted else 'none'}{' (dry run)' if dry_run else ''}")
         for key, reason in skipped:
             print(f"skipped {key}: {reason}")
-        if drafted:
+        if drafted and not dry_run:
             print(f"next: review blood/port.blood, then run blood-anything gate {project}")
     return 0
 
@@ -3797,6 +3799,7 @@ def main(argv=None):
     fuzz.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
     draft.add_argument("project")
+    draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
     mutate.add_argument("project")
