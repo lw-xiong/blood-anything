@@ -111,6 +111,7 @@ blood-anything bleed examples/jsdemo --unit app:slugify
 blood-anything fuzz examples/demo --cases 64 --seed 7
 blood-anything mutate examples/demo --limit 20
 blood-anything coverage examples/demo --json
+blood-anything coverage examples/demo --fail-under 90
 blood-anything bench examples/demo --unit app:clamp --runs 7 --json
 blood-anything bridge examples/demo --json
 ```

@@ -96,7 +96,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - `contracts` reads `.blood-anything/contracts.json` (`{"unit:key": {"requires": ["..."], "ensures": ["..."]}}`) and rewrites matching function headers with Blood contract clauses. Units with recorded exceptions are skipped.
 - `fuzz` runs the gate with a chosen number of seeded held-out cases.
 - `mutate` applies operator mutations to `blood/port.blood` in a temporary copy, runs the recorded tests, and reports surviving mutants. It exits 1 while survivors remain.
-- `coverage` reports discovered, recorded, skipped and missing units per file.
+- `coverage` reports discovered, recorded, skipped and missing units per file; `--fail-under N` exits 1 when recorded coverage percentage is below N.
 - `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend.
 - `mcp` serves scan, context, gate, status, coverage, draft and mutate over MCP stdio JSON-RPC.
 - `setup` writes `.agents/skills/blood-anything/SKILL.md` and, with `--write`, merges `.mcp.json`.
