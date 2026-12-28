@@ -63,6 +63,27 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:tag"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_draft_translates_case_methods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function shout(text) {\n  return text.toUpperCase();\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:shout"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_js_bleed_unit(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -833,6 +854,29 @@ class FeatureTests(unittest.TestCase):
                 "    s.clone()\n"
                 "}\n"
             )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
+    def test_python_draft_translates_case_string_methods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def shout(text: str) -> str:\n"
+                "    return text.upper()\n\n"
+                "def whisper(text: str) -> str:\n"
+                "    return text.lower()\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:shout", "app:whisper"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:shout", "app:whisper"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_python_draft_translates_map_membership(self):
