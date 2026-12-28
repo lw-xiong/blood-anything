@@ -87,6 +87,11 @@ class SemanticEdgeTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
 
+    def test_blood_0_0_26_stdlib_profile_is_registered(self):
+        self.assertEqual(ba.BLOOD_BACKEND_VERSION, "0.0.26")
+        self.assertIn("0.0.26", ba.STDLIB_PROFILES)
+        self.assertEqual(ba.STDLIB_PROFILES["0.0.26"]["text_push_i64"], "std.text.push_i64")
+
     def test_blood_version_cache_detects_compiler_upgrade_at_same_path(self):
         import os
         with tempfile.TemporaryDirectory() as tmp:
