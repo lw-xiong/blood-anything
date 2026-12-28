@@ -1434,6 +1434,22 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add", "app:mul"])
 
+    def test_ir_reports_skipped_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def ok(a: int) -> int:\n    return a\n\n"
+                "def var(*args):\n    return 0\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state = ba.load_state(project)
+            self.assertEqual(state["skipped"].get("app:var"), "variadic parameters")
+            ir = ba.build_ir(state)
+            self.assertEqual(ir["skipped"].get("app:var"), "variadic parameters")
+            self.assertEqual([unit["key"] for unit in ir["units"]], ["app:ok"])
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
