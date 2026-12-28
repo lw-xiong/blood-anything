@@ -86,3 +86,27 @@ class SemanticEdgeTests(unittest.TestCase):
                 "}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
+
+    def test_doctor_fails_when_blood_compiler_is_unsupported(self):
+        import argparse
+        import contextlib
+        import io
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "oldblood"
+            fake.write_text("#!/bin/sh\necho 'blood 0.0.23'\n")
+            fake.chmod(0o755)
+            old_bin = ba.blood_bin
+            old_which = shutil.which
+            ba.blood_bin = lambda: str(fake)
+            ba._BLOOD_VERSION_CACHE.clear()
+            try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = ba.cmd_doctor(argparse.Namespace())
+                self.assertEqual(code, 1)
+                self.assertIn("unsupported", buf.getvalue())
+                self.assertIn("compiler check", buf.getvalue())
+            finally:
+                ba.blood_bin = old_bin
+                ba._BLOOD_VERSION_CACHE.clear()
