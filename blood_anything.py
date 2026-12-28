@@ -2434,11 +2434,12 @@ class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
-    def __init__(self, param_types, return_type):
+    def __init__(self, param_types, return_type, drop_first=0):
         self.types = dict(param_types)
         self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
         self.declared = set()
+        self.drop_first = drop_first
 
     def return_value(self, node, code, btype):
         if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith(("list<", "map<"))):
@@ -2863,7 +2864,10 @@ class PyTranslator:
 
     def translate(self, node):
         args = []
-        for param in list(node.args.args) + list(node.args.kwonlyargs):
+        source_args = list(node.args.args) + list(node.args.kwonlyargs)
+        if self.drop_first:
+            source_args = source_args[self.drop_first:]
+        for param in source_args:
             name = param.arg
             if name not in self.types:
                 raise UnsupportedDraft("parameter type missing")
@@ -2882,6 +2886,14 @@ class PyTranslator:
 def find_py_function(project, info):
     path = project / info["file"]
     tree = ast.parse(path.read_text(errors="replace"))
+    if info.get("class"):
+        for node in tree.body:
+            if not (isinstance(node, ast.ClassDef) and node.name == info["class"]):
+                continue
+            for method in node.body:
+                if isinstance(method, ast.FunctionDef) and method.name == info.get("method"):
+                    return method
+        return None
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == info["func"] and not isinstance(node, ast.AsyncFunctionDef):
             return node
@@ -3928,18 +3940,17 @@ def draft_unit(project, info):
     if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return):
         return None, "unsupported return type"
     if backend == "python":
-        if info.get("class"):
-            return None, "class methods are not drafted"
+        drop_first = 1 if info.get("class") and info.get("kind") in ("class", "instance") else 0
         node = find_py_function(project, info)
         if node is None:
             return None, "source function not found"
         if node.args.vararg or node.args.kwarg or node.args.defaults or any(default is not None for default in node.args.kw_defaults):
             return None, "unsupported parameter shape"
-        if len(node.args.args) + len(node.args.kwonlyargs) != len(info["params"]):
+        if len(node.args.args) + len(node.args.kwonlyargs) - drop_first != len(info["params"]):
             return None, "parameter count mismatch"
         type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
         type_map["__fn_name__"] = info["blood_fn"]
-        translator = PyTranslator(type_map, info["return_type"])
+        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first)
         try:
             code = translator.translate(node)
         except UnsupportedDraft as error:

@@ -877,8 +877,17 @@ class FeatureTests(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
                 report = json.loads(buf.getvalue())
-            self.assertEqual(report["drafted"], [])
-            self.assertTrue(all(reason == "class methods are not drafted" for reason in report["skipped"].values()), report)
+            self.assertEqual(sorted(report["drafted"]), ["app:Calc.pair_sum", "app:Calc.triple"])
+            self.assertIn("app:Calc.bump", report["skipped"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            port_text = (project / "blood/port.blood").read_text()
+            bump_block = ba.extract_function(port_text, bump)
+            self.assertIsNotNone(bump_block)
+            manual_bump = f"pub fn {bump}(x: i64) -> i64 {{\n    x + 10\n}}"
+            (project / "blood/port.blood").write_text(port_text.replace(bump_block, manual_bump))
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_python_draft_translates_list_comprehensions(self):
         with tempfile.TemporaryDirectory() as tmp:
