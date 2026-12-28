@@ -13,7 +13,7 @@ Blood Anything 0.2.0 covers Python and JavaScript functions with scalar argument
 ## Later
 
 - Built-in adapters for TypeScript, Go and Rust.
-- Automatic translation drafts for simple functions.
+- Drafts for more source languages and complex functions.
 - MCP server over `context`, `scan`, and `gate --json`.
 - Benchmarks and WebAssembly target checks.
 - Package-manager distribution (PyPI).

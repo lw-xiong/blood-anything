@@ -18,7 +18,7 @@
 
 **Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python and JavaScript work out of the box. Any other language plugs in through a small JSON adapter, including Go, Rust, C, and Zig.
 
-The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, and serves an MCP server for coding agents.
+The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python and JavaScript functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, and serves an MCP server for coding agents.
 
 ## Two modes
 
@@ -69,7 +69,7 @@ Blood Anything profiles `run.py`, picks the hottest project function, records ed
 
 ### 3. Draft, port and gate
 
-Let `draft` fill supported Python stubs automatically, or edit `blood/port.blood` yourself:
+Let `draft` fill supported Python and JavaScript stubs automatically, or edit `blood/port.blood` yourself:
 
 ```sh
 blood-anything draft examples/demo
@@ -159,7 +159,7 @@ blood-anything gate examples/godemo
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
 - **Provenance**: source and adapter SHA-256 hashes, tool version, records, and exceptions live in schema 2 state.
 - **Isolation and limits**: Python recording runs in a subprocess worker; every external command has `--timeout`; temp files are removed.
-- **Draft translator**: `draft` translates simple Python functions to Blood (arithmetic, booleans, comparisons, local assignments, if/elif/else returns, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
+- **Draft translator**: `draft` translates simple Python and JavaScript functions to Blood (arithmetic, booleans, comparisons, local assignments, if/else returns, ternary `?:`, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
 - **Mutation testing**: `mutate` applies operator mutations to the port and reports survivors; exit code is 1 while survivors exist.
 - **Fuzzing**: `fuzz` runs seeded held-out cases from the live original through the gate.
 - **Coverage**: `coverage` reports discovered, recorded, skipped and missing units with reasons.
@@ -167,7 +167,7 @@ blood-anything gate examples/godemo
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 
-Not yet: classes and methods, lists and maps, async JavaScript functions, drafts for JavaScript and other source languages, FFI wiring back into the original app, contracts, and TypeScript without compiling. See [ROADMAP.md](ROADMAP.md).
+Not yet: classes and methods, lists and maps, async functions, drafts for other source languages, FFI wiring back into the original app, contracts, and TypeScript without compiling. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
@@ -178,7 +178,7 @@ Not yet: classes and methods, lists and maps, async JavaScript functions, drafts
 | [go-anything](https://github.com/boracomet/go-anything) | Go | Function or whole app | Recorded cases plus build and test gates |
 | [fast-anything](https://github.com/EL4CTEO/fast-anything) | Rust, C++, Go, Zig | Slowest pure functions | Private-copy trials, diff, timing |
 
-Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python drafts, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
+Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python and JavaScript drafts, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
 
 ## Contributing
 
@@ -225,7 +225,7 @@ No. The tool records cases, generates stubs and tests, and runs the gate by itse
 
 ### How does Blood Anything compare with other blood-anything projects?
 
-Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python drafts, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood and srsjony/blood-anything.
+Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python and JavaScript drafts, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood and srsjony/blood-anything.
 
 ### Is Blood Anything affiliated with Anomaly?
 
