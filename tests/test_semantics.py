@@ -46,3 +46,43 @@ class SemanticEdgeTests(unittest.TestCase):
                 "}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=8, seed=11), 0)
+
+    def test_string_lists_and_string_maps_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def trim_items(items: list[str]) -> list[str]:\n"
+                "    return [item.strip() for item in items]\n\n"
+                "def swap_pair(a: str, b: str) -> dict[str, str]:\n"
+                "    return {a: b, b: a}\n\n"
+                "def pick_default(m: dict[str, str], key: str) -> str:\n"
+                "    return m.get(key, 'missing')\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:pick_default", "app:swap_pair", "app:trim_items"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_trim_items(items: Vec<str>) -> Vec<str> {\n"
+                "    let out = Vec.new<str>()\n"
+                "    for item in items {\n"
+                "        out.push(item.trim().clone())\n"
+                "    }\n"
+                "    out\n"
+                "}\n\n"
+                "pub fn app_swap_pair(a: str, b: str) -> Map<str, str> {\n"
+                "    let out = Map.new<str, str>()\n"
+                "    out.insert(a.clone(), b.clone())\n"
+                "    out.insert(b.clone(), a.clone())\n"
+                "    out\n"
+                "}\n\n"
+                "pub fn app_pick_default(m: Map<str, str>, key: str) -> str {\n"
+                "    m.get(key) ?? \"missing\".clone()\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
