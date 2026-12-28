@@ -172,7 +172,7 @@ blood-anything gate examples/godemo
 
 ## Supported today
 
-- **Python 3.10+**: top-level functions plus class methods with scalar arguments and scalar return values (`int` → `i64`, `float` → `f64`, `str`, `bool`). Supported class methods are `@staticmethod`, `@classmethod`, and instance methods on classes constructible without arguments; each instance call uses a fresh instance. Tuple returns of scalar values record as Blood tuples and gate by equality. Type annotations guide recording; unannotated arguments are inferred.
+- **Python 3.10+**: top-level functions plus class methods with scalar arguments and scalar return values (`int` → `i64`, `float` → `f64`, `str`, `bool`). Supported class methods are `@staticmethod`, `@classmethod`, and instance methods on classes constructible without arguments; each instance call uses a fresh instance. Tuple arguments and returns of scalar values record as Blood tuples and gate by equality. Type annotations guide recording; unannotated arguments are inferred.
 - **JavaScript**: ES module exports (`.js`, `.mjs`) with scalar arguments and scalar return values. Types are inferred from recorded values.
 - **Any other language**: place an adapter at `.blood-anything/adapter` (or pass `--adapter "<command>"`). The adapter answers `list` and `call` with JSON, and Blood Anything records, generates, and gates the same way. See [docs/adapters.md](docs/adapters.md) and the Go example.
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
@@ -196,7 +196,7 @@ blood-anything gate examples/godemo
 
 A permanent regression corpus lives under `corpus/` and is gated by `tests/test_corpus.py`; semantic tests cover integer boundaries, floats, strings, lists, maps and exceptions. Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24, tested 0.0.24 through 0.0.26) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
 
-Not yet: tuple arguments, constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: constructors with required arguments, nested collections and non-string map keys, optional and default parameter values, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
