@@ -123,7 +123,7 @@ Add Blood `requires`/`ensures` clauses to ported functions from `.blood-anything
 blood-anything contracts examples/demo --json
 ```
 
-`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool`/`str` functions from Python with ctypes; string arguments cross as UTF-8 byte slices and string returns grow a caller buffer on demand. It raises `BloodTrapError` on a Blood trap. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
+`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool`/`str`/`list<i64>`/`list<f64>` functions from Python with ctypes; string arguments cross as UTF-8 byte slices, numeric list arguments and returns use C arrays, and string or list returns grow a caller buffer on demand. It raises `BloodTrapError` on a Blood trap. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
 
 ## How it works
 
@@ -176,18 +176,18 @@ blood-anything gate examples/godemo
 - **Draft dry run**: `draft --dry-run` reports which stubs would be drafted and which would be skipped without writing `blood/port.blood`.
 - **Draft translator**: `draft` translates simple Python, JavaScript, TypeScript, Go, Rust and C adapter functions to Blood (arithmetic, booleans, comparisons, local assignments, early-return ifs, ternary `?:`, `range` and list `for` loops in Python, list literals, `list.append`, list indexing and cloning returns, `for`/`for..of` loops in JavaScript and TypeScript, `for`/`range` loops in Go, C and Rust, loop-body ifs and `+=`/`-=`/`*=`, `min`/`max`, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
 - **Contracts**: `contracts` applies `requires` and `ensures` clauses from `.blood-anything/contracts.json` to ported function signatures, keeping `extract_function` contract-aware so existing clauses survive later gates.
-- **FFI bridge**: `bridge` exports ported `i64`/`f64`/`bool`/`str` functions with `@export`, builds a C ABI shared library with `blood build --emit cdylib`, and writes a Python ctypes wrapper at `.blood-anything/bridge.py`. String inputs use `[u8]` slices (`std.text.from_utf8_slice`); string returns fill a `mut out: [u8]` buffer and retry at the returned length when it is too small.
+- **FFI bridge**: `bridge` exports ported `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` functions with `@export`, builds a C ABI shared library with `blood build --emit cdylib`, and writes a Python ctypes wrapper at `.blood-anything/bridge.py`. String inputs use `[u8]` slices (`std.text.from_utf8_slice`), numeric lists use C pointer/size slices copied into `Vec<T>`, and string or list returns fill a `mut out` buffer and retry at the returned length when it is too small.
 - **Mutation testing**: `mutate` applies operator mutations to the port and reports survivors; exit code is 1 while survivors exist.
 - **Fuzzing**: `fuzz` runs seeded held-out cases from the live original through the gate.
 - **Coverage**: `coverage` reports discovered, recorded, skipped and missing units with reasons.
-- **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib`, and writes `.blood-anything/bridge.py` (ctypes wrapper). Only `i64`, `f64`, `bool` and `str` signatures without recorded exceptions are exported; others are reported as skipped.
+- **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib`, and writes `.blood-anything/bridge.py` (ctypes wrapper). Only `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` signatures without recorded exceptions are exported; others are reported as skipped.
 - **TypeScript**: `.ts` and `.mts` modules are discovered, scanned, recorded, drafted and gated through the JavaScript backend using Node's native type stripping (Node 22.18+). TypeScript parameter annotations drive per-argument sampling, and JavaScript functions with mixed argument types are sampled per position as well.
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 - Python keyword-only parameters record and replay positionally in Blood; variadic parameters and constructors are skipped.
 
-Not yet: classes and methods, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for array/map types or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: classes and methods, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps, non-numeric lists or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
@@ -229,7 +229,7 @@ Any language. Python, JavaScript and TypeScript work out of the box. For everyth
 
 ### Can my app call the Blood port?
 
-Yes for Python and for ported functions whose arguments and return type are `i64`, `f64`, `bool` or `str`. Run `blood-anything bridge <project>`, then import `.blood-anything/bridge.py`; it loads the shared library and calls the Blood exports through ctypes.
+Yes for Python and for ported functions whose arguments and return type are `i64`, `f64`, `bool`, `str`, `list<i64>` or `list<f64>`. Run `blood-anything bridge <project>`, then import `.blood-anything/bridge.py`; it loads the shared library and calls the Blood exports through ctypes.
 
 ### How is a port verified?
 

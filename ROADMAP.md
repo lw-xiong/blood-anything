@@ -6,14 +6,14 @@ Blood Anything covers Python, JavaScript, TypeScript, Go, Rust and C adapter fun
 
 - Record class methods and constructors.
 - Support tuples, optional values, nested collections and non-string map keys.
-- Record keyword-only and variadic parameters; test default values as omitted calls.
-- Bridge string and array signatures and non-Python hosts.
+- Record variadic parameters and test default values as omitted calls.
+- Bridge map and non-numeric list signatures and non-Python hosts.
 - Record state mutations and file side effects for functions that are not pure.
 
 ## Later
 
 - Built-in adapters for Go and Rust.
-- Drafts for loops, string APIs and complex control flow.
+- Drafts for string APIs and complex control flow.
 - WebAssembly target checks.
 - Package-manager distribution (PyPI).
 
