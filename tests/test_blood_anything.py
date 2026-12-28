@@ -623,6 +623,40 @@ class FeatureTests(unittest.TestCase):
             ba.save_state(project, state)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_list_annotations_hint_recording_and_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function scale(xs: number[], factor: number): number[] {\n"
+                "  const out = [];\n"
+                "  for (const x of xs) {\n"
+                "    out.push(x * factor);\n"
+                "  }\n"
+                "  return out;\n"
+                "}\n\n"
+                "export function shoutAll(xs: Array<string>): string[] {\n"
+                "  const out = [];\n"
+                "  for (const x of xs) {\n"
+                "    out.push(x.toUpperCase());\n"
+                "  }\n"
+                "  return out;\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:scale", "app:shoutAll"], reasons)
+            self.assertEqual(infos["app:scale"]["arg_types"], ["list<i64>", "i64"])
+            self.assertEqual(infos["app:shoutAll"]["arg_types"], ["list<str>"])
+            state = ba.new_state("transfuse")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:scale", "app:shoutAll"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_c_and_rust_drafts_translate_adapter_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
