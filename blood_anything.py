@@ -1793,9 +1793,10 @@ description: Move code from any language into Blood with verified recordings and
 
 1. Run `blood-anything scan <project> --json` to list candidates without executing code.
 2. Run `blood-anything transfuse <project>` or `blood-anything bleed <project> -- <workload>`.
-3. Run `blood-anything context <project>` for JSON state, then fill stubs in `blood/port.blood`.
-4. Run `blood-anything gate <project> --json` until it passes.
-5. Never edit `blood/port_tests.blood`; gate regenerates it from state. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`.
+3. Run `blood-anything context <project>` for JSON state. Run `blood-anything draft <project> --dry-run --json`, then `blood-anything draft <project>`, or fill stubs in `blood/port.blood` yourself.
+4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`.
+5. Never edit `blood/port_tests.blood`; gate regenerates it from state.
+6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `mcp`.
 """
 
 
@@ -2048,6 +2049,8 @@ MCP_TOOLS = [
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
 ]
 
 
@@ -2087,6 +2090,10 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), json=True))
     if name == "bridge":
         return capture_call(cmd_bridge, argparse.Namespace(project=str(project), json=True, timeout=120))
+    if name == "contracts":
+        return capture_call(cmd_contracts, argparse.Namespace(project=str(project), json=True))
+    if name == "fuzz":
+        return capture_call(cmd_fuzz, argparse.Namespace(project=str(project), cases=int(arguments.get("cases", 64)), seed=int(arguments.get("seed", 0)), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "gate":
         state = load_state(project)
         buffer = io.StringIO()

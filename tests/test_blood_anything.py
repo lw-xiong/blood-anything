@@ -831,7 +831,7 @@ class FeatureTests(unittest.TestCase):
             tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, project)
             assert tools is not None
             names = {tool["name"] for tool in tools["result"]["tools"]}
-            self.assertTrue({"scan", "context", "gate", "draft", "mutate", "coverage", "bridge"} <= names)
+            self.assertTrue({"scan", "context", "gate", "draft", "mutate", "coverage", "bridge", "contracts", "fuzz"} <= names)
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "scan", "arguments": {"project": str(project)}}}, project)
             assert result is not None
             payload = json.loads(result["result"]["content"][0]["text"])
@@ -846,6 +846,7 @@ class FeatureTests(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_setup(argparse.Namespace(project=str(project), write=True)), 0)
             self.assertIn("blood-anything", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
+            self.assertIn("draft <project> --dry-run", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
             config = json.loads((project / ".mcp.json").read_text())
             self.assertEqual(config["mcpServers"]["blood-anything"]["args"], ["mcp"])
 
