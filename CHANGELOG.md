@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-29
+
+### feat: Blood contracts command
+
+- Added `contracts`: reads `.blood-anything/contracts.json`, applies `requires` and `ensures` clauses to ported function signatures in `blood/port.blood`, skips units with recorded exceptions, and is safe to rerun.
+- `extract_function` now skips contract `ensures { ... }` braces when locating function bodies, so ports with contracts still pass stubs, drafts and gates.
+
+
 ## [0.2.4] - 2026-12-29
 
 ### feat: mixed JavaScript/TypeScript argument types
@@ -87,10 +95,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.5...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
 [0.2.2]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.2
 [0.2.3]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.3
 [0.2.4]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.4
+[0.2.5]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.5
