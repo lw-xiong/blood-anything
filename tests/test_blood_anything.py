@@ -1537,6 +1537,24 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(ir["skipped"].get("app:var"), "variadic parameters")
             self.assertEqual([unit["key"] for unit in ir["units"]], ["app:ok"])
 
+    def test_inputs_file_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "cases.json").write_text("[1, 2]")
+            with self.assertRaises(SystemExit) as ctx:
+                ba.load_extra(project, "cases.json")
+            self.assertIn("JSON object", str(ctx.exception))
+            (project / "cases.json").write_text("{not json")
+            with self.assertRaises(SystemExit) as ctx:
+                ba.load_extra(project, "cases.json")
+            self.assertIn("not valid JSON", str(ctx.exception))
+            (project / "cases.json").write_text('{"app:f": [[1], "x"]}')
+            with self.assertRaises(SystemExit) as ctx:
+                ba.load_extra(project, "cases.json")
+            self.assertIn("argument lists", str(ctx.exception))
+            (project / "cases.json").write_text('{"app:f": [[1, 2], [3, 4]]}')
+            self.assertEqual(ba.load_extra(project, "cases.json"), {"app:f": [[1, 2], [3, 4]]})
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
