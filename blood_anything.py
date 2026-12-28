@@ -298,7 +298,13 @@ def load_state(project):
     path = project / STATE_DIR / STATE_FILE
     if not path.exists():
         raise SystemExit(f"no {STATE_DIR}/{STATE_FILE} in {project}. Run bleed or transfuse first")
-    return json.loads(path.read_text())
+    try:
+        state = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"state file is not valid JSON: {path}: {error}")
+    if not isinstance(state, dict):
+        raise SystemExit(f"state file must contain a JSON object: {path}")
+    return state
 
 
 def save_state(project, state):
