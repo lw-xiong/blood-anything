@@ -97,7 +97,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - `fuzz` runs the gate with a chosen number of seeded held-out cases.
 - `mutate` applies operator mutations to `blood/port.blood` in a temporary copy, runs the recorded tests, and reports surviving mutants. It exits 1 while survivors remain.
 - `coverage` reports discovered, recorded, skipped and missing units per file; `--fail-under N` exits 1 when recorded coverage percentage is below N.
-- `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend.
+- `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend; `bench --all` loops over every ported success-only unit.
 - `mcp` serves scan, context, gate, status, coverage, draft and mutate over MCP stdio JSON-RPC.
 - `setup` writes `.agents/skills/blood-anything/SKILL.md` and, with `--write`, merges `.mcp.json`.
 - `status` and `context` show ported, stubbed, stale, coverage, and skipped information.
