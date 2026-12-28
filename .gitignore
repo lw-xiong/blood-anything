@@ -7,3 +7,7 @@ build/
 **/.blood-anything/record-config.json
 **/.blood-anything/profile.out
 .blood/
+**/blood/bridge.blood
+**/.blood-anything/bridge.h
+**/.blood-anything/bridge.py
+**/.blood-anything/libbridge.*

@@ -1,0 +1,5 @@
+Package {
+    name: "blood_port"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["ba_app_add", "ba_app_trim_text"] }
+}

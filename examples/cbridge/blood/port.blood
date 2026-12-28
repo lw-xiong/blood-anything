@@ -1,0 +1,9 @@
+namespace blood_port
+
+pub fn app_add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+pub fn app_trim_text(text: str) -> str {
+    text.trim().clone()
+}

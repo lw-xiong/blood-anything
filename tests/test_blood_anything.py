@@ -1074,6 +1074,58 @@ class FeatureTests(unittest.TestCase):
             self.assertAlmostEqual(module.app_scale(1.25), 2.5)
             self.assertFalse(module.app_negate(True))
 
+    def test_bridge_exports_c_host_header(self):
+        compiler = shutil.which("cc") or shutil.which("gcc")
+        if not compiler:
+            self.skipTest("C compiler not found")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def trim_text(text: str) -> str:\n    return text.strip()\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n"
+                "pub fn app_trim_text(text: str) -> str {\n    text.trim().clone()\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            artifact = project / ".blood-anything"
+            host_source = artifact / "host.c"
+            host_source.write_text(
+                "#include <stdint.h>\n"
+                "#include <stdio.h>\n"
+                "#include <string.h>\n"
+                '#include "bridge.h"\n'
+                "int main(void) {\n"
+                '    if (ba_app_add(20, 22) != 42) return 1;\n'
+                "    uint8_t out[64];\n"
+                '    int64_t n = ba_app_trim_text((const uint8_t *)"  hi  ", 6, out, sizeof out);\n'
+                '    if (n != 2 || memcmp(out, "hi", 2) != 0) return 2;\n'
+                '    puts("c-host-ok");\n'
+                "    return 0;\n"
+                "}\n"
+            )
+            binary = artifact / "host"
+            build = subprocess.run(
+                [compiler, str(host_source), "-I", str(artifact), str(artifact / "libbridge.so"), f"-Wl,-rpath,{artifact}", "-o", str(binary)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(run.stdout.strip(), "c-host-ok")
+
     def test_bridge_exports_strings(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
