@@ -1,6 +1,6 @@
 # Roadmap
 
-Blood Anything covers Python, JavaScript, TypeScript and Go adapter functions with scalar arguments and returns, one-level homogeneous Python scalar lists (`Vec<T>`), recorded exceptions, held-out gate checks, mutation testing, drafts and a C ABI bridge with a Python ctypes wrapper.
+Blood Anything covers Python, JavaScript, TypeScript, Go, Rust and C adapter functions with scalar arguments and returns, one-level homogeneous Python scalar lists (`Vec<T>`), recorded exceptions, held-out gate checks, mutation testing, drafts and a C ABI bridge with a Python ctypes wrapper.
 
 ## Next
 
@@ -13,7 +13,7 @@ Blood Anything covers Python, JavaScript, TypeScript and Go adapter functions wi
 ## Later
 
 - Built-in adapters for Go and Rust.
-- Drafts for Rust and C functions.
+- Drafts for loops, string APIs and complex control flow.
 - WebAssembly target checks.
 - Package-manager distribution (PyPI).
 

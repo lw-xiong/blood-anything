@@ -34,7 +34,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 
 ## Layout
 
-- `blood_anything.py`: CLI and all backends (Python, JavaScript, TypeScript, generic adapter), draft translator, mutation, fuzz, coverage, bench, bridge, MCP.
+- `blood_anything.py`: CLI and all backends (Python, JavaScript, TypeScript, generic adapter with Go/Rust/C drafts), draft translator, mutation, fuzz, coverage, bench, bridge, MCP.
 - `docs/how-it-works.md`: record, port, gate details and limits.
 - `docs/adapters.md`: adapter protocol for any language.
 - `docs/agents.md`: agent loop and failure reasons.

@@ -91,7 +91,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - `bleed` profiles a Python workload with `cProfile`, keeps functions whose source file lives inside the project, ranks them by self time, and picks the top match. Use `--unit module:func` to skip profiling.
 - `transfuse` prepares every recordable function in the project. Re-running it adds new functions without touching functions you already ported. `--refresh` re-records all units and keeps your port; it drops units that are no longer discovered.
 - `scan` lists Python, JavaScript and TypeScript candidates without executing anything.
-- `draft` translates simple Python, JavaScript, TypeScript and Go adapter functions into Blood stubs: arithmetic, booleans, comparisons, local variables, if/elif/else returns, ternary expressions, `abs`, `min`, `max`, `len`, `Math.abs/min/max`, `.length`, and a few string methods. Unsupported functions stay stubs and report why.
+- `draft` translates simple Python, JavaScript, TypeScript and Go/Rust/C adapter functions into Blood stubs: arithmetic, booleans, comparisons, local variables, if/elif/else returns, ternary expressions, `abs`, `min`, `max`, `len`, `Math.abs/min/max`, `.length`, and a few string methods. Unsupported functions stay stubs and report why.
 - `bridge` generates C ABI `@export` wrappers for ported scalar/boolean functions, builds a shared library, and writes a Python `ctypes` wrapper. It reports skipped units with reasons.
 - `fuzz` runs the gate with a chosen number of seeded held-out cases.
 - `mutate` applies operator mutations to `blood/port.blood` in a temporary copy, runs the recorded tests, and reports surviving mutants. It exits 1 while survivors remain.
@@ -107,7 +107,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>`; maps, nested lists, and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
 - Class methods, keyword-only parameters, variadic parameters, and async functions are skipped.
-- Draft translation covers Python, JavaScript, TypeScript and Go adapter simple functions; the gate verifies drafts, it does not assume they are right.
+- Draft translation covers Python, JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.
 - Bridge exports only `i64`, `f64` and `bool` signatures without recorded exceptions; strings, arrays and errors stay in Blood for now.
 - Mutation testing can report equivalent mutants as survivors; review the list.
 - Bench includes process startup and is not a microbenchmark.
