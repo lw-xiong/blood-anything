@@ -821,6 +821,39 @@ class FeatureTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_tuple_arguments_record_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def pick(pair: tuple[int, str]) -> str:\n"
+                "    return pair[1] if pair[0] >= 0 else \"neg\"\n\n"
+                "def sum_pair(pair: tuple[int, int], scale: int) -> int:\n"
+                "    return (pair[0] + pair[1]) * scale\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:pick", "app:sum_pair"], reasons)
+            self.assertEqual(infos["app:pick"]["arg_types"], ["tuple<i64, str>"])
+            self.assertEqual(infos["app:sum_pair"]["arg_types"], ["tuple<i64, i64>", "i64"])
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            port = (project / "blood/port.blood").read_text()
+            self.assertIn("app_pick(pair: (i64, str)) -> str", port)
+            self.assertIn('assert app_pick((0, "")) == ""', (project / "blood/port_tests.blood").read_text())
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_pick(pair: (i64, str)) -> str {\n"
+                "    if pair.0 >= 0 { pair.1.clone() } else { \"neg\" }\n"
+                "}\n\n"
+                "pub fn app_sum_pair(pair: (i64, i64), scale: i64) -> i64 {\n"
+                "    (pair.0 + pair.1) * scale\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
