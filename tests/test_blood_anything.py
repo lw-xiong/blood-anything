@@ -902,6 +902,10 @@ class FeatureTests(unittest.TestCase):
             saved = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(saved["last_gate"]["seed"], 1)
             self.assertEqual(saved["last_gate"]["compiler"], ba.blood_version())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["upgrade", str(project), "--json"]), 0)
+            self.assertTrue(json.loads(buf.getvalue())["behavior"]["passed"])
             broken = (
                 "namespace blood_port\n\n"
                 f"pub fn {fn_name}(x: i64) -> i64 {{\n"

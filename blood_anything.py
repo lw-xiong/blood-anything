@@ -4770,6 +4770,8 @@ def main(argv=None):
         args.workload = args.workload[1:]
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "upgrade":
+        return cmd_upgrade(args)
     if args.command == "bleed":
         return cmd_bleed(args)
     if args.command == "transfuse":
