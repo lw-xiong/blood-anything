@@ -1,0 +1,6 @@
+namespace probe
+
+test "t" {
+    assert up("aB") == "AB"
+    assert lo("aB") == "ab"
+}

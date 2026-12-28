@@ -6,6 +6,137 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-29
+
+### fix: doctor exits non-zero for unsupported Blood compilers
+
+- `doctor` now returns status 1 and prints the unsupported compiler diagnostic instead of reporting success.
+- Coverage verifies the failure path with a fake old compiler.
+
+### fix: write compatibility report when upgrade finds an unsupported compiler
+
+- `upgrade` now routes the unsupported-compiler failure through report finalization, writing `.blood-anything/compatibility-report.json` and including the compiler error.
+- Covered the failure path in the compiler compatibility test.
+
+### fix: refresh cached Blood version when compiler binary changes
+
+- Cache Blood version by binary path, mtime and size so an in-place compiler upgrade is detected by the same process.
+- Covered rewriting the compiler binary at the same path with a newer version string.
+
+### feat: support Blood 0.0.26
+
+- Backend version and versioned stdlib profile cover Blood 0.0.26; compatibility check reports tested versions through 0.0.26.
+- CI and scheduled compatibility matrices now test Blood 0.0.26 (latest) and 0.0.25 (previous).
+- Full suite passes locally against Blood 0.0.26 and 0.0.25.
+
+### feat: generic adapters support list and map signatures
+
+- Adapter protocol now accepts one-level scalar `list<T>` and `map<str, T>` argument/return types, normalizing empty collection results against declared return types.
+- Added an end-to-end generic adapter test with `list<i64>` and `map<str, i64>` units through preparation, recording, held-out checks and gate.
+
+### improvement: diagnostics carry original source mapping
+
+- Structured diagnostics now include the original source file and function alongside the unit key and generated Blood function.
+- Compiler version gate and upgrade paths share the mapping.
+
+### fix: prevent bridge wrapper locals from colliding with parameter names
+
+- Generated ctypes wrappers now prefix helper locals (`_ba_data`, `_ba_buffer`, `_ba_size`, `_ba_result`) and lengthen the prefix if a parameter already uses it.
+- Covered string and integer parameter names such as `data0`, `size` and `result` that previously corrupted bridge arguments.
+
+### improvement: infer unannotated Python map parameters
+
+- Fallback recording now tries scalar, list and map types, including mixed two-argument combinations, so unannotated functions taking dictionaries can be recorded and gated.
+- Type inference keeps searching until at least two successful cases, avoiding false picks from trivial one-shot outputs.
+
+### improvement: record tuple arguments for Python functions
+
+- Python functions with scalar tuple parameters (`tuple[int, str]`, `tuple[int, int]`, and similar) now record and gate as Blood tuple arguments; samples, held-out inputs, generated replay tests and benchmark setup all render tuple literals.
+- Unannotated collection inference keeps tuple argument types from recorded state during held-out checks, and the "tuple arguments are not supported" skip is gone.
+
+### improvement: draft Python tuple argument indexing
+
+- Python drafts translate constant-index access on scalar tuple parameters (`pair[0]`, `pair[1]`) into Blood tuple field access with string cloning, and reject non-constant indexes, out-of-range indexes and non-parameter bases.
+- Drafted tuple-argument functions compile and pass the gate with recorded and held-out cases.
+
+### improvement: sample Python default parameter values
+
+- Recording adds explicit cases for each scalar default parameter value (keeping up to four value combinations per default), so generated Blood tests and held-out gates check the default behavior too.
+- Non-representable defaults such as `None` are skipped without dropping the unit.
+
+### fix: escape dollar signs in generated Blood string literals
+
+- Recorded strings containing `$` were emitted verbatim, so Blood treated `$5` or `${x}` as interpolation in generated tests and expected values. `blood_literal` now escapes `$` as `$$`.
+- Covered by a unit assertion and a gated `echo` unit fed `$`-containing inputs.
+
+### improvement: draft Python f-strings as Blood string interpolation
+
+- Python drafts translate f-strings whose fields are scalar expressions (`int`, `float`, `str`, `bool`) into Blood string literals with `$name`/`${expr}` interpolation; literal text escapes `$` as `$$`, quotes and control characters.
+- Format specs, conversions other than `!s`, and complex interpolated expressions stay unsupported and report a reason.
+
+### improvement: draft Python string concatenation
+
+- Python drafts translate `str + str` chains (including literal separators) into Blood string interpolation literals, sharing the f-string chunk builder so `$`, quotes and control characters stay escaped.
+- Non-string operands and interpolated expressions containing braces or quotes stay unsupported and report a reason.
+
+### improvement: cover maps and class methods in the regression corpus
+
+- `corpus/maps` gates string-keyed map lookup, membership and length; `corpus/classes` gates instance, static and class methods through the installed Blood compiler.
+- `tests/test_corpus.py` discovers and gates every fixture directory, now four cases.
+
+### improvement: draft Python map membership tests
+
+- Python drafts translate `key in m` and `key not in m` for `Map<str, T>` arguments into Blood `.contains(key)` calls (negated for `not in`).
+- Non-string keys and other membership shapes report an unsupported reason and stay manual stubs.
+
+### improvement: mutate multiplicative and modulo operators
+
+- `mutate` now also flips `*` to `/`, `/` to `*` and `%` to `*` alongside the existing comparison, logical and additive pairs.
+- Covered by a candidate-listing test and a gated multiply unit whose mutant is killed.
+
+### improvement: draft JavaScript and TypeScript template literals
+
+- The JS tokenizer accepts backtick template literals and the parser converts literal text and `${...}` fields into the shared string interpolation builder, which escapes `$`, quotes and control characters.
+- Plain templates, scalar interpolation, escapes (`\n`, `\t`, `` \` ``, `\$`) and nested expressions are covered by a drafted and gated example.
+
+### improvement: draft string case methods
+
+- Python drafts translate `s.upper()` and `s.lower()`; JavaScript and TypeScript drafts translate `s.toUpperCase()` and `s.toLowerCase()`, mapped to Blood `std.text.upper`/`lower` methods.
+- Covered by drafted and gated Python and JavaScript examples.
+
+### improvement: transfuse --only records a single unit
+
+- `transfuse --only module:func` limits recording to one unit key across Python, JavaScript/TypeScript and adapters, and never prunes other recorded units.
+- Covered by a test that records one of two functions, refreshes with `--only`, then records the rest without dropping state.
+
+### improvement: include skipped units in the migration IR
+
+- `ir.json` and `blood-anything ir` now carry the `skipped` map (unit key to skip reason) alongside `units`, so the IR is self-contained about what was discovered but not recorded.
+- Covered by a test asserting a variadic function's skip reason appears in both state and IR.
+
+### improvement: record and gate scalar lists in JavaScript and TypeScript
+
+- The Node recorder now samples `list<i64>`, `list<str>`, `list<bool>` and `list<f64>` arguments, classifies homogeneous array results and resolves empty arrays against non-empty cases; type inference requires two successful cases before settling on a signature.
+- Held-out collection passes stored argument types into the JS recorder so empty held-out lists keep their recorded element type.
+- Covered by a recorded, hand-ported and gated `doubled` list function with held-out cases.
+
+### improvement: draft JavaScript array literals, indexing and push
+
+- The JS/TS draft parser accepts `[...]` array literals, `xs[i]` indexing and `xs.push(x)` statements (and `.push` in expression position), lowering them to Blood list literals, typed index access and `.push(...)`.
+- Constant list indexes now emit `0u64`-style literals instead of `.to_u64()` on an untyped literal, which Blood rejected.
+- Covered by drafted and gated `doubled` (loop builder) and `head` (index) functions; the Python list-builder test still passes.
+
+### improvement: map TypeScript list annotations to sampling hints
+
+- `ts_type_hints` now maps `number[]`, `string[]`, `boolean[]`, `Array<T>` and `ReadonlyArray<T>` to the matching `list<T>` hint, so typed TypeScript list parameters get typed samples and mixed list/scalar signatures are inferred correctly.
+- Covered by a TypeScript module with `number[]`/`Array<string>` parameters that records, drafts and gates.
+
+### fix: skip string literals and comments when generating mutants
+
+- Operator text inside quoted strings or `//` comments produced identical-semantics mutants that always survived; `mutable_positions` text now masks both before scanning operator pairs.
+- Covered by a unit test with operators inside a string and a comment plus one real operator in code.
+
+
 ## [0.2.12] - 2026-12-29
 
 ### feat: migration IR, stdlib change reporting and wider semantic checks
@@ -276,7 +407,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.12...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.13...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -291,3 +422,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.10]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.10
 [0.2.11]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.11
 [0.2.12]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.12
+[0.2.13]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.13
