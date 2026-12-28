@@ -794,6 +794,27 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue(json.loads(buf.getvalue())["passed"])
 
+    def test_bench_all_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\n"
+                "pub fn app_sub(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bench(argparse.Namespace(project=str(project), unit=None, runs=1, timeout=60, json=True, all=True))
+            self.assertEqual(code, 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(item["unit"] for item in report), ["app:add", "app:sub"])
+
     def test_bench_python(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

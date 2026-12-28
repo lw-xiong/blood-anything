@@ -3647,6 +3647,43 @@ def cmd_bench(args):
         print("bench failed: blood/port.blood missing")
         return 1
     port_text = port_path.read_text()
+    if getattr(args, "all", False) and not getattr(args, "single_unit", False):
+        import contextlib
+        import io
+        keys = []
+        for candidate in sorted(state["units"]):
+            info = state["units"][candidate]
+            block = extract_function(port_text, info["blood_fn"])
+            if info.get("errors") or not info.get("records"):
+                continue
+            if block is None or normalize_block(block) == normalize_block(info["stub"]):
+                continue
+            keys.append(candidate)
+        if not keys:
+            print("bench failed: no benchable ported units found")
+            return 1
+        reports = []
+        failed = False
+        for candidate in keys:
+            single = argparse.Namespace(project=args.project, unit=candidate, runs=args.runs, timeout=args.timeout, json=True, all=False, single_unit=True)
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = cmd_bench(single)
+            output = buffer.getvalue().strip()
+            if code == 0:
+                reports.append(json.loads(output))
+            else:
+                failed = True
+                reports.append({"unit": candidate, "error": output})
+        if args.json:
+            print(json.dumps(reports, indent=2, sort_keys=True))
+        else:
+            for report in reports:
+                if "error" in report:
+                    print(f"bench {report['unit']}: failed: {report['error']}")
+                else:
+                    print(f"bench {report['unit']}: original {report['original_ms']} ms, blood {report['blood_ms']} ms, speedup {report['speedup']}x, build {report['build_ms']} ms")
+        return 1 if failed else 0
     key = args.unit
     if not key:
         for candidate in sorted(state["units"]):
@@ -3816,6 +3853,7 @@ def main(argv=None):
     bench.add_argument("--unit")
     bench.add_argument("--runs", type=int, default=5)
     bench.add_argument("--timeout", type=float, default=120)
+    bench.add_argument("--all", action="store_true")
     bench.add_argument("--json", action="store_true")
     mcp = sub.add_parser("mcp", help="run the MCP stdio server")
     mcp.set_defaults(command="mcp")
