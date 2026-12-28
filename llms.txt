@@ -44,7 +44,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, or adapter function, without profiling. |
 | `blood-anything transfuse <project>` | Records every recordable function in Python, JavaScript, and any `.blood-anything/adapter`. `--refresh` re-records existing units and keeps the port. |
 | `blood-anything gate <project>` | Checks source hashes, refuses stubs, regenerates tests from state, adds held-out inputs, runs `blood test`. `--json` supported. |
-| `blood-anything status <project>` | Lists each unit as ported, stale, stub, or missing. |
+| `blood-anything status <project>` | Lists each unit as ported, stale, stub, or missing. `--json` supported. |
 | `blood-anything context <project>` | Prints JSON state for coding agents: units, signatures, cases, errors, coverage, stale list, stubs remaining. |
 | `blood-anything selftest` | Runs an end-to-end bleed check in a temporary directory. |
 
