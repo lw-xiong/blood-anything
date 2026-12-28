@@ -6,3 +6,4 @@ build/
 **/.blood-anything/record.mjs
 **/.blood-anything/record-config.json
 **/.blood-anything/profile.out
+.blood/
