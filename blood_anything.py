@@ -3048,9 +3048,14 @@ class PyTranslator:
         if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)):
             left_code, left_type = self.expr(node.left)
             right_code, right_type = self.expr(node.comparators[0])
-            if left_type != "str" or not (isinstance(right_type, str) and right_type.startswith("map<str, ") and right_type.endswith(">")):
+            container = right_type if isinstance(right_type, str) else ""
+            if container.startswith("map<str, ") and container.endswith(">") and left_type == "str":
+                arg = left_code
+            elif container.startswith("list<") and container.endswith(">") and left_type == container[5:-1]:
+                arg = f"{left_code}.clone()" if left_type == "str" else left_code
+            else:
                 raise UnsupportedDraft("unsupported membership test")
-            test = f"{right_code}.contains({left_code})"
+            test = f"{right_code}.contains({arg})"
             return (test if isinstance(node.ops[0], ast.In) else f"(!{test})"), "bool"
         if isinstance(node, ast.Compare):
             left_node = node.left
