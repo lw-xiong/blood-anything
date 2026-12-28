@@ -648,6 +648,12 @@ def ts_type_hints(project, file_unit):
             typ = rest.split("=")[0].strip().rstrip("?")
             mapped = ts_types.get(typ)
             if mapped is None:
+                array_match = re.fullmatch(r"(.+)\[\]", typ)
+                generic_match = re.fullmatch(r"(?:Array|ReadonlyArray)<(.+)>", typ)
+                inner = array_match.group(1).strip() if array_match else generic_match.group(1).strip() if generic_match else None
+                if inner in ts_types:
+                    mapped = f"list<{ts_types[inner]}>"
+            if mapped is None:
                 return None
             params.append(mapped)
         return params
