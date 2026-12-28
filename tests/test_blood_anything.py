@@ -849,10 +849,20 @@ class FeatureTests(unittest.TestCase):
             fake = project / "oldblood"
             fake.write_text("#!/bin/sh\necho 'blood 0.0.23'\n")
             fake.chmod(0o755)
+            ba.write_text(project / ".blood-anything/state.json", json.dumps({"schema": ba.SCHEMA, "units": {}, "compiler": {"version": "0.0.22"}}))
+            ba.write_text(project / "blood/port.blood", "namespace blood_port\n")
             original_bin = ba.blood_bin
             ba.blood_bin = lambda: str(fake)
             ba._BLOOD_VERSION_CACHE.clear()
             try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    upgrade_code = ba.cmd_upgrade(argparse.Namespace(project=str(project), repair=False, json=True, timeout=30, held_out=0, seed=0))
+                self.assertEqual(upgrade_code, 1)
+                unsupported_report = json.loads(buf.getvalue())
+                self.assertEqual(unsupported_report["behavior"]["reason"], "unsupported_compiler")
+                self.assertIn("unsupported Blood compiler 0.0.23", unsupported_report["error"])
+                self.assertTrue((project / ".blood-anything/compatibility-report.json").exists())
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
                     code = ba.run_gate(project, {"schema": ba.SCHEMA, "units": {}}, as_json=True)
