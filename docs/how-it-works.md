@@ -103,7 +103,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 
 ## Limits in 0.2.x
 
-- Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). Any other language needs an adapter.
+- Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). JavaScript and TypeScript arguments may have mixed types per position; TypeScript annotations drive sampling hints. Any other language needs an adapter.
 - Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>`; maps, nested lists, and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
 - Class methods, keyword-only parameters, variadic parameters, and async functions are skipped.
@@ -111,6 +111,6 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - Bridge exports only `i64`, `f64` and `bool` signatures without recorded exceptions; strings, arrays and errors stay in Blood for now.
 - Mutation testing can report equivalent mutants as survivors; review the list.
 - Bench includes process startup and is not a microbenchmark.
-- Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists.
+- Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists. JavaScript numeric results that mix integers and floats are promoted to `f64`.
 - Generated stubs carry a `// stub` marker; remove it (or replace the body) when porting.
 - The Blood port is verified with tests; wiring it back into the original app is left to you.
