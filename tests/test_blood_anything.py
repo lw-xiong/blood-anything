@@ -580,6 +580,33 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_range", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=3), 0)
 
+    def test_go_draft_translates_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func SumTo(n int64) int64 {\n\ttotal := 0\n\tfor i := 0; i < n; i++ {\n\t\ttotal = total + i\n\t}\n\treturn total\n}\n\n"
+                "func CountPos(xs []int64) int64 {\n\ttotal := 0\n\tfor _, x := range xs {\n\t\tif x > 0 {\n\t\t\ttotal = total + 1\n\t\t}\n\t}\n\treturn total\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            units = [
+                {"key": "app:sum_to", "module": "app", "func": "sum_to", "file": "app.go", "line": 0},
+                {"key": "app:count_pos", "module": "app", "func": "count_pos", "file": "app.go", "line": 0},
+            ]
+            infos = {
+                "app:sum_to": {"params": ["n"], "arg_types": ["i64"], "return_type": "i64", "records": [{"args": [0], "result": 0, "result_type": "i64"}, {"args": [4], "result": 6, "result_type": "i64"}], "errors": [], "backend": "adapter"},
+                "app:count_pos": {"params": ["xs"], "arg_types": ["list<i64>"], "return_type": "i64", "records": [{"args": [[]], "result": 0, "result_type": "i64"}, {"args": [[-1, 2, 0, 5]], "result": 2, "result_type": "i64"}], "errors": [], "backend": "adapter"},
+            }
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_to"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

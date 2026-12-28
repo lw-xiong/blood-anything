@@ -2753,7 +2753,8 @@ def parse_go_param_names(raw):
 def find_go_function(project, info):
     source = (project / info["file"]).read_text(errors="replace")
     for match in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*([^{]*)\{", source):
-        if match.group(1).lower() != str(info["func"]).lower():
+        normalize = lambda text: re.sub(r"[^a-z0-9]", "", str(text).lower())
+        if normalize(match.group(1)) != normalize(info["func"]):
             continue
         returns = match.group(3).strip()
         if returns.startswith("("):
@@ -2789,7 +2790,7 @@ def find_go_function(project, info):
 
 
 GO_TOKEN_RE = re.compile(
-    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>:=|==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.\[\]{}]))"
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.\[\]{}]))"
 )
 
 
@@ -2881,9 +2882,42 @@ class GoParser:
                 orelse = self.block()
         return ast.If(test=cond, body=body, orelse=orelse)
 
+    def for_statement(self):
+        kind, first = self.peek()
+        if kind == "id" and first == "_":
+            self.next()
+            self.expect(",")
+            kind, var = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad Go range loop")
+            self.expect(":=")
+            self.expect("range")
+            iter_expr = self.expression()
+            body = self.block()
+            target = self.param_map.get(var, var)
+            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=iter_expr, body=body)
+        kind, name = self.next()
+        if kind != "id" or not self.accept(":="):
+            raise UnsupportedDraft("unsupported Go for loop")
+        start = self.expression()
+        self.expect(";")
+        cond = self.expression()
+        self.expect(";")
+        pkind, post = self.next()
+        if pkind != "id" or post != name or not self.accept("++"):
+            raise UnsupportedDraft("unsupported Go for post statement")
+        expected_var = self.param_map.get(name, name)
+        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], ast.Lt) and isinstance(cond.left, ast.Name) and cond.left.id == expected_var):
+            raise UnsupportedDraft("unsupported Go for condition")
+        stop = cond.comparators[0]
+        body = self.block()
+        return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
+
     def statement(self):
         if self.accept("if"):
             return self.if_statement()
+        if self.accept("for"):
+            return self.for_statement()
         if self.accept("return"):
             if self.peek()[1] in (";", "}", None):
                 self.accept(";")
