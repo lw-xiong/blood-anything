@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-29
+
+### feat: bridge boolean list arguments and returns
+
+- `bridge` exports ported `list<bool>` signatures as C `bool` pointer/size slices and caller-buffer returns, matching numeric list protocol.
+- Covered boolean list conversions, empty lists and Python ctypes round trips.
+
+### feat: compiler compatibility, upgrade checks and structured diagnostics
+
+- Every gate checks the installed Blood compiler version against the supported range and fails clearly when unsupported; state records compiler, backend and stdlib provenance and passing gates save `last_gate` plus a `last-good` snapshot.
+- Added `upgrade`: compile checks, structured diagnostics mapped to units and generated functions, categorized failures, compatibility report file, bounded `--repair` loop that keeps repairs only after behavioral gate passes, and full restoration of previous files on failure.
+- CI matrix now runs Blood 0.0.25 and 0.0.24; added scheduled/manual compatibility workflow; `doctor` reports the C compiler.
+
+
 ## [0.2.9] - 2026-12-29
 
 ### feat: draft Python static and class methods
@@ -243,7 +257,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.10...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -255,3 +269,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.7]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.7
 [0.2.8]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.8
 [0.2.9]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.9
+[0.2.10]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.10
