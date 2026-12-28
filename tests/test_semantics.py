@@ -1,3 +1,8 @@
+import argparse
+import contextlib
+import importlib.util
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -86,6 +91,39 @@ class SemanticEdgeTests(unittest.TestCase):
                 "}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
+
+    def test_bridge_wrapper_locals_do_not_collide_with_parameters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def echo(text: str, data0: int, size: int) -> str:\n"
+                "    return text.strip() + '|' + str(data0) + '|' + str(size)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            ba.prepare(project, state, units[0], infos[units[0]["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_echo(text: str, data0: i64, size: i64) -> str {\n"
+                "    let out = text.trim().clone()\n"
+                "    out.push(\"|\")\n"
+                "    std.text.push_i64(mut out, data0)\n"
+                "    out.push(\"|\")\n"
+                "    std.text.push_i64(mut out, size)\n"
+                "    out\n"
+                "}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            spec = importlib.util.spec_from_file_location("bridge_collision", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_echo(" hi ", 7, 9), "hi|7|9")
 
     def test_generic_adapter_supports_list_and_map_signatures(self):
         with tempfile.TemporaryDirectory() as tmp:
