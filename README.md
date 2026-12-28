@@ -123,7 +123,7 @@ Add Blood `requires`/`ensures` clauses to ported functions from `.blood-anything
 blood-anything contracts examples/demo --json
 ```
 
-`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool`/`str`/`list<i64>`/`list<f64>` functions from Python with ctypes; string arguments cross as UTF-8 byte slices, numeric list arguments and returns use C arrays, and string or list returns grow a caller buffer on demand. It raises `BloodTrapError` on a Blood trap. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
+`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool`/`str`/`list<i64>`/`list<f64>` functions from Python with ctypes; string arguments cross as UTF-8 byte slices, numeric list arguments and returns use C arrays, and string or list returns grow a caller buffer on demand. It raises `BloodTrapError` on a Blood trap. C and C++ hosts can include `.blood-anything/bridge.h` and link the shared library directly; see `examples/cbridge`. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
 
 ## How it works
 
@@ -180,14 +180,14 @@ blood-anything gate examples/godemo
 - **Mutation testing**: `mutate` applies operator mutations to the port and reports survivors; exit code is 1 while survivors exist.
 - **Fuzzing**: `fuzz` runs seeded held-out cases from the live original through the gate.
 - **Coverage**: `coverage` reports discovered, recorded, skipped and missing units with reasons.
-- **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib`, and writes `.blood-anything/bridge.py` (ctypes wrapper). Only `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` signatures without recorded exceptions are exported; others are reported as skipped.
+- **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib` plus `.blood-anything/bridge.h`, and writes `.blood-anything/bridge.py` (ctypes wrapper). C and C++ hosts include the header and link the library. Only `i64`, `f64`, `bool`, `str`, `list<i64>` and `list<f64>` signatures without recorded exceptions are exported; others are reported as skipped.
 - **TypeScript**: `.ts` and `.mts` modules are discovered, scanned, recorded, drafted and gated through the JavaScript backend using Node's native type stripping (Node 22.18+). TypeScript parameter annotations drive per-argument sampling, and JavaScript functions with mixed argument types are sampled per position as well.
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 - Python keyword-only parameters record and replay positionally in Blood; class methods record and gate but stay manual ports (not drafted). Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
 
-Not yet: constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps, non-numeric lists or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps or non-numeric lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
