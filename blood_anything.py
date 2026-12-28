@@ -3001,6 +3001,13 @@ class PyTranslator:
                     raise UnsupportedDraft("unsupported boolean operand")
                 parts.append(code)
             return "(" + f" {op} ".join(parts) + ")", "bool"
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+            left_code, left_type = self.expr(node.left)
+            right_code, right_type = self.expr(node.comparators[0])
+            if left_type != "str" or not (isinstance(right_type, str) and right_type.startswith("map<str, ") and right_type.endswith(">")):
+                raise UnsupportedDraft("unsupported membership test")
+            test = f"{right_code}.contains({left_code})"
+            return (test if isinstance(node.ops[0], ast.In) else f"(!{test})"), "bool"
         if isinstance(node, ast.Compare):
             left_node = node.left
             chunks = []
