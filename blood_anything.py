@@ -1939,11 +1939,8 @@ def cmd_upgrade(args):
     except BaseException as error:
         report["compile"]["diagnostics"] = []
         report["behavior"] = {"run": False, "passed": False, "reason": "unsupported_compiler"}
-        if getattr(args, "json", False):
-            print(json.dumps(report, indent=2, sort_keys=True))
-        else:
-            print(f"upgrade failed: {error}")
-        return 1
+        report["error"] = str(error)
+        return finish()
     report["compiler"]["current"] = compiler
     report["compiler"]["supported"] = True
     recorded_version = report["compiler"]["recorded"]
