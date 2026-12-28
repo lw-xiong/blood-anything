@@ -1410,6 +1410,30 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual((project / "blood/port.blood").read_text().count("requires a >="), 1)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_transfuse_only_filters_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def mul(a: int, b: int) -> int:\n    return a * b\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only="app:add"))
+            self.assertEqual(code, 0)
+            self.assertIn("prepared 1 units", buf.getvalue())
+            self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=30, only="app:add"))
+            self.assertEqual(code, 0)
+            self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            self.assertEqual(code, 0)
+            self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add", "app:mul"])
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
