@@ -809,6 +809,11 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
+                bench_code = ba.cmd_bench(argparse.Namespace(project=str(project), unit="app:make", runs=1, timeout=60, json=True, all=False, single_unit=True))
+            self.assertEqual(bench_code, 0, buf.getvalue())
+            self.assertIn('"speedup"', buf.getvalue())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
             self.assertEqual(json.loads(buf.getvalue())["drafted"], [])
 

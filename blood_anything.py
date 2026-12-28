@@ -4002,8 +4002,6 @@ def cmd_bench(args):
             block = extract_function(port_text, info["blood_fn"])
             if info.get("errors") or not info.get("records"):
                 continue
-            if str(info.get("return_type", "")).startswith("map<") or any(str(btype).startswith("map<") for btype in info.get("arg_types") or []):
-                continue
             if block is None or normalize_block(block) == normalize_block(info["stub"]):
                 continue
             keys.append(candidate)
@@ -4045,9 +4043,6 @@ def cmd_bench(args):
     if info.get("errors"):
         print("bench failed: unit has recorded exceptions; choose a success-only unit")
         return 1
-    if str(info.get("return_type", "")).startswith("map<") or any(str(btype).startswith("map<") for btype in info.get("arg_types") or []):
-        print("bench failed: map signatures are not supported by bench")
-        return 1
     if not info.get("records"):
         print("bench failed: unit has no recorded cases")
         return 1
@@ -4063,10 +4058,18 @@ def cmd_bench(args):
         pkg.mkdir()
         (pkg / "package.blood").write_text('Package {\n    name: "blood_bench"\n    version: "0.1.0"\n    entry: "blood_bench.main"\n}\n')
         (pkg / "port.blood").write_text(port_text)
-        args_text = ", ".join(blood_literal(arg) for arg in case["args"])
-        (pkg / "main.blood").write_text(
-            f'namespace blood_bench\n\npub fn main() needs {{ std.sys.Stdio }} fails {{ std.sys.IoError }} {{\n    let value = blood_port.{info["blood_fn"]}({args_text})\n    std.sys.Stdio.write_out("done\\n")?\n}}\n'
-        )
+        setup_lines, args_text = map_setup(case["args"], info.get("arg_types") or [], "arg")
+        main_lines = [
+            "namespace blood_bench",
+            "",
+            "pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {",
+            *setup_lines,
+            f'    let value = blood_port.{info["blood_fn"]}({args_text})',
+            '    std.sys.Stdio.write_out("done\\n")?',
+            "}",
+            "",
+        ]
+        (pkg / "main.blood").write_text("\n".join(main_lines))
         build_start = time.perf_counter()
         try:
             built = subprocess.run([blood_bin(), "build"], cwd=pkg, capture_output=True, text=True, timeout=args.timeout)
