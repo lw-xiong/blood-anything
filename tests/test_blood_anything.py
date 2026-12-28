@@ -704,6 +704,40 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:collect", "app:echoes", "app:fixed"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=2), 0)
 
+    def test_python_maps_record_gate_and_draft_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def lookup(m: dict[str, int], key: str) -> int:\n    return m.get(key, -1)\n\n"
+                "def make() -> dict[str, int]:\n    return {\"a\": 1, \"b\": 2}\n\n"
+                "def clear() -> dict[str, int]:\n    return {}\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            self.assertEqual(infos["app:lookup"]["arg_types"], ["map<str, i64>", "str"])
+            self.assertEqual(infos["app:make"]["return_type"], "map<str, i64>")
+            self.assertEqual(infos["app:clear"]["return_type"], "map<str, i64>")
+            port_text = (project / "blood/port.blood").read_text()
+            self.assertIn("pub fn app_lookup(m: Map<str, i64>, key: str) -> i64", port_text)
+            self.assertIn("Map.new<str, i64>()", port_text)
+            ba.save_state(project, state)
+            port = (
+                "namespace blood_port\n\n"
+                "pub fn app_lookup(m: Map<str, i64>, key: str) -> i64 {\n    if m.contains(key) {\n        m.get(key) ?? -1\n    } else {\n        -1\n    }\n}\n\n"
+                "pub fn app_make() -> Map<str, i64> {\n    let out = Map.new<str, i64>()\n    out.insert(\"a\", 1)\n    out.insert(\"b\", 2)\n    out\n}\n\n"
+                "pub fn app_clear() -> Map<str, i64> {\n    Map.new<str, i64>()\n}\n"
+            )
+            (project / "blood/port.blood").write_text(port)
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], [])
+
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

@@ -711,17 +711,43 @@ def type_name(value):
         if not value:
             return "list<unknown>"
         inner = type_name(value[0])
-        if inner is None or inner.startswith("list<"):
+        if inner is None or inner.startswith(("list<", "map<")):
             return None
         if any(type_name(item) != inner for item in value[1:]):
             return None
         return f"list<{inner}>"
+    if isinstance(value, dict):
+        if not value:
+            return "map<unknown>"
+        inner = None
+        for key, item in value.items():
+            if not isinstance(key, str) or not safe_str(key):
+                return None
+            itype = type_name(item)
+            if itype is None or itype.startswith(("list<", "map<")):
+                return None
+            if inner is None:
+                inner = itype
+            elif itype != inner:
+                return None
+        return f"map<str, {inner}>"
     return None
+
+
+def map_inner(btype):
+    if not (isinstance(btype, str) and btype.startswith("map<") and btype.endswith(">")):
+        return None
+    inner = btype[4:-1]
+    if inner.startswith("str, "):
+        inner = inner[5:]
+    return inner
 
 
 def blood_type(btype):
     if btype.startswith("list<") and btype.endswith(">"):
         return f"Vec<{blood_type(btype[5:-1])}>"
+    if btype.startswith("map<"):
+        return f"Map<str, {blood_type(map_inner(btype))}>"
     return btype
 
 
@@ -734,6 +760,8 @@ def safe_value(value):
         return safe_str(value)
     if isinstance(value, list):
         return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and safe_str(key) and not isinstance(item, (list, dict, tuple)) and safe_value(item) for key, item in value.items())
     return type_name(value) is not None
 
 
@@ -754,8 +782,14 @@ def type_from_annotation(annotation):
         args = typing.get_args(annotation)
         if len(args) == 1:
             inner = type_from_annotation(args[0])
-            if inner and not inner.startswith("list<"):
+            if inner and not inner.startswith(("list<", "map<")):
                 return f"list<{inner}>"
+    if typing.get_origin(annotation) in (dict, typing.Dict):
+        args = typing.get_args(annotation)
+        if len(args) == 2 and args[0] is str:
+            inner = type_from_annotation(args[1])
+            if inner and not inner.startswith(("list<", "map<")):
+                return f"map<str, {inner}>"
     return None
 
 
@@ -770,6 +804,17 @@ def samples_for(btype):
             values.append([base[1], base[0]])
         if len(base) > 2:
             values.append([base[2], base[1], base[0]])
+        return values
+    if btype.startswith("map<") and btype.endswith(">"):
+        inner = map_inner(btype)
+        if inner == "unknown":
+            return [{}]
+        base = samples_for(inner)
+        values = [{}, {"a": base[0]}]
+        if len(base) > 1:
+            values.append({"b": base[1], "a": base[0]})
+        if len(base) > 2:
+            values.append({"c": base[2], "a": base[1], "b": base[0]})
         return values
     return {
         "i64": [0, 1, -1, 2, 10, 100],
@@ -901,17 +946,20 @@ def record_unit(project, unit, extra, samples=True):
                     record["args"][index] = float(record["args"][index])
                 elif str(arg_types[index]).startswith("list<") and actual == "list<unknown>":
                     continue
+                elif str(arg_types[index]).startswith("map<") and actual == "map<unknown>":
+                    continue
                 else:
                     return None, "mixed argument types"
-    explicit_types = {record["result_type"] for record in records if record["result_type"] != "list<unknown>"}
+    unknown_results = ("list<unknown>", "map<unknown>")
+    explicit_types = {record["result_type"] for record in records if record["result_type"] not in unknown_results}
     if len(explicit_types) > 1:
         return None, "mixed return types"
     annotated_return = type_from_annotation(signature.return_annotation)
     if explicit_types:
         return_type = explicit_types.pop()
-        if any(record["result_type"] == "list<unknown>" for record in records) and not return_type.startswith("list<"):
+        if any(record["result_type"] in unknown_results for record in records) and not return_type.startswith(("list<", "map<")):
             return None, "mixed return types"
-    elif annotated_return and annotated_return.startswith("list<"):
+    elif annotated_return and annotated_return.startswith(("list<", "map<")):
         return_type = annotated_return
     else:
         return None, "no typed results"
@@ -1005,28 +1053,73 @@ def stub_for(info):
     ret = info["return_type"]
     if ret.startswith("list<") and ret.endswith(">"):
         zero = f"Vec.new<{blood_type(ret[5:-1])}>()"
+    elif ret.startswith("map<") and ret.endswith(">"):
+        zero = f"Map.new<str, {blood_type(map_inner(ret))}>()"
     else:
         zero = {"i64": "0", "f64": "0.0", "str": '""', "bool": "false"}[ret]
     fails = " fails { PortError }" if info.get("errors") else ""
     return f"pub fn {info['blood_fn']}({args}) -> {blood_type(ret)}{fails} {{\n    // stub\n    {zero}\n}}"
 
 
+def map_setup(args, arg_types, prefix):
+    lines = []
+    values = []
+    for position, (arg, btype) in enumerate(zip(args, arg_types)):
+        if isinstance(btype, str) and btype.startswith("map<") and btype.endswith(">"):
+            inner = map_inner(btype)
+            variable = f"{prefix}_{position}"
+            lines.append(f"    let {variable} = Map.new<str, {blood_type(inner)}>()")
+            for map_key in sorted(arg.keys()):
+                lines.append(f"    {variable}.insert({blood_literal(map_key)}, {blood_literal(arg[map_key])})")
+            values.append(variable)
+        else:
+            values.append(blood_literal(arg))
+    return lines, ", ".join(values)
+
+
 def tests_for_entry(key, info):
     fn = info["blood_fn"]
     fails = bool(info.get("errors"))
+    arg_types = info.get("arg_types") or []
+    return_type = info.get("return_type", "")
+    map_result = isinstance(return_type, str) and return_type.startswith("map<") and return_type.endswith(">")
     blocks = []
     for index, record in enumerate(info.get("records", []), start=1):
         title = blood_literal(f"{key} case {index}")
-        args = ", ".join(blood_literal(arg) for arg in record["args"])
-        call = f"{fn}({args})?" if fails else f"{fn}({args})"
-        blocks.append(f"test {title} {{\n    assert {call} == {blood_literal(record['result'])}\n}}")
+        setup, args = map_setup(record["args"], arg_types, f"a{index}")
+        call = f"{fn}({args})?{'' if False else ''}"
+        if fails:
+            call = f"{fn}({args})?"
+        else:
+            call = f"{fn}({args})"
+        if map_result:
+            variable = f"got_{index}"
+            lines = [f"test {title} {{"] + setup
+            lines.append(f"    let {variable} = {call}")
+            lines.append(f"    assert {variable}.len() == {len(record['result'])}")
+            for map_key in sorted(record["result"].keys()):
+                lines.append(f"    assert {variable}.get({blood_literal(map_key)})? == {blood_literal(record['result'][map_key])}")
+            lines.append("}")
+            blocks.append("\n".join(lines))
+        else:
+            expected = blood_literal(record["result"])
+            lines = [f"test {title} {{"] + setup + [f"    assert {call} == {expected}", "}"]
+            blocks.append("\n".join(lines))
     for index, error in enumerate(info.get("errors", []), start=1):
         title = blood_literal(f"{key} error {index}")
-        args = ", ".join(blood_literal(arg) for arg in error["args"])
+        setup, args = map_setup(error["args"], arg_types, f"e{index}")
         kind = blood_literal(error["error"])
-        blocks.append(
-            f"test {title} {{\n    try {{\n        let _ = {fn}({args})?\n        assert false\n    }} catch {{\n        PortError.Failed {{ kind }} => assert kind == {kind}\n    }}\n}}"
-        )
+        lines = [f"test {title} {{"] + setup
+        lines.extend([
+            "    try {",
+            f"        let _ = {fn}({args})?",
+            "        assert false",
+            "    } catch {",
+            f"        PortError.Failed {{ kind }} => assert kind == {kind}",
+            "    }",
+            "}",
+        ])
+        blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
 
@@ -1257,6 +1350,13 @@ def heldout_value(btype, rng):
     if btype.startswith("list<") and btype.endswith(">"):
         inner = btype[5:-1]
         return [heldout_value(inner, rng) for _ in range(rng.randint(0, 4))]
+    if btype.startswith("map<") and btype.endswith(">"):
+        inner = map_inner(btype)
+        result = {}
+        for _ in range(rng.randint(0, 3)):
+            key = "".join(rng.choice(SAFE_CHARS) for _ in range(rng.randint(0, 6)))
+            result[key] = heldout_value(inner, rng)
+        return result
     if btype == "i64":
         return rng.randint(-1000, 1000)
     if btype == "f64":
@@ -2278,7 +2378,7 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name == "len" and len(args) == 1 and (args[0][1] == "str" or str(args[0][1]).startswith("list<")):
+            if name == "len" and len(args) == 1 and (args[0][1] == "str" or str(args[0][1]).startswith(("list<", "map<"))):
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "abs" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code, btype = args[0]
@@ -3532,6 +3632,8 @@ def draft_unit(project, info):
     if info.get("errors"):
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
+    if str(return_type).startswith("map<") or any(str(t).startswith("map<") for t in info.get("arg_types") or []):
+        return None, "map types are not drafted"
     if not (return_type in ("i64", "f64", "str", "bool") or (isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool"))):
         return None, "unsupported return type"
     if backend == "python":
@@ -3761,6 +3863,8 @@ def cmd_bench(args):
             block = extract_function(port_text, info["blood_fn"])
             if info.get("errors") or not info.get("records"):
                 continue
+            if str(info.get("return_type", "")).startswith("map<") or any(str(btype).startswith("map<") for btype in info.get("arg_types") or []):
+                continue
             if block is None or normalize_block(block) == normalize_block(info["stub"]):
                 continue
             keys.append(candidate)
@@ -3801,6 +3905,9 @@ def cmd_bench(args):
     info = state["units"][key]
     if info.get("errors"):
         print("bench failed: unit has recorded exceptions; choose a success-only unit")
+        return 1
+    if str(info.get("return_type", "")).startswith("map<") or any(str(btype).startswith("map<") for btype in info.get("arg_types") or []):
+        print("bench failed: map signatures are not supported by bench")
         return 1
     if not info.get("records"):
         print("bench failed: unit has no recorded cases")
