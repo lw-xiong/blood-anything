@@ -90,7 +90,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 
 Every gate verifies `blood --version` first and fails with `unsupported_compiler` if the compiler is outside the supported 0.0.x range (>= 0.0.24, tested against 0.0.24 through 0.0.26). State records the compiler version, backend version and stdlib profile. Passing gates save `last_gate` metadata plus a `last-good` snapshot of the port, tests and state.
 
-`upgrade` runs a compile check, maps compiler diagnostics back to units and generated Blood functions, classifies syntax, type, ownership, stdlib and other failures, and writes `.blood-anything/compatibility-report.json`. With `--repair` it applies bounded safe syntax repairs (currently stripping `let mut`) and keeps them only after behavioral gate tests pass; any failure restores the previous port, tests and state and reports `preserved_previous`.
+`upgrade` runs a compile check, maps compiler diagnostics back to unit keys, generated Blood functions and the original source file/function, classifies syntax, type, ownership, stdlib and other failures, and writes `.blood-anything/compatibility-report.json`. With `--repair` it applies bounded safe syntax repairs (currently stripping `let mut`) and keeps them only after behavioral gate tests pass; any failure restores the previous port, tests and state and reports `preserved_previous`.
 
 CI runs the suite and example migrations against Blood 0.0.26 and 0.0.25; the Blood compatibility workflow repeats that daily and on `blood-release` repository dispatches.
 
