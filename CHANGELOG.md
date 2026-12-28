@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-29
+
+### test/ci: regression corpus, semantic edges and compiler diagnostics
+
+- Added permanent `corpus/` migration fixtures (arithmetic, tuples, lists and recorded exceptions) gated against the installed Blood compiler by `tests/test_corpus.py`.
+- Added semantic boundary tests for negative/positive integer thresholds and floating-point scaling.
+- `doctor` now reports compiler compatibility and the active versioned stdlib profile.
+- `upgrade` dispatch from the CLI is covered by tests; CI matrix runs 0.0.25 and 0.0.24 with `BLOOD_TOOLCHAIN=local`; scheduled compatibility workflow runs both versions daily.
+
+
 ## [0.2.10] - 2026-12-29
 
 ### feat: bridge boolean list arguments and returns
@@ -257,7 +267,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.11...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -270,3 +280,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.8]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.8
 [0.2.9]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.9
 [0.2.10]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.10
+[0.2.11]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.11
