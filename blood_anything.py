@@ -2224,7 +2224,7 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name == "len" and len(args) == 1 and args[0][1] == "str":
+            if name == "len" and len(args) == 1 and (args[0][1] == "str" or str(args[0][1]).startswith("list<")):
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "abs" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code, btype = args[0]
@@ -2250,6 +2250,102 @@ class PyTranslator:
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
 
+    def assign_text(self, stmt):
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            name = stmt.targets[0].id
+            code, btype = self.expr(stmt.value)
+            if name in self.declared:
+                if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
+                    raise UnsupportedDraft("assignment type mismatch")
+                return f"{name} = {code}"
+            self.declared.add(name)
+            self.types[name] = btype
+            return f"let {name} = {code}"
+        if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+            name = stmt.target.id
+            if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
+                raise UnsupportedDraft("unsupported augmented assignment")
+            code, btype = self.expr(stmt.value)
+            left_type = self.types[name]
+            sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(stmt.op)]
+            if left_type == btype and left_type in ("i64", "f64"):
+                return f"{name} = {name} {sym} {code}"
+            if left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
+                return f"{name} = {name} {sym} {code}"
+            raise UnsupportedDraft("augmented assignment type mismatch")
+        return None
+
+    def stmt_lines(self, stmts):
+        lines = []
+        for stmt in stmts:
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                continue
+            if isinstance(stmt, ast.Pass):
+                continue
+            assign = self.assign_text(stmt)
+            if assign is not None:
+                lines.append(assign)
+                continue
+            if isinstance(stmt, ast.For):
+                lines.append(self.for_text(stmt))
+                continue
+            if isinstance(stmt, ast.If):
+                cond_code, cond_type = self.expr(stmt.test)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("if condition is not bool")
+                body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                text = f"if {cond_code} {{\n{body}\n}}"
+                if stmt.orelse:
+                    other = "\n".join("    " + line for line in self.stmt_lines(stmt.orelse))
+                    text = f"if {cond_code} {{\n{body}\n}} else {{\n{other}\n}}"
+                lines.append(text)
+                continue
+            if isinstance(stmt, ast.Break):
+                lines.append("break")
+                continue
+            if isinstance(stmt, ast.Continue):
+                lines.append("continue")
+                continue
+            raise UnsupportedDraft("unsupported loop statement")
+        return lines
+
+    def for_text(self, stmt):
+        if not isinstance(stmt.target, ast.Name):
+            raise UnsupportedDraft("unsupported for target")
+        target = stmt.target.id
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            if isinstance(stmt.iter, ast.Call) and isinstance(stmt.iter.func, ast.Name) and stmt.iter.func.id == "range":
+                args = stmt.iter.args
+                if len(args) == 1:
+                    start_code = "0"
+                    stop_code, stop_type = self.expr(args[0])
+                elif len(args) in (2, 3):
+                    start_code, start_type = self.expr(args[0])
+                    stop_code, stop_type = self.expr(args[1])
+                    if start_type != "i64":
+                        raise UnsupportedDraft("range start must be i64")
+                    if len(args) == 3:
+                        if not (isinstance(args[2], ast.Constant) and args[2].value == 1):
+                            raise UnsupportedDraft("only range step 1 is supported")
+                else:
+                    raise UnsupportedDraft("unsupported range call")
+                if stop_type != "i64":
+                    raise UnsupportedDraft("range bound must be i64")
+                self.types[target] = "i64"
+                body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                return f"for {target} in {start_code}..{stop_code} {{\n{body}\n}}"
+            iter_code, iter_type = self.expr(stmt.iter)
+            if not (iter_type.startswith("list<") and iter_type.endswith(">")):
+                raise UnsupportedDraft("unsupported for iterable")
+            self.types[target] = iter_type[5:-1]
+            body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+            return f"for {target} in {iter_code} {{\n{body}\n}}"
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+
     def block(self, stmts, final=True):
         lines = []
         for index, stmt in enumerate(stmts):
@@ -2265,31 +2361,12 @@ class PyTranslator:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(("expr", code))
                 return lines
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                name = stmt.targets[0].id
-                code, btype = self.expr(stmt.value)
-                if name in self.declared:
-                    if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
-                        raise UnsupportedDraft("assignment type mismatch")
-                    lines.append(("stmt", f"{name} = {code}"))
-                else:
-                    self.declared.add(name)
-                    self.types[name] = btype
-                    lines.append(("stmt", f"let {name} = {code}"))
+            assign = self.assign_text(stmt)
+            if assign is not None:
+                lines.append(("stmt", assign))
                 continue
-            if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
-                name = stmt.target.id
-                if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
-                    raise UnsupportedDraft("unsupported augmented assignment")
-                code, btype = self.expr(stmt.value)
-                left_type = self.types[name]
-                sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(stmt.op)]
-                if left_type == btype and left_type in ("i64", "f64"):
-                    lines.append(("stmt", f"{name} = {name} {sym} {code}"))
-                elif left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
-                    lines.append(("stmt", f"{name} = {name} {sym} {code}"))
-                else:
-                    raise UnsupportedDraft("augmented assignment type mismatch")
+            if isinstance(stmt, ast.For):
+                lines.append(("stmt", self.for_text(stmt)))
                 continue
             if isinstance(stmt, ast.If) and index == len(stmts) - 1:
                 cond_code, cond_type = self.expr(stmt.test)
@@ -2299,10 +2376,13 @@ class PyTranslator:
                 else_lines = self.branch(stmt.orelse)
                 lines.append(("expr", f"if {cond_code} {{\n        {body_lines}\n    }} else {{\n        {else_lines}\n    }}"))
                 return lines
-            if isinstance(stmt, ast.If) and not stmt.orelse:
+            if isinstance(stmt, ast.If) and not stmt.orelse and all(isinstance(s, (ast.If, ast.Return)) for s in stmts[index + 1:]):
                 combined = ast.If(test=stmt.test, body=stmt.body, orelse=stmts[index + 1:])
                 lines.extend(self.block([combined]))
                 return lines
+            if isinstance(stmt, ast.If):
+                lines.append(("stmt", self.stmt_lines([stmt])[0]))
+                continue
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
 
     def branch(self, stmts):
@@ -2324,7 +2404,7 @@ class PyTranslator:
             name = param.arg
             if name not in self.types:
                 raise UnsupportedDraft("parameter type missing")
-            args.append(f"{name}: {self.types[name]}")
+            args.append(f"{name}: {blood_type(self.types[name])}")
         body = self.block(node.body)
         lines = []
         for kind, text in body:
@@ -2332,7 +2412,7 @@ class PyTranslator:
                 lines.append("    " + text)
             else:
                 lines.append("    " + text)
-        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {self.ret} {{"
+        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)} {{"
         return header + "\n" + "\n".join(lines) + "\n}"
 
 

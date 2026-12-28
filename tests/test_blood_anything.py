@@ -385,9 +385,8 @@ class FeatureTests(unittest.TestCase):
             self.assertIn("app:add", report["drafted"])
             self.assertIn("app:clamp", report["drafted"])
             self.assertIn("app:is_pos", report["drafted"])
-            self.assertIn("looped", " ".join(report["skipped"]))
-            del state["units"]["app:looped"]
-            ba.save_state(project, state)
+            self.assertIn("app:looped", report["drafted"])
+            self.assertEqual(report["skipped"], {})
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -558,6 +557,28 @@ class FeatureTests(unittest.TestCase):
             report = json.loads(buf.getvalue())
             self.assertEqual(sorted(report["drafted"]), ["app:add_c", "app:add_rs", "app:clamp_c", "app:clamp_rs"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_draft_translates_python_loops_and_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sum_to(n: int) -> int:\n    total = 0\n    for i in range(n):\n        total += i\n    return total\n\n"
+                "def sum_range(a: int, b: int) -> int:\n    total = 0\n    for i in range(a, b):\n        total = total + i\n    return total\n\n"
+                "def count_pos(xs: list[int]) -> int:\n    total = 0\n    for x in xs:\n        if x > 0:\n            total += 1\n    return total\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_range", "app:sum_to"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=3), 0)
 
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
