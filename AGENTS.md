@@ -20,6 +20,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - Run the gate after each change; exit code 0 means every recorded, exception, and held-out case matched.
 - `gate --json` gives failing cases; for `reason: stale_recordings` run `transfuse <project> --refresh`.
 - For a new language, write `.blood-anything/adapter` following `docs/adapters.md`.
+- Never edit `CHANGELOG.md` in a change; add one `.changes/<pr-number>-<slug>.md` fragment (see `.changes/README.md`). Releases merge fragments via `python3 scripts/release.py <version> --push`.
 - Code stays comment-free unless a comment explains a non-obvious why.
 - Tests run with the standard library only.
 

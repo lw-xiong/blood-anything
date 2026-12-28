@@ -59,3 +59,45 @@ jobs:
         run: python blood_anything.py gate examples/jsdemo
       - name: Go adapter example gate
         run: python blood_anything.py gate examples/godemo
+
+  changes:
+    name: Changelog fragment
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check .changes fragment
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          CHANGED="$(git diff --name-only "origin/${BASE}...HEAD")"
+          printf '%s\n' "$CHANGED"
+          if printf '%s\n' "$CHANGED" | grep -qx 'CHANGELOG.md'; then
+            echo "::error::this PR edits CHANGELOG.md; add a .changes/<name>.md fragment instead"
+            exit 1
+          fi
+          case "$PR_TITLE" in
+            chore:*|\[ImgBot\]*) echo "exempt title"; exit 0 ;;
+          esac
+          DOCS_ONLY=true
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              docs/*|*.md) ;;
+              *) DOCS_ONLY=false; break ;;
+            esac
+          done <<< "$CHANGED"
+          if [ "$DOCS_ONLY" = true ]; then
+            echo "documentation-only change, no fragment required"
+            exit 0
+          fi
+          FRAG_COUNT="$(printf '%s\n' "$CHANGED" | grep -E '^\.changes/[^/]+\.md$' | grep -v '^\.changes/README\.md$' | wc -l | tr -d ' ')"
+          if [ "$FRAG_COUNT" -eq 0 ]; then
+            echo "::error::no changelog fragment in .changes/"
+            echo "Add .changes/<pr-number>-<slug>.md; see .changes/README.md"
+            exit 1
+          fi
+          echo "changelog fragment present"

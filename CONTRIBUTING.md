@@ -38,10 +38,11 @@ CI runs the same checks on Linux and macOS.
 1. Fork the repository and create a branch from `main`.
 2. Keep the change small and focused.
 3. Add or update tests for behavior changes, including failure cases.
-4. Run the checks above.
-5. Open a pull request and fill in the template.
+4. Add one `.changes/<pr-number>-<slug>.md` fragment instead of editing `CHANGELOG.md`. See [`.changes/README.md`](.changes/README.md).
+5. Run the checks above.
+6. Open a pull request and fill in the template.
 
-Code style: match the surrounding code. Keep functions small. Write comments only when the code cannot explain itself.
+Code style: match the surrounding code. Keep functions small. Write comments only when the code cannot explain itself. Releases are cut with `python3 scripts/release.py <version> --push`, which folds fragments into `CHANGELOG.md`, bumps versions, commits, and tags.
 
 ## Reporting bugs
 
