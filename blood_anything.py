@@ -2534,6 +2534,20 @@ class PyTranslator:
             if inner.startswith("list<") or any(btype != inner for _, btype in parts):
                 raise UnsupportedDraft("unsupported list element types")
             return "[" + ", ".join(code for code, _ in parts) + "]", f"list<{inner}>"
+        if isinstance(node, ast.Tuple):
+            if len(node.elts) < 2:
+                raise UnsupportedDraft("tuple literals need at least two elements")
+            parts = []
+            types = []
+            for elt in node.elts:
+                code, btype = self.expr(elt)
+                if btype not in ("i64", "f64", "str", "bool"):
+                    raise UnsupportedDraft("unsupported tuple element type")
+                if btype == "str" and isinstance(elt, ast.Name):
+                    code = f"{code}.clone()"
+                parts.append(code)
+                types.append(btype)
+            return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
             if isinstance(node.slice, ast.Slice):
                 raise UnsupportedDraft("list slicing is unsupported")
@@ -3937,7 +3951,8 @@ def draft_unit(project, info):
     return_type = info.get("return_type")
     list_return = isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool")
     map_return = isinstance(return_type, str) and return_type.startswith("map<str, ") and return_type.endswith(">") and return_type[9:-1] in ("i64", "f64", "bool", "str")
-    if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return):
+    tuple_return = isinstance(return_type, str) and tuple_parts(return_type) is not None and len(tuple_parts(return_type)) >= 2 and all(part in ("i64", "f64", "str", "bool") for part in tuple_parts(return_type))
+    if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return or tuple_return):
         return None, "unsupported return type"
     if backend == "python":
         drop_first = 1 if info.get("class") and info.get("kind") in ("class", "instance") else 0

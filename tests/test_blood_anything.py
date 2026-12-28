@@ -764,6 +764,31 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_tuple_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def stats(a: int, b: int) -> tuple[int, int, bool]:\n"
+                "    return (a + b, a - b, a > b)\n\n"
+                "def mix(a: int) -> tuple[int, str]:\n"
+                "    return (a, \"even\" if a % 2 == 0 else \"odd\")\n\n"
+                "def tagged(text: str) -> tuple[int, str]:\n"
+                "    return (len(text), text)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:mix", "app:stats", "app:tagged"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:mix", "app:stats", "app:tagged"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_tuple_returns_record_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
