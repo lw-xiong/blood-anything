@@ -2540,6 +2540,9 @@ class PyTranslator:
             if isinstance(stmt, ast.For):
                 lines.append(self.for_text(stmt))
                 continue
+            if isinstance(stmt, ast.While):
+                lines.append(self.while_text(stmt))
+                continue
             if isinstance(stmt, ast.If):
                 cond_code, cond_type = self.expr(stmt.test)
                 if cond_type != "bool":
@@ -2563,6 +2566,21 @@ class PyTranslator:
                 continue
             raise UnsupportedDraft("unsupported loop statement")
         return lines
+
+    def while_text(self, stmt):
+        if stmt.orelse:
+            raise UnsupportedDraft("while else is unsupported")
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            cond_code, cond_type = self.expr(stmt.test)
+            if cond_type != "bool":
+                raise UnsupportedDraft("while condition is not bool")
+            body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+            return f"while {cond_code} {{\n{body}\n}}"
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
 
     def for_text(self, stmt):
         if not isinstance(stmt.target, ast.Name):
@@ -2622,6 +2640,9 @@ class PyTranslator:
                 continue
             if isinstance(stmt, ast.For):
                 lines.append(("stmt", self.for_text(stmt)))
+                continue
+            if isinstance(stmt, ast.While):
+                lines.append(("stmt", self.while_text(stmt)))
                 continue
             if isinstance(stmt, ast.If) and index == len(stmts) - 1:
                 cond_code, cond_type = self.expr(stmt.test)
