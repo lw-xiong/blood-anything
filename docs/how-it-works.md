@@ -114,7 +114,7 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - `mutate` applies operator mutations to `blood/port.blood` in a temporary copy (comparison, logical and arithmetic operators including `*`, `/` and `%`), skipping operators inside string literals and `//` comments, runs the recorded tests, and reports surviving mutants. It exits 1 while survivors remain.
 - `coverage` reports discovered, recorded, skipped and missing units per file; `--fail-under N` exits 1 when recorded coverage percentage is below N.
 - `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend; map arguments are built with `Map.new` in the temporary `main`; `bench --all` loops over every ported success-only unit.
-- `mcp` serves scan, context, gate, status, coverage, draft and mutate over MCP stdio JSON-RPC.
+- `mcp` serves scan, ir, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio JSON-RPC.
 - `setup` writes `.agents/skills/blood-anything/SKILL.md` and, with `--write`, merges `.mcp.json`.
 - `status` and `context` show ported, stubbed, stale, coverage, and skipped information.
 
