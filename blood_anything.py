@@ -2347,7 +2347,7 @@ class PyTranslator:
         self.declared = set()
 
     def return_value(self, node, code, btype):
-        if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith("list<")):
+        if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith(("list<", "map<"))):
             return f"{code}.clone()"
         return code
 
@@ -2466,6 +2466,18 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported call {name}")
         if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
             recv_type = self.types.get(node.func.value.id)
+            if isinstance(recv_type, str) and recv_type.startswith("map<str, ") and recv_type.endswith(">"):
+                method = node.func.attr
+                inner = recv_type[9:-1]
+                if method == "get" and len(node.args) == 2:
+                    key_code, key_type = self.expr(node.args[0])
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    default_code, default_type = self.expr(node.args[1])
+                    if default_type != inner:
+                        raise UnsupportedDraft("map default type mismatch")
+                    return f"({node.func.value.id}.get({key_code}) ?? {default_code})", inner
+                raise UnsupportedDraft(f"unsupported map method {method}")
             if recv_type == "str":
                 method = node.func.attr
                 args = [self.expr(arg) for arg in node.args]
@@ -2669,6 +2681,36 @@ class PyTranslator:
                     raise UnsupportedDraft("unsupported return placement")
                 if isinstance(stmt.value, ast.ListComp):
                     lines.extend(self.listcomp_return(stmt.value))
+                    return lines
+                if isinstance(stmt.value, ast.Dict):
+                    if not (isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">")):
+                        raise UnsupportedDraft("return type mismatch")
+                    expected_inner = self.ret[9:-1]
+                    entries = []
+                    inner = None
+                    for key_node, value_node in zip(stmt.value.keys, stmt.value.values):
+                        if key_node is None:
+                            raise UnsupportedDraft("dict unpacking is unsupported")
+                        key_code, key_type = self.expr(key_node)
+                        if key_type != "str":
+                            raise UnsupportedDraft("map key must be str")
+                        val_code, val_type = self.expr(value_node)
+                        if val_type not in ("i64", "f64", "bool"):
+                            raise UnsupportedDraft("unsupported map value type in draft")
+                        if inner is None:
+                            inner = val_type
+                        elif inner != val_type:
+                            raise UnsupportedDraft("map value type mismatch")
+                        entries.append((key_code, val_code))
+                    if inner is not None and inner != expected_inner:
+                        raise UnsupportedDraft("return type mismatch")
+                    if not entries:
+                        lines.append(("expr", f"Map.new<str, {blood_type(expected_inner)}>()"))
+                        return lines
+                    lines.append(("stmt", f"let out = Map.new<str, {blood_type(expected_inner)}>()"))
+                    for key_code, val_code in entries:
+                        lines.append(("stmt", f"out.insert({key_code}, {val_code})"))
+                    lines.append(("expr", "out"))
                     return lines
                 code, btype = self.expr(stmt.value)
                 if btype != self.ret:
@@ -3783,9 +3825,9 @@ def draft_unit(project, info):
     if info.get("errors"):
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
-    if str(return_type).startswith("map<") or any(str(t).startswith("map<") for t in info.get("arg_types") or []):
-        return None, "map types are not drafted"
-    if not (return_type in ("i64", "f64", "str", "bool") or (isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool"))):
+    list_return = isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool")
+    map_return = isinstance(return_type, str) and return_type.startswith("map<str, ") and return_type.endswith(">") and return_type[9:-1] in ("i64", "f64", "bool")
+    if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return):
         return None, "unsupported return type"
     if backend == "python":
         node = find_py_function(project, info)

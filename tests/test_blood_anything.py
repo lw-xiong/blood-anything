@@ -808,7 +808,7 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_down"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
-    def test_python_maps_record_gate_and_draft_skip(self):
+    def test_python_maps_record_gate_and_draft(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             (project / "app.py").write_text(
@@ -842,10 +842,13 @@ class FeatureTests(unittest.TestCase):
                 bench_code = ba.cmd_bench(argparse.Namespace(project=str(project), unit="app:make", runs=1, timeout=60, json=True, all=False, single_unit=True))
             self.assertEqual(bench_code, 0, buf.getvalue())
             self.assertIn('"speedup"', buf.getvalue())
+            stub_text = "namespace blood_port\n\n" + "\n\n".join(state["units"][key]["stub"] for key in sorted(state["units"])) + "\n"
+            (project / "blood/port.blood").write_text(stub_text)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True)), 0)
-            self.assertEqual(json.loads(buf.getvalue())["drafted"], [])
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:clear", "app:lookup", "app:make"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
