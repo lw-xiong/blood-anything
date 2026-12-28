@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-29
+
+### feat: C ABI bridge and TypeScript support
+
+- Added `bridge`: collects ported scalar and boolean functions, writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood` `ffi.symbols`, builds a shared library with `blood build --emit cdylib --emit-header`, and writes `.blood-anything/bridge.py` (ctypes wrapper raising `BloodTrapError` on traps). Exposed as an MCP tool too.
+- TypeScript `.ts` and `.mts` modules are discovered, scanned, recorded, drafted and gated through the JavaScript backend using Node native type stripping; draft parsing strips TypeScript parameter and return annotations.
+
+### feat: Python list recording, Go drafts and stub markers
+
+- Python one-level homogeneous scalar lists (`list[int]`, `list[str]`, `list[bool]`, `list[float]`) record, replay, fuzz and gate as Blood `Vec<T>`, with empty-list type resolution from annotations.
+- `draft` translates simple Go adapter functions (`func Name(a, b int64) int64` with arithmetic, comparisons, booleans, local variables and early-return `if` blocks) using a Go parser feeding the shared translator.
+- Generated stubs carry a `// stub` marker so constant implementations matching the placeholder value are treated as ported; stub detection and docs updated.
+- Fixed held-out recording backend detection for `.ts` and `.mts` units.
+
+### feat: Rust and C drafts
+
+- `draft` translates simple Rust adapter functions (`pub fn ... -> T { ... }`, tail expressions, `let`, early-return `if`/`else if` blocks) and C adapter functions (`long name(long a)`, local declarations, `return`, `if`/`else`, ternary) to Blood through the shared translator.
+- Documented all draft languages: Python, JavaScript, TypeScript, Go, Rust and C.
+
+
 ## [0.2.2] - 2026-12-29
 
 ### feat: JavaScript drafts and setup-agent alias
@@ -58,8 +78,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.3...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
 [0.2.2]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.2
+[0.2.3]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.3
