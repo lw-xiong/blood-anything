@@ -3107,7 +3107,7 @@ class GoParser:
 
 
 RUST_TOKEN_RE = re.compile(
-    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.{}]))"
+    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||\.\.|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}]))"
 )
 
 
@@ -3255,19 +3255,43 @@ class RustParser:
             self.accept(";")
             target = self.param_map.get(name, name)
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+        if self.accept("for"):
+            return self.for_statement()
         if self.accept("if"):
             return self.if_statement()
         kind, first = self.peek()
-        if kind == "id" and first in ("for", "while", "loop", "match", "struct", "enum", "impl"):
+        if kind == "id" and first in ("while", "loop", "match", "struct", "enum", "impl"):
             raise UnsupportedDraft("unsupported Rust statement")
         expr = self.expression()
-        if isinstance(expr, ast.Name) and self.accept("="):
-            rhs = self.expression()
-            self.accept(";")
-            return ast.Assign(targets=[ast.Name(id=expr.id, ctx=ast.Store())], value=rhs)
+        if isinstance(expr, ast.Name):
+            if self.accept("="):
+                rhs = self.expression()
+                self.accept(";")
+                return ast.Assign(targets=[ast.Name(id=expr.id, ctx=ast.Store())], value=rhs)
+            for token, op in (("+=", ast.Add), ("-=", ast.Sub), ("*=", ast.Mult)):
+                if self.accept(token):
+                    rhs = self.expression()
+                    self.accept(";")
+                    return ast.AugAssign(target=ast.Name(id=expr.id, ctx=ast.Store()), op=op(), value=rhs)
         if self.accept(";"):
             raise UnsupportedDraft("unsupported Rust statement")
         return ast.Return(value=expr)
+
+    def for_statement(self):
+        kind, var = self.next()
+        if kind != "id":
+            raise UnsupportedDraft("bad Rust loop variable")
+        self.expect("in")
+        start = self.expression()
+        target = self.param_map.get(var, var)
+        if self.accept(".."):
+            stop = self.expression()
+            self.expect("{")
+            body = self.block_items()
+            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
+        self.expect("{")
+        body = self.block_items()
+        return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=start, body=body)
 
     def expression(self):
         return self.logical_or()
