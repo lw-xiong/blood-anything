@@ -901,6 +901,10 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(ir["ir_version"], 1)
             self.assertEqual(ir["units"][0]["key"], "app:double")
             self.assertEqual(ir["units"][0]["signature"]["return_type"], "i64")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["ir", str(project)]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["units"][0]["key"], "app:double")
             self.assertEqual(upgrade_report["stdlib"]["changes"], [])
             saved_push = ba.STDLIB_PROFILES["0.0.24"]["text_push_i64"]
             ba.STDLIB_PROFILES["0.0.24"]["text_push_i64"] = "std.text.old_push"

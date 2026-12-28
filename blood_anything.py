@@ -1871,6 +1871,13 @@ def save_last_good(project, state):
     }, indent=2, sort_keys=True) + "\n")
 
 
+def cmd_ir(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    print(json.dumps(build_ir(state), indent=2, sort_keys=True))
+    return 0
+
+
 def cmd_upgrade(args):
     project = Path(args.project).resolve()
     state_path = project / STATE_DIR / STATE_FILE
@@ -4755,6 +4762,8 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version=f"blood-anything {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="check blood, python, node and C compiler")
+    ir = sub.add_parser("ir", help="print the language-independent migration IR as JSON")
+    ir.add_argument("project")
     upgrade = sub.add_parser("upgrade", help="check an existing migration against the current Blood compiler and report compatibility")
     upgrade.add_argument("project")
     upgrade.add_argument("--repair", action="store_true", help="apply safe syntax repairs and keep them only after behavioral tests pass")
@@ -4836,6 +4845,8 @@ def main(argv=None):
         args.workload = args.workload[1:]
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "ir":
+        return cmd_ir(args)
     if args.command == "upgrade":
         return cmd_upgrade(args)
     if args.command == "bleed":
