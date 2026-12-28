@@ -230,7 +230,7 @@ Blood is a general-purpose programming language from Anomaly, the company behind
 
 ### What is the difference between bleed and transfuse?
 
-`bleed` ports one function: it profiles a workload, picks the slowest project function, and prepares that function only. `transfuse` prepares every recordable function in the project. Use `bleed` for a quick win and `transfuse` for a full migration.
+`bleed` ports one function: it profiles a workload, picks the slowest project function, and prepares that function only. `transfuse` prepares every recordable function in the project; `transfuse --only module:func` records a single function key. Use `bleed` for a quick win and `transfuse` for a full migration.
 
 ### Which languages does Blood Anything support?
 
