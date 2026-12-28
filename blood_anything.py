@@ -1788,6 +1788,8 @@ class PyTranslator:
         for index, stmt in enumerate(stmts):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
                 continue
+            if isinstance(stmt, ast.Pass):
+                continue
             if isinstance(stmt, ast.Return):
                 if index != len(stmts) - 1 or stmt.value is None:
                     raise UnsupportedDraft("unsupported return placement")
@@ -1830,9 +1832,15 @@ class PyTranslator:
                 else_lines = self.branch(stmt.orelse)
                 lines.append(("expr", f"if {cond_code} {{\n        {body_lines}\n    }} else {{\n        {else_lines}\n    }}"))
                 return lines
+            if isinstance(stmt, ast.If) and not stmt.orelse:
+                combined = ast.If(test=stmt.test, body=stmt.body, orelse=stmts[index + 1:])
+                lines.extend(self.block([combined]))
+                return lines
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
 
     def branch(self, stmts):
+        if len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse:
+            return self.branch([ast.If(test=stmts[0].test, body=stmts[0].body, orelse=stmts[1:])])
         if len(stmts) == 1 and isinstance(stmts[0], ast.Return) and stmts[0].value is not None:
             code, btype = self.expr(stmts[0].value)
             if btype != self.ret:
@@ -1870,28 +1878,352 @@ def find_py_function(project, info):
     return None
 
 
+JS_TOKEN_RE = re.compile(
+    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|[+\-*/%<>!?:=(),;.{}&|]))"
+)
+
+
+def tokenize_js(source):
+    tokens = []
+    index = 0
+    while index < len(source):
+        if source[index].isspace():
+            index += 1
+            continue
+        if source.startswith("//", index):
+            newline = source.find("\n", index)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        match = JS_TOKEN_RE.match(source, index)
+        if not match:
+            raise UnsupportedDraft(f"unsupported JS token near {source[index:index + 12]!r}")
+        kind = match.lastgroup
+        tokens.append((kind, match.group(kind)))
+        index = match.end()
+    return tokens
+
+
+def unescape_js_string(raw):
+    quote = raw[0]
+    body = raw[1:-1]
+    out = []
+    i = 0
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"', "0": "\0"}
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\":
+            if i + 1 >= len(body):
+                raise UnsupportedDraft("bad string escape")
+            nxt = body[i + 1]
+            if nxt in escapes:
+                out.append(escapes[nxt])
+                i += 2
+                continue
+            raise UnsupportedDraft("unsupported string escape")
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class JsParser:
+    def __init__(self, source, param_map):
+        self.tokens = tokenize_js(source)
+        self.i = 0
+        self.param_map = param_map
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def next(self):
+        tok = self.peek()
+        self.i += 1
+        return tok
+
+    def accept(self, value):
+        kind, tok = self.peek()
+        if tok == value and kind in ("op", "id"):
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, value):
+        if not self.accept(value):
+            raise UnsupportedDraft(f"expected {value} in JS body")
+
+    def statement(self):
+        if self.accept(";"):
+            return ast.Pass()
+        if self.accept("return"):
+            if self.accept(";"):
+                return ast.Return(value=None)
+            expr = self.expression()
+            self.accept(";")
+            return ast.Return(value=expr)
+        if self.accept("let") or self.accept("const") or self.accept("var"):
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad JS declaration")
+            self.expect("=")
+            expr = self.expression()
+            self.accept(";")
+            return ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr)
+        if self.accept("if"):
+            self.expect("(")
+            cond = self.expression()
+            self.expect(")")
+            body = self.branch()
+            orelse = []
+            if self.accept("else"):
+                orelse = self.branch()
+            return ast.If(test=cond, body=body, orelse=orelse)
+        raise UnsupportedDraft("unsupported JS statement")
+
+    def branch(self):
+        if self.accept("{"):
+            stmts = []
+            while not self.accept("}"):
+                if self.i >= len(self.tokens):
+                    raise UnsupportedDraft("unterminated JS block")
+                stmts.append(self.statement())
+            return stmts
+        return [self.statement()]
+
+    def program(self):
+        stmts = []
+        while self.i < len(self.tokens):
+            if self.accept(";"):
+                continue
+            stmts.append(self.statement())
+        return stmts
+
+    def expression(self):
+        return self.conditional()
+
+    def conditional(self):
+        cond = self.logical_or()
+        if self.accept("?"):
+            a = self.expression()
+            self.expect(":")
+            b = self.expression()
+            return ast.IfExp(test=cond, body=a, orelse=b)
+        return cond
+
+    def logical_or(self):
+        left = self.logical_and()
+        while self.accept("||"):
+            right = self.logical_and()
+            left = ast.BoolOp(op=ast.Or(), values=[left, right])
+        return left
+
+    def logical_and(self):
+        left = self.equality()
+        while self.accept("&&"):
+            right = self.equality()
+            left = ast.BoolOp(op=ast.And(), values=[left, right])
+        return left
+
+    def equality(self):
+        left = self.comparison()
+        while True:
+            if self.accept("==") or self.accept("==="):
+                left = ast.Compare(left=left, ops=[ast.Eq()], comparators=[self.comparison()])
+            elif self.accept("!=") or self.accept("!=="):
+                left = ast.Compare(left=left, ops=[ast.NotEq()], comparators=[self.comparison()])
+            else:
+                return left
+
+    def comparison(self):
+        left = self.additive()
+        while True:
+            if self.accept("<"):
+                left = ast.Compare(left=left, ops=[ast.Lt()], comparators=[self.additive()])
+            elif self.accept("<="):
+                left = ast.Compare(left=left, ops=[ast.LtE()], comparators=[self.additive()])
+            elif self.accept(">"):
+                left = ast.Compare(left=left, ops=[ast.Gt()], comparators=[self.additive()])
+            elif self.accept(">="):
+                left = ast.Compare(left=left, ops=[ast.GtE()], comparators=[self.additive()])
+            else:
+                return left
+
+    def additive(self):
+        left = self.multiplicative()
+        while True:
+            if self.accept("+"):
+                left = ast.BinOp(left=left, op=ast.Add(), right=self.multiplicative())
+            elif self.accept("-"):
+                left = ast.BinOp(left=left, op=ast.Sub(), right=self.multiplicative())
+            else:
+                return left
+
+    def multiplicative(self):
+        left = self.unary()
+        while True:
+            if self.accept("*"):
+                left = ast.BinOp(left=left, op=ast.Mult(), right=self.unary())
+            elif self.accept("/"):
+                left = ast.BinOp(left=left, op=ast.Div(), right=self.unary())
+            elif self.accept("%"):
+                left = ast.BinOp(left=left, op=ast.Mod(), right=self.unary())
+            else:
+                return left
+
+    def unary(self):
+        if self.accept("!"):
+            return ast.UnaryOp(op=ast.Not(), operand=self.unary())
+        if self.accept("-"):
+            return ast.UnaryOp(op=ast.USub(), operand=self.unary())
+        if self.accept("+"):
+            return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
+        return self.postfix()
+
+    def args(self):
+        self.expect("(")
+        values = []
+        if not self.accept(")"):
+            while True:
+                values.append(self.expression())
+                if self.accept(")"):
+                    break
+                self.expect(",")
+        return values
+
+    def postfix(self):
+        node = self.primary()
+        while self.accept("."):
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad JS member access")
+            if name == "length":
+                node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
+                continue
+            if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace"):
+                mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace"}[name]
+                values = self.args()
+                node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
+                continue
+            raise UnsupportedDraft(f"unsupported JS method {name}")
+        if self.accept("("):
+            values = []
+            if not self.accept(")"):
+                while True:
+                    values.append(self.expression())
+                    if self.accept(")"):
+                        break
+                    self.expect(",")
+            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max"):
+                node = ast.Call(func=ast.Name(id=node.id, ctx=ast.Load()), args=values, keywords=[])
+            else:
+                raise UnsupportedDraft("unsupported JS call")
+        return node
+
+    def primary(self):
+        kind, tok = self.next()
+        if kind == "num":
+            if "." in tok:
+                return ast.Constant(value=float(tok))
+            return ast.Constant(value=int(tok))
+        if kind == "str":
+            return ast.Constant(value=unescape_js_string(tok))
+        if kind == "id":
+            if tok == "true":
+                return ast.Constant(value=True)
+            if tok == "false":
+                return ast.Constant(value=False)
+            if tok == "Math":
+                self.expect(".")
+                kind2, op = self.next()
+                if kind2 != "id" or op not in ("abs", "min", "max"):
+                    raise UnsupportedDraft(f"unsupported Math.{op}")
+                values = self.args()
+                return ast.Call(func=ast.Name(id=op, ctx=ast.Load()), args=values, keywords=[])
+            return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
+        if tok == "(":
+            expr = self.expression()
+            self.expect(")")
+            return expr
+        raise UnsupportedDraft("unsupported JS expression")
+
+
+def find_js_function(project, info):
+    source = (project / info["file"]).read_text(errors="replace")
+    name = re.escape(info["func"])
+    func_match = re.search(rf"export\s+(?:async\s+)?function\s+{name}\s*\(([^)]*)\)\s*\{{", source)
+    if func_match:
+        params = [p.strip().split("=")[0].strip() for p in func_match.group(1).split(",") if p.strip()]
+        start = func_match.end() - 1
+        depth = 0
+        for index in range(start, len(source)):
+            ch = source[index]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return params, source[start + 1:index]
+        raise UnsupportedDraft("unterminated JS function")
+    arrow_match = re.search(rf"export\s+(?:const|let|var)\s+{name}\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>\s*", source)
+    if arrow_match:
+        params = [p.strip().split("=")[0].strip() for p in arrow_match.group(1).split(",") if p.strip()]
+        rest = source[arrow_match.end():].lstrip()
+        if rest.startswith("{"):
+            start = source.find("{", arrow_match.end())
+            depth = 0
+            for index in range(start, len(source)):
+                ch = source[index]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return params, source[start + 1:index]
+            raise UnsupportedDraft("unterminated JS arrow body")
+        end = source.find(";", arrow_match.end())
+        if end < 0:
+            end = len(source)
+        return params, "return " + source[arrow_match.end():end].strip()
+    raise UnsupportedDraft("JS function not found")
+
+
 def draft_unit(project, info):
-    if info.get("backend", "python") != "python":
-        return None, "draft supports Python only"
+    backend = info.get("backend", "python")
     if info.get("errors"):
         return None, "functions with recorded exceptions need manual fails"
     if info.get("return_type") not in ("i64", "f64", "str", "bool"):
         return None, "unsupported return type"
-    node = find_py_function(project, info)
-    if node is None:
-        return None, "source function not found"
-    if node.args.vararg or node.args.kwarg or node.args.kwonlyargs or node.args.defaults:
-        return None, "unsupported parameter shape"
-    if len(node.args.args) != len(info["params"]):
-        return None, "parameter count mismatch"
-    type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
-    type_map["__fn_name__"] = info["blood_fn"]
-    translator = PyTranslator(type_map, info["return_type"])
-    try:
-        code = translator.translate(node)
-    except UnsupportedDraft as error:
-        return None, error.reason
-    return code, None
+    if backend == "python":
+        node = find_py_function(project, info)
+        if node is None:
+            return None, "source function not found"
+        if node.args.vararg or node.args.kwarg or node.args.kwonlyargs or node.args.defaults:
+            return None, "unsupported parameter shape"
+        if len(node.args.args) != len(info["params"]):
+            return None, "parameter count mismatch"
+        type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+        type_map["__fn_name__"] = info["blood_fn"]
+        translator = PyTranslator(type_map, info["return_type"])
+        try:
+            code = translator.translate(node)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
+    if backend == "js":
+        source_params, body = find_js_function(project, info)
+        if len(source_params) != len(info["params"]):
+            return None, "parameter count mismatch"
+        param_map = dict(zip(source_params, info["params"]))
+        try:
+            parser = JsParser(body, param_map)
+            stmts = parser.program()
+            template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
+            template.body = stmts
+            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+            type_map["__fn_name__"] = info["blood_fn"]
+            code = PyTranslator(type_map, info["return_type"]).translate(template)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
+    return None, "draft supports Python and JavaScript only"
 
 
 def cmd_draft(args):
@@ -2183,7 +2515,7 @@ def main(argv=None):
     fuzz.add_argument("--seed", type=int, default=0)
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--json", action="store_true")
-    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python functions")
+    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python and JavaScript functions")
     draft.add_argument("project")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
@@ -2199,7 +2531,7 @@ def main(argv=None):
     bench.add_argument("--json", action="store_true")
     mcp = sub.add_parser("mcp", help="run the MCP stdio server")
     mcp.set_defaults(command="mcp")
-    setup = sub.add_parser("setup", help="install the agent skill and print MCP config")
+    setup = sub.add_parser("setup", aliases=["setup-agent"], help="install the agent skill and print MCP config")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
@@ -2234,7 +2566,7 @@ def main(argv=None):
         return cmd_bench(args)
     if args.command == "mcp":
         return cmd_mcp(args)
-    if args.command == "setup":
+    if args.command in ("setup", "setup-agent"):
         return cmd_setup(args)
     if args.command == "scan":
         return cmd_scan(args)

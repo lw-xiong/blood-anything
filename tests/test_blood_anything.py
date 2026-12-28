@@ -374,6 +374,39 @@ class FeatureTests(unittest.TestCase):
             ba.save_state(project, state)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_draft_translates_simple_js_and_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function sum(a, b) {\n  return a + b;\n}\n\n"
+                "export function clamp(value, low, high) {\n  if (value < low) return low;\n  if (value > high) return high;\n  return value;\n}\n\n"
+                "export const pick = (a, b) => a > b ? a : b;\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:pick", "app:sum"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_setup_agent_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["setup-agent", str(project)]), 0)
+            self.assertIn("wrote", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
