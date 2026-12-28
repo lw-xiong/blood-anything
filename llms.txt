@@ -31,6 +31,13 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects.
 | --- | --- |
 | `blood-anything doctor` | Checks the Blood compiler, Python, and Node.js. |
 | `blood-anything scan <project>` | Lists Python and JavaScript candidates without executing code. `--json` supported. |
+| `blood-anything draft <project>` | Auto-fills supported Python stubs with translated Blood drafts; gate verifies them. `--json` supported. |
+| `blood-anything mutate <project>` | Runs operator mutation testing on the port and reports survivors. `--json` supported. |
+| `blood-anything fuzz <project> --cases N --seed S` | Runs seeded held-out cases from the live original through the gate. |
+| `blood-anything coverage <project>` | Reports discovered, recorded, skipped and missing units. `--json` supported. |
+| `blood-anything bench <project> --unit KEY` | Compiles a temporary Blood binary and compares process time against the original. `--json` supported. |
+| `blood-anything mcp` | Serves scan, context, gate, status, coverage, draft and mutate over MCP stdio. |
+| `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
 | `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior and exceptions, writes a Blood port stub and replay tests. |
 | `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, or adapter function, without profiling. |
 | `blood-anything transfuse <project>` | Records every recordable function in Python, JavaScript, and any `.blood-anything/adapter`. `--refresh` re-records existing units and keeps the port. |
@@ -54,12 +61,15 @@ A pass covers recorded cases and held-out inputs for that seed. It is not a proo
 - Any other language through an adapter at `.blood-anything/adapter` (see docs/adapters.md). A Go example is in examples/godemo.
 - Exception cases recorded by exception class name and replayed as Blood tests.
 - Source and adapter hashes, timeouts on every external command, subprocess Python recorder.
+- Python draft translator, mutation testing, seeded fuzzing, coverage report, process benchmark, MCP stdio server, and agent setup.
+- `.changes/` changelog fragments; releases fold fragments with `scripts/release.py`.
 
 ## Links for agents
 
 - Agent guide: https://github.com/lw-xiong/blood-anything/blob/main/docs/agents.md
 - Adapter protocol: https://github.com/lw-xiong/blood-anything/blob/main/docs/adapters.md
 - Repository AGENTS.md: https://github.com/lw-xiong/blood-anything/blob/main/AGENTS.md
+- Changelog fragments: https://github.com/lw-xiong/blood-anything/blob/main/.changes/README.md
 
 ## FAQ
 
@@ -82,7 +92,7 @@ No. `blood/port_tests.blood` is regenerated from state before every gate run, an
 Any language. Python and JavaScript work out of the box; other languages use an adapter at .blood-anything/adapter. The generated port and tests are Blood.
 
 ### How does Blood Anything compare with other blood-anything projects?
-Other projects such as vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood, and srsjony/blood-anything offer auto-translation, FFI bridges, MCP, or broader built-in language support. Blood Anything is a small zero-dependency harness with a uniform any-language adapter protocol and a provenance-first gate.
+Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python drafts, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood, and srsjony/blood-anything.
 
 ### Does it need an AI agent?
 No. The tool records cases, generates stubs and tests, and runs the gate by itself. An agent or a person writes the Blood port.

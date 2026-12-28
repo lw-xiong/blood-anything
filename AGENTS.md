@@ -8,10 +8,16 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `python3 blood_anything.py selftest`
 - `python3 -m unittest discover -s tests -v`
 - `python3 blood_anything.py scan examples/demo --json`
+- `python3 blood_anything.py draft examples/demo`
 - `python3 blood_anything.py gate examples/demo`
 - `python3 blood_anything.py gate examples/jsdemo`
 - `python3 blood_anything.py gate examples/godemo`
 - `python3 blood_anything.py context examples/demo`
+- `python3 blood_anything.py coverage examples/demo`
+- `python3 blood_anything.py fuzz examples/demo --cases 16 --seed 1`
+- `python3 blood_anything.py mutate examples/demo --limit 5`
+- `python3 blood_anything.py bench examples/demo --unit app:clamp --runs 2`
+- `python3 blood_anything.py mcp`
 
 ## Rules
 
@@ -26,10 +32,11 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 
 ## Layout
 
-- `blood_anything.py`: CLI and all backends (Python, JavaScript, generic adapter).
+- `blood_anything.py`: CLI and all backends (Python, JavaScript, generic adapter), draft translator, mutation, fuzz, coverage, bench, MCP.
 - `docs/how-it-works.md`: record, port, gate details and limits.
 - `docs/adapters.md`: adapter protocol for any language.
 - `docs/agents.md`: agent loop and failure reasons.
+- `.changes/`: changelog fragments; releases fold them with `scripts/release.py`.
 - `examples/`: Python, JavaScript, and Go demos with real Blood ports.
 - `tests/`: unit tests.
 - `site/`: GitHub Pages landing page.
