@@ -1,11 +1,21 @@
 # Blood Anything
 
-Blood Anything moves Python code into Blood, verified against the original. It has two modes:
+Blood Anything is an open source CLI that moves code into Blood, the systems programming language from Anomaly, and verifies each port against the original. Python and JavaScript work out of the box; any other language plugs in through a small JSON adapter. It has two modes:
 
 - `bleed` ports the one hottest function found by profiling a real workload.
 - `transfuse` ports every recordable function in the project.
 
 Blood Anything is an independent project. It is not affiliated with Anomaly.
+
+Status: actively maintained. Latest release: v0.1.0 (December 2026).
+
+## Links
+
+- Website: https://lw-xiong.github.io/blood-anything/
+- Repository: https://github.com/lw-xiong/blood-anything
+- Changelog: https://github.com/lw-xiong/blood-anything/blob/main/CHANGELOG.md
+- Roadmap: https://github.com/lw-xiong/blood-anything/blob/main/ROADMAP.md
+- Contributing: https://github.com/lw-xiong/blood-anything/blob/main/CONTRIBUTING.md
 
 ## Install
 
@@ -15,43 +25,53 @@ blood-anything doctor
 blood-anything selftest
 ```
 
+Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `blood-anything doctor` | Checks the Blood compiler and Python. |
-| `blood-anything bleed <project> -- <workload>` | Profiles the workload, picks the hottest function, records behavior, writes a Blood port stub and replay tests. |
-| `blood-anything bleed <project> --unit module:func` | Same as above for a named function, without profiling. |
-| `blood-anything transfuse <project>` | Records every Python function with scalar arguments and scalar return values. |
+| `blood-anything doctor` | Checks the Blood compiler, Python, and Node.js. |
+| `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior, writes a Blood port stub and replay tests. |
+| `blood-anything bleed <project> --unit module:func` | Same for a named Python or JavaScript function, without profiling. |
+| `blood-anything transfuse <project>` | Records every recordable function in Python, JavaScript, and any `.blood-anything/adapter`. |
 | `blood-anything gate <project>` | Refuses while stubs remain, then runs `blood test` against every recorded case. |
 | `blood-anything status <project>` | Lists each unit and whether it is still a stub or ported. |
+| `blood-anything context <project>` | Prints JSON state for coding agents: units, signatures, cases, stubs remaining. |
 | `blood-anything selftest` | Runs an end-to-end bleed check in a temporary directory. |
 
 ## How it works
 
-1. Record. Blood Anything imports the project, builds edge-case inputs from type annotations, calls the original, and saves return values.
+1. Record. Blood Anything loads the project, builds edge-case inputs, calls the original, and saves return values.
 2. Port. It writes `blood/port.blood` with typed stubs and `blood/port_tests.blood` with one Blood test per recorded case.
 3. Verify. Replace each stub with real Blood code, then run `blood-anything gate`. Gate fails if any stub remains or if any recorded case does not match.
 
 ## Supported today
 
-- Python 3.10+ projects.
-- Functions with scalar arguments and scalar return values: `int` (`i64`), `float` (`f64`), `str`, `bool`.
+- Python 3.10+ functions with scalar arguments and scalar return values: `int` (`i64`), `float` (`f64`), `str`, `bool`.
+- JavaScript ES module exports (`.js`, `.mjs`) with scalar arguments and scalar return values.
+- Any other language through an adapter at `.blood-anything/adapter` (see docs/adapters.md). A Go example is in examples/godemo.
 - Successful return values. Calls that raise exceptions are counted as skipped.
+
+## Links for agents
+
+- Agent guide: https://github.com/lw-xiong/blood-anything/blob/main/docs/agents.md
+- Adapter protocol: https://github.com/lw-xiong/blood-anything/blob/main/docs/adapters.md
+- Repository AGENTS.md: https://github.com/lw-xiong/blood-anything/blob/main/AGENTS.md
 
 ## FAQ
 
 ### What is Blood Anything?
-Blood Anything is a small CLI that helps move Python code to Blood, the systems programming language from Anomaly. It records what the original function does, writes Blood replay tests, and gates the port on matching every recorded case.
+Blood Anything is a CLI that moves Python and JavaScript code to Blood, the systems programming language from Anomaly. It records what the original code does, writes Blood replay tests, and gates the port on matching every recorded case.
 
 ### What is the difference between bleed and transfuse?
-`bleed` follows the fast-anything idea: profile a workload, find the slowest function, and port only that function. `transfuse` follows the rust-anything and go-anything idea: prepare every function in the project for porting.
+`bleed` follows the fast-anything idea: profile a workload, find the slowest function, and port only that function. `transfuse` follows the rust-anything and go-anything idea: prepare every recordable function in the project for porting.
 
 ### How is a port verified?
 Each recorded case becomes a Blood test. `blood-anything gate` fails while any generated stub is unchanged and fails if `blood test` does not pass.
 
 ### Which languages are supported?
-Python only in version 0.1.0. The generated port and tests are Blood.
+Any language. Python and JavaScript work out of the box; other languages use an adapter at .blood-anything/adapter. The generated port and tests are Blood.
 
 ### Does it need an AI agent?
 No. The tool records cases, generates stubs and tests, and runs the gate by itself. An agent or a person writes the Blood port.

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use Blood Anything in your work, please cite it as below."
+title: "Blood Anything"
+abstract: "A CLI that moves Python code into Blood and verifies each port against recorded behavior."
+type: software
+authors:
+  - family-names: "Kristanto"
+    given-names: "Alexander Davin"
+version: 0.1.0
+date-released: 2026-12-29
+license: MIT
+repository-code: "https://github.com/lw-xiong/blood-anything"
+url: "https://lw-xiong.github.io/blood-anything/"
+keywords:
+  - blood
+  - blood-lang
+  - python
+  - migration
+  - porting
+  - verification

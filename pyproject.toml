@@ -1,13 +1,31 @@
 [project]
 name = "blood-anything"
 version = "0.1.0"
-description = "Move code into Blood, verified against the original."
+description = "Move code into Blood, verified against the original. Bleed one hot function or transfuse the whole project."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-authors = [{ name = "lw-xiong" }]
+authors = [{ name = "Alexander Davin Kristanto" }]
+keywords = ["blood", "blood-lang", "anomalyco", "migration", "porting", "cli", "python", "javascript", "any-language", "adapter", "agent-skills"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Code Generators",
+]
 homepage = "https://github.com/lw-xiong/blood-anything"
 repository = "https://github.com/lw-xiong/blood-anything"
+docs = "https://lw-xiong.github.io/blood-anything/"
+
+[project.urls]
+Homepage = "https://lw-xiong.github.io/blood-anything/"
+Repository = "https://github.com/lw-xiong/blood-anything"
+Issues = "https://github.com/lw-xiong/blood-anything/issues"
+Changelog = "https://github.com/lw-xiong/blood-anything/blob/main/CHANGELOG.md"
 
 [project.scripts]
 blood-anything = "blood_anything:main"

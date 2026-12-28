@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an improvement or a new mode.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example project or command
+      description: Optional. Show what the input and output should look like.

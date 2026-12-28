@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Anything: move any code into Blood, verified</title>
+<meta name="description" content="Blood Anything is an open source CLI that moves code from any language into Blood, the systems language from Anomaly. Python and JavaScript work out of the box; any language plugs in with a JSON adapter. Bleed one hot function or transfuse a whole project, with replay tests and a gate.">
+<link rel="canonical" href="https://lw-xiong.github.io/blood-anything/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blood Anything: move any code into Blood, verified">
+<meta property="og:description" content="Open source CLI for porting code from any language to Blood with recorded cases and a replay gate. Python and JavaScript built in; any language via adapter. Two modes: bleed and transfuse.">
+<meta property="og:url" content="https://lw-xiong.github.io/blood-anything/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0b0f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4C32 4 12 28 12 42a20 20 0 0 0 40 0C52 28 32 4 32 4Z' fill='%23c1121f'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Blood Anything",
+      "description": "Open source CLI that moves code from any language into Blood with recorded replay tests and a verification gate. Python and JavaScript built in; any language via a JSON adapter. Two modes: bleed and transfuse.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS",
+      "url": "https://lw-xiong.github.io/blood-anything/",
+      "codeRepository": "https://github.com/lw-xiong/blood-anything",
+      "programmingLanguage": "Python",
+      "license": "https://opensource.org/licenses/MIT",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "isAccessibleForFree": true,
+      "version": "0.1.0",
+      "keywords": "blood, blood-lang, python to blood, code migration, porting, anomalyco, rust-anything, go-anything, fast-anything"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Blood Anything?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Blood Anything is a CLI that moves Python code into Blood, the systems programming language from Anomaly. It records the original behavior, generates Blood replay tests, and gates the port on matching every recorded case." }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the difference between bleed and transfuse?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Bleed profiles a workload, picks the hottest Python function, and prepares only that function. Transfuse prepares every recordable function in the project. Bleed is like fast-anything; transfuse is like rust-anything and go-anything." }
+        },
+        {
+          "@type": "Question",
+          "name": "How is a port verified?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Every recorded case becomes a Blood assert test. blood-anything gate refuses while generated stubs remain, then runs blood test and passes only when every recorded case matches the original." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Blood Anything need an AI agent?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The tool records cases, generates stubs and tests, and runs the gate by itself. A person or a coding agent writes the Blood port." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Blood Anything affiliated with Anomaly?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Blood Anything is an independent open source project inspired by rust-anything, go-anything and fast-anything, and targets Blood by Anomaly." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+:root { color-scheme: dark; --bg: #0b0b0f; --panel: #14141b; --line: #262632; --text: #f4f4f6; --muted: #a0a0ae; --red: #e63946; --red-deep: #c1121f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.6; }
+a { color: #ff8a94; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+header { padding: 56px 0 40px; border-bottom: 1px solid var(--line); background: radial-gradient(600px 240px at 20% 0%, rgba(193,18,31,.25), transparent); }
+.brand { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.brand svg { width: 56px; height: 56px; flex: none; }
+.brand h1 { margin: 0; font-size: 32px; letter-spacing: -.02em; }
+.brand span { color: var(--red); }
+h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 12px; }
+h3 { font-size: 18px; margin: 0 0 8px; }
+p { margin: 0 0 14px; }
+.lead { font-size: 20px; color: var(--text); max-width: 720px; }
+.muted { color: var(--muted); }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0; }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+section { padding: 44px 0; border-bottom: 1px solid var(--line); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.card .tag { color: var(--red); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+pre { background: #0f0f15; border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.55; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+p code, li code { background: #1a1a24; padding: 2px 6px; border-radius: 5px; font-size: 0.92em; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+ol { padding-left: 22px; }
+li { margin-bottom: 6px; }
+details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+summary { cursor: pointer; font-weight: 600; }
+details p { margin-top: 10px; color: var(--muted); }
+footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
+.warn { border-left: 3px solid var(--red); padding: 12px 16px; background: rgba(193,18,31,.1); border-radius: 0 8px 8px 0; color: #f0c9cd; }
+.cta { display: inline-block; background: var(--red-deep); color: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 600; margin-right: 8px; }
+.cta:hover { text-decoration: none; background: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4C32 4 12 28 12 42a20 20 0 0 0 40 0C52 28 32 4 32 4Z" fill="#c1121f"/><path d="M22 43a10 10 0 0 0 10 10" fill="none" stroke="#ff8fa3" stroke-width="3" stroke-linecap="round"/></svg>
+      <h1>blood <span>anything</span></h1>
+    </div>
+    <p class="lead">Move any code into <a href="https://github.com/anomalyco/blood">Blood</a>, verified against the original. Python and JavaScript work out of the box; any other language plugs in with a small JSON adapter. Record behavior, write replay tests, and gate the port until every case matches.</p>
+    <div class="pills">
+      <span class="pill">MIT licensed</span>
+      <span class="pill">Python 3.10+</span>
+      <span class="pill">Blood 0.0.25</span>
+      <span class="pill">No dependencies</span>
+      <span class="pill">Open source</span>
+    </div>
+    <a class="cta" href="https://github.com/lw-xiong/blood-anything">GitHub repository</a>
+    <a href="https://github.com/lw-xiong/blood-anything/blob/main/llms.txt">llms.txt</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section>
+    <h2>Two modes, named for blood</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="tag">Mode 1: bleed</div>
+        <h3>Port the hottest function</h3>
+        <p>Profiles a real workload, finds the slowest project function, records its behavior, and writes the Blood stub and tests. The fast-anything idea.</p>
+        <pre><code>blood-anything bleed . -- python3 run.py</code></pre>
+      </div>
+      <div class="card">
+        <div class="tag">Mode 2: transfuse</div>
+        <h3>Port the whole project</h3>
+        <p>Records every function it can in Python, JavaScript, or any language with an adapter, and prepares Blood stubs and replay tests for all of them. The rust-anything and go-anything idea.</p>
+        <pre><code>blood-anything transfuse .</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Install</h2>
+    <p>You need <a href="https://github.com/anomalyco/blood">Blood</a>, Python 3.10 or newer, and Node.js 18+ for JavaScript projects.</p>
+    <pre><code>curl -fsSL https://blood-lang.org/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+
+uv tool install git+https://github.com/lw-xiong/blood-anything
+blood-anything doctor
+blood-anything selftest</code></pre>
+    <p class="muted">You can also run <code>python3 blood_anything.py</code> from a clone. The package uses only the Python standard library.</p>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Record.</strong> Blood Anything imports the project, generates edge-case inputs from type annotations, calls the original function, and saves return values.</li>
+      <li><strong>Port.</strong> It writes <code>blood/port.blood</code> with typed stubs and <code>blood/port_tests.blood</code> with one Blood test per recorded case.</li>
+      <li><strong>Gate.</strong> Replace each stub with Blood code and run <code>blood-anything gate</code>. Gate fails while stubs remain, then runs <code>blood test</code> and passes only when every recorded case matches.</li>
+    </ol>
+    <pre><code>blood-anything transfuse examples/demo
+blood-anything status examples/demo
+blood-anything gate examples/demo</code></pre>
+    <div class="warn">Blood is early pre-alpha and changes without backward compatibility before 1.0. Review every generated port before shipping it.</div>
+  </section>
+
+  <section>
+    <h2>Built for AI agents</h2>
+    <p>Blood was made for AI agents, and Blood Anything keeps that spirit. The tool does the deterministic work; an agent writes and fixes the Blood port.</p>
+    <ul>
+      <li><code>blood-anything context &lt;project&gt;</code> prints JSON: units, signatures, cases, stubs remaining.</li>
+      <li>Every project gets <code>blood/AGENTS.md</code> with the exact agent loop.</li>
+      <li>Any language: add <code>.blood-anything/adapter</code> answering <code>list</code> and <code>call</code> with JSON.</li>
+      <li>See <a href="https://github.com/lw-xiong/blood-anything/blob/main/docs/agents.md">docs/agents.md</a> and <a href="https://github.com/lw-xiong/blood-anything/blob/main/docs/adapters.md">docs/adapters.md</a>.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Blood Anything compared</h2>
+    <table>
+      <thead><tr><th>Tool</th><th>Target</th><th>Scope</th><th>Proof</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Blood Anything</strong></td><td>Blood</td><td>Any language via adapter; bleed one hot function or transfuse the whole project</td><td>Recorded cases replayed with <code>blood test</code></td></tr>
+        <tr><td>rust-anything</td><td>Rust</td><td>Function, CLI or HTTP app</td><td>Recorded cases replayed against Rust</td></tr>
+        <tr><td>go-anything</td><td>Go</td><td>Function or whole app</td><td>Recorded cases plus build and test gates</td></tr>
+        <tr><td>fast-anything</td><td>Rust, C++, Go, Zig</td><td>Slowest pure functions</td><td>Private-copy trials, diff, timing</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>FAQ</h2>
+    <details open><summary>What is Blood Anything?</summary><p>Blood Anything is a CLI that moves Python code into Blood, the systems programming language from Anomaly. It records the original behavior, generates Blood replay tests, and gates the port on matching every recorded case.</p></details>
+    <details><summary>What is the difference between bleed and transfuse?</summary><p>Bleed profiles a workload, picks the hottest Python function, and prepares only that function. Transfuse prepares every recordable function in the project. Bleed is like fast-anything; transfuse is like rust-anything and go-anything.</p></details>
+    <details><summary>How is a port verified?</summary><p>Every recorded case becomes a Blood <code>assert</code> test. <code>blood-anything gate</code> refuses while generated stubs remain, then runs <code>blood test</code> and passes only when every recorded case matches the original.</p></details>
+    <details><summary>Does Blood Anything need an AI agent?</summary><p>No. The tool records cases, generates stubs and tests, and runs the gate by itself. A person or a coding agent writes the Blood port.</p></details>
+    <details><summary>Is Blood Anything affiliated with Anomaly?</summary><p>No. Blood Anything is an independent open source project inspired by rust-anything, go-anything and fast-anything, and targets Blood by Anomaly.</p></details>
+    <details><summary>Which languages are supported?</summary><p>Any language. Python and JavaScript work out of the box. Other languages use an adapter at <code>.blood-anything/adapter</code> (see docs/adapters.md). A Go example ships in the repository. The generated port and tests are Blood.</p></details>
+  </section>
+
+  <section>
+    <h2>Credits</h2>
+    <ul>
+      <li><a href="https://github.com/anomalyco/blood">Blood</a> by Anomaly and Kit Langton.</li>
+      <li><a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> by Erkam Yaman.</li>
+      <li><a href="https://github.com/boracomet/go-anything">go-anything</a> by boracomet.</li>
+      <li><a href="https://github.com/EL4CTEO/fast-anything">fast-anything</a> by EL4CTEO.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Blood Anything is independent and not affiliated with Anomaly or the tools above. MIT licensed. <a href="https://github.com/lw-xiong/blood-anything">Source on GitHub</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "mode": "transfuse",
+  "units": {
+    "app:clamp": {
+      "blood_fn": "app_clamp",
+      "file": "app.js",
+      "line": 0,
+      "params": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "arg_types": [
+        "i64",
+        "i64",
+        "i64"
+      ],
+      "return_type": "i64",
+      "cases": 24,
+      "skipped": 0,
+      "stub": "pub fn app_clamp(a0: i64, a1: i64, a2: i64) -> i64 {\n    0\n}"
+    },
+    "app:slugify": {
+      "blood_fn": "app_slugify",
+      "file": "app.js",
+      "line": 0,
+      "params": [
+        "a0"
+      ],
+      "arg_types": [
+        "str"
+      ],
+      "return_type": "str",
+      "cases": 5,
+      "skipped": 0,
+      "stub": "pub fn app_slugify(a0: str) -> str {\n    \"\"\n}"
+    },
+    "app:sum": {
+      "blood_fn": "app_sum",
+      "file": "app.js",
+      "line": 0,
+      "params": [
+        "a0",
+        "a1"
+      ],
+      "arg_types": [
+        "i64",
+        "i64"
+      ],
+      "return_type": "i64",
+      "cases": 18,
+      "skipped": 0,
+      "stub": "pub fn app_sum(a0: i64, a1: i64) -> i64 {\n    0\n}"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/lw-xiong/blood-anything/discussions
+    about: Ask a question or share a project you ported.
+  - name: Security report
+    url: https://github.com/lw-xiong/blood-anything/security/advisories/new
+    about: Report a vulnerability privately.
+  - name: Blood language
+    url: https://github.com/anomalyco/blood
+    about: Bugs and questions about Blood itself belong in the Blood repository.

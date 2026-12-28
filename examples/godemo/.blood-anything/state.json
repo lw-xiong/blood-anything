@@ -1,0 +1,56 @@
+{
+  "mode": "transfuse",
+  "units": {
+    "app:slugify": {
+      "blood_fn": "app_slugify",
+      "file": "app.go",
+      "line": 0,
+      "params": [
+        "text"
+      ],
+      "arg_types": [
+        "str"
+      ],
+      "return_type": "str",
+      "cases": 5,
+      "skipped": 0,
+      "stub": "pub fn app_slugify(text: str) -> str {\n    \"\"\n}"
+    },
+    "app:sum": {
+      "blood_fn": "app_sum",
+      "file": "app.go",
+      "line": 0,
+      "params": [
+        "a",
+        "b"
+      ],
+      "arg_types": [
+        "i64",
+        "i64"
+      ],
+      "return_type": "i64",
+      "cases": 24,
+      "skipped": 0,
+      "stub": "pub fn app_sum(a: i64, b: i64) -> i64 {\n    0\n}"
+    },
+    "app:clamp": {
+      "blood_fn": "app_clamp",
+      "file": "app.go",
+      "line": 0,
+      "params": [
+        "value",
+        "low",
+        "high"
+      ],
+      "arg_types": [
+        "i64",
+        "i64",
+        "i64"
+      ],
+      "return_type": "i64",
+      "cases": 24,
+      "skipped": 0,
+      "stub": "pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {\n    0\n}"
+    }
+  }
+}

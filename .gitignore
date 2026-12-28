@@ -3,3 +3,6 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+**/.blood-anything/record.mjs
+**/.blood-anything/record-config.json
+**/.blood-anything/profile.out
