@@ -1,0 +1,83 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.2.0.schema.json",
+  "specVersion": "1.2.0",
+  "name": "Blood Anything",
+  "version": "0.2.4",
+  "kind": "toolchain",
+  "summary": "Open source CLI that moves code from any language into Blood and verifies each port against the original with replay tests, exceptions, fuzzing, mutation testing, and a gate.",
+  "url": "https://github.com/lw-xiong/blood-anything",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lw-xiong/blood-anything"
+  },
+  "homepage": "https://lw-xiong.github.io/blood-anything/",
+  "documentation": "https://github.com/lw-xiong/blood-anything/blob/main/docs/how-it-works.md",
+  "license": "MIT",
+  "icon": "https://raw.githubusercontent.com/lw-xiong/blood-anything/main/docs/logo.svg",
+  "blood": {
+    "testedVersions": [
+      "0.0.25"
+    ],
+    "notes": "Verified against the public pre-alpha Blood 0.0.25 compiler; generated ports and tests are checked by the gate on each run."
+  },
+  "platforms": [
+    "linux",
+    "macos"
+  ],
+  "maturity": "experimental",
+  "topics": [
+    "migration",
+    "porting",
+    "verification",
+    "testing",
+    "cli",
+    "toolchain"
+  ],
+  "maintainers": [
+    {
+      "github": "lw-xiong",
+      "name": "lwx"
+    }
+  ],
+  "usage": {
+    "summary": "Install the CLI, point it at a project to record behavior and generate Blood stubs plus replay tests, then port the stubs and run the gate until every recorded and held-out case matches.",
+    "commands": [
+      {
+        "label": "Install with uv",
+        "command": "uv tool install git+https://github.com/lw-xiong/blood-anything"
+      },
+      {
+        "label": "Check dependencies",
+        "command": "blood-anything doctor"
+      },
+      {
+        "label": "Run self-test",
+        "command": "blood-anything selftest"
+      }
+    ]
+  },
+  "safety": {
+    "notes": [
+      "Blood is pre-alpha and changes without backward-compatibility guarantees before 1.0.",
+      "Recording runs the original project and adapters with the caller's permissions; review projects before running on untrusted code.",
+      "Passing the gate covers recorded and held-out cases and is not a proof of behavioral equivalence."
+    ]
+  },
+  "links": [
+    {
+      "label": "Documentation",
+      "url": "https://github.com/lw-xiong/blood-anything/blob/main/docs/how-it-works.md",
+      "kind": "documentation"
+    },
+    {
+      "label": "Releases",
+      "url": "https://github.com/lw-xiong/blood-anything/releases",
+      "kind": "release"
+    },
+    {
+      "label": "Agent guide",
+      "url": "https://github.com/lw-xiong/blood-anything/blob/main/docs/agents.md",
+      "kind": "documentation"
+    }
+  ]
+}

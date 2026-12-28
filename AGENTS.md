@@ -19,6 +19,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `python3 blood_anything.py bench examples/demo --unit app:clamp --runs 2`
 - `python3 blood_anything.py draft examples/godemo`
 - `python3 blood_anything.py bridge examples/demo --json`
+- `python3 blood_anything.py contracts examples/demo --json`
 - `python3 blood_anything.py mcp`
 
 ## Rules

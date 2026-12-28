@@ -17,7 +17,7 @@ Blood was made for AI agents. Blood Anything does the deterministic work (record
 5. Edit `blood/port.blood`. Keep generated signatures. If a function has `fails { PortError }`, raise `PortError.Failed { kind: "<recorded kind>" }` for recorded exceptions. Never edit `blood/port_tests.blood`; gate regenerates it.
 6. Run `blood-anything gate <project> --json`. If `reason` is `tests_failed`, read `tests.failures` and fix. If `reason` is `stale_recordings`, run `blood-anything transfuse <project> --refresh` first.
 7. `blood-anything status <project>` shows ported, stale, stub, or missing per unit.
-8. Optional: `draft <project>` auto-fills supported Python, JavaScript, TypeScript, Go, Rust and C adapter stubs; `fuzz <project> --cases N --seed S` for more held-out checks; `mutate <project>` to test the port's assertions; `bench <project> --unit KEY` to compare runtime; `bridge <project>` to build a C ABI shared library and Python ctypes wrapper; `mcp` to serve tools over MCP; `setup <project> --write` (alias `setup-agent`) to install the skill and `.mcp.json`.
+8. Optional: `draft <project>` auto-fills supported Python, JavaScript, TypeScript, Go, Rust and C adapter stubs; `fuzz <project> --cases N --seed S` for more held-out checks; `mutate <project>` to test the port's assertions; `bench <project> --unit KEY` to compare runtime; `bridge <project>` to build a C ABI shared library and Python ctypes wrapper; `contracts <project>` to apply `.blood-anything/contracts.json` requires/ensures clauses; `mcp` to serve tools over MCP; `setup <project> --write` (alias `setup-agent`) to install the skill and `.mcp.json`.
 
 Other languages: write `.blood-anything/adapter` answering `list` and `call` with JSON. See `docs/adapters.md`.
 

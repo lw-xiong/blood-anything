@@ -93,6 +93,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - `scan` lists Python, JavaScript and TypeScript candidates without executing anything.
 - `draft` translates simple Python, JavaScript, TypeScript and Go/Rust/C adapter functions into Blood stubs: arithmetic, booleans, comparisons, local variables, if/elif/else returns, ternary expressions, `abs`, `min`, `max`, `len`, `Math.abs/min/max`, `.length`, and a few string methods. Unsupported functions stay stubs and report why.
 - `bridge` generates C ABI `@export` wrappers for ported scalar/boolean functions, builds a shared library, and writes a Python `ctypes` wrapper. It reports skipped units with reasons.
+- `contracts` reads `.blood-anything/contracts.json` (`{"unit:key": {"requires": ["..."], "ensures": ["..."]}}`) and rewrites matching function headers with Blood contract clauses. Units with recorded exceptions are skipped.
 - `fuzz` runs the gate with a chosen number of seeded held-out cases.
 - `mutate` applies operator mutations to `blood/port.blood` in a temporary copy, runs the recorded tests, and reports surviving mutants. It exits 1 while survivors remain.
 - `coverage` reports discovered, recorded, skipped and missing units per file.
@@ -109,6 +110,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 - Class methods, keyword-only parameters, variadic parameters, and async functions are skipped.
 - Draft translation covers Python, JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.
 - Bridge exports only `i64`, `f64` and `bool` signatures without recorded exceptions; strings, arrays and errors stay in Blood for now.
+- Contracts are user-authored Blood expressions over parameter names and `r`; they are not inferred automatically.
 - Mutation testing can report equivalent mutants as survivors; review the list.
 - Bench includes process startup and is not a microbenchmark.
 - Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists. JavaScript numeric results that mix integers and floats are promoted to `f64`.

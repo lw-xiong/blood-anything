@@ -44,6 +44,8 @@ def main(argv):
     replace_once(ROOT / "README.md", r"badge/version-v[0-9.]+-", f"badge/version-v{version}-")
     replace_once(ROOT / "site" / "index.html", r'"version": "[^"]+"', f'"version": "{version}"')
     replace_once(ROOT / "site" / "index.html", r'<span class="pill">v[0-9.]+</span>', f'<span class="pill">v{version}</span>')
+    if (ROOT / "blood-resource.json").exists():
+        replace_once(ROOT / "blood-resource.json", r'"version": "[^"]+"', f'"version": "{version}"')
     fragments = sorted(p for p in CHANGES.glob("*.md") if p.name != "README.md")
     if not fragments:
         return fail("no .changes fragments to merge")
