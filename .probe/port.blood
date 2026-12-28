@@ -1,9 +1,0 @@
-namespace probe
-
-pub fn up(s: str) -> str {
-    s.upper()
-}
-
-pub fn lo(s: str) -> str {
-    s.lower()
-}

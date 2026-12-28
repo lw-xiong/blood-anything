@@ -14,3 +14,4 @@ build/
 
 **/.blood-anything/last-good/
 **/.blood-anything/ir.json
+.probe/
