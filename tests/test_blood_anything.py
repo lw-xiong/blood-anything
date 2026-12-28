@@ -908,6 +908,43 @@ class FeatureTests(unittest.TestCase):
             self.assertAlmostEqual(module.app_scale(1.25), 2.5)
             self.assertFalse(module.app_negate(True))
 
+    def test_bridge_exports_strings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def trim_text(text: str) -> str:\n    return text.strip()\n\n"
+                "def text_len(text: str) -> int:\n    return len(text)\n\n"
+                "def label(text: str, count: int) -> str:\n    return text + str(count)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            port = (
+                "namespace blood_port\n\n"
+                "pub fn app_trim_text(text: str) -> str {\n    text.trim().clone()\n}\n\n"
+                "pub fn app_text_len(text: str) -> i64 {\n    text.len().to_i64()\n}\n\n"
+                "pub fn app_label(text: str, count: i64) -> str {\n    let out = text.clone()\n    std.text.push_i64(mut out, count)\n    out\n}\n"
+            )
+            (project / "blood/port.blood").write_text(port)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["exported"]), ["app_label", "app_text_len", "app_trim_text"])
+            spec = importlib.util.spec_from_file_location("bridge_strings", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_trim_text("  hello  "), "hello")
+            self.assertEqual(module.app_trim_text(""), "")
+            self.assertEqual(module.app_text_len("hello"), 5)
+            self.assertEqual(module.app_label("n=", 42), "n=42")
+            self.assertEqual(module.app_trim_text("x" * 300).__len__(), 300)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

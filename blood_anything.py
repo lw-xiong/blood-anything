@@ -1977,8 +1977,8 @@ def cmd_bridge(args):
             skipped[key] = "recorded exceptions need manual error handling"
             continue
         types = [info.get("return_type", "")] + list(info.get("arg_types") or [])
-        if any(btype not in BRIDGE_CTYPES for btype in types):
-            skipped[key] = "C ABI bridge supports i64, f64 and bool only"
+        if any(btype not in BRIDGE_CTYPES and btype != "str" for btype in types):
+            skipped[key] = "C ABI bridge supports i64, f64, bool and str only"
             continue
         exported.append(info)
     artifact_dir = project / ".blood-anything"
@@ -2007,26 +2007,76 @@ def cmd_bridge(args):
     symbols = []
     for info in exported:
         stub = f"ba_{info['blood_fn']}"
-        params = ", ".join(f"{name}: {btype}" for name, btype in zip(info["params"], info["arg_types"]))
         ret = info["return_type"]
-        arg_names = ", ".join(info["params"])
+        has_str_ret = ret == "str"
+        blood_params = []
+        c_argtypes = []
+        py_conversions = []
+        py_call_args = []
+        for index, (name, btype) in enumerate(zip(info["params"], info["arg_types"])):
+            if btype == "str":
+                blood_params.append(f"p{index}: [u8]")
+                py_conversions.append(f'    data{index} = {name}.encode("utf-8") if isinstance({name}, str) else bytes({name})')
+                py_call_args.extend([f"data{index}", f"len(data{index})"])
+                c_argtypes.extend(["ctypes.c_char_p", "ctypes.c_size_t"])
+            else:
+                blood_params.append(f"p{index}: {btype}")
+                py_call_args.append(name)
+                c_argtypes.append(BRIDGE_CTYPES[btype])
+        if has_str_ret:
+            blood_params.append("mut out: [u8]")
+            c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t"])
+        return_type_blood = "i64" if has_str_ret else ret
         bridge_source.append(f'@export("{stub}")')
-        bridge_source.append(f"pub fn {stub}({params}) -> {ret} {{")
-        bridge_source.append(f"    {info['blood_fn']}({arg_names})")
+        bridge_source.append(f"pub fn {stub}({', '.join(blood_params)}) -> {return_type_blood} {{")
+        for index, btype in enumerate(info["arg_types"]):
+            if btype == "str":
+                bridge_source.append(f'    let s{index} = try {{ std.text.from_utf8_slice(p{index})? }} catch {{ std.Malformed {{ .. }} => "" }}')
+        call_parts = []
+        for index, btype in enumerate(info["arg_types"]):
+            call_parts.append(f"s{index}" if btype == "str" else f"p{index}")
+        if has_str_ret:
+            bridge_source.append(f"    let result = {info['blood_fn']}({', '.join(call_parts)})")
+            bridge_source.append("    let needed = result.len()")
+            bridge_source.append("    if needed > out.len() {")
+            bridge_source.append("        return -needed.to_i64()")
+            bridge_source.append("    }")
+            bridge_source.append("    for i in 0..needed {")
+            bridge_source.append("        out[i] = result.byte(i)")
+            bridge_source.append("    }")
+            bridge_source.append("    needed.to_i64()")
+        else:
+            bridge_source.append(f"    {info['blood_fn']}({', '.join(call_parts)})")
         bridge_source.append("}")
         bridge_source.append("")
         symbols.append(stub)
-        c_types = ", ".join(BRIDGE_CTYPES[btype] for btype in info["arg_types"])
+        py_signature = ", ".join(info["params"])
         wrapper.extend([
-            f"_lib.{stub}.argtypes = [{c_types}]",
-            f"_lib.{stub}.restype = {BRIDGE_CTYPES[ret]}",
+            f"_lib.{stub}.argtypes = [{', '.join(c_argtypes)}]",
+            f"_lib.{stub}.restype = {'ctypes.c_int64' if has_str_ret else BRIDGE_CTYPES[ret]}",
             "",
-            f"def {info['blood_fn']}({arg_names}):",
-            f"    result = _lib.{stub}({arg_names})",
-            f'    _check_trap("{stub}")',
-            "    return result",
-            "",
+            f"def {info['blood_fn']}({py_signature}):",
         ])
+        wrapper.extend(py_conversions)
+        if has_str_ret:
+            wrapper.extend([
+                "    size = 256",
+                "    while True:",
+                "        buffer = (ctypes.c_uint8 * max(size, 1))()",
+                f"        result = _lib.{stub}({', '.join(py_call_args + ['buffer', 'size'])})",
+                f'        _check_trap("{stub}")',
+                "        if result < 0:",
+                "            size = -result",
+                "            continue",
+                '        return bytes(buffer[:result]).decode("utf-8")',
+            ])
+        else:
+            wrapper.extend([
+                f"    result = _lib.{stub}({', '.join(py_call_args)})",
+                f'    _check_trap("{stub}")',
+                "    return result",
+            ])
+        wrapper.append("")
     if not exported:
         report = {"built": False, "exported": [], "skipped": skipped}
         if args.json:
