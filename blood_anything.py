@@ -2550,6 +2550,9 @@ def cmd_bridge(args):
     symbols = []
     for info in exported:
         stub = f"ba_{info['blood_fn']}"
+        prefix = "_ba_"
+        while any(name.startswith(prefix) for name in info["params"]):
+            prefix = "_" + prefix
         ret = info["return_type"]
         str_ret = ret == "str"
         list_ret = bridge_lists.get(ret)
@@ -2563,17 +2566,17 @@ def cmd_bridge(args):
         for index, (name, btype) in enumerate(zip(info["params"], info["arg_types"])):
             if btype == "str":
                 blood_params.append(f"p{index}: [u8]")
-                py_conversions.append(f'    data{index} = {name}.encode("utf-8") if isinstance({name}, str) else bytes({name})')
-                py_call_args.extend([f"data{index}", f"len(data{index})"])
+                py_conversions.append(f'    {prefix}data{index} = {name}.encode("utf-8") if isinstance({name}, str) else bytes({name})')
+                py_call_args.extend([f"{prefix}data{index}", f"len({prefix}data{index})"])
                 c_argtypes.extend(["ctypes.c_char_p", "ctypes.c_size_t"])
                 blood_setup.append(f'    let s{index} = try {{ std.text.from_utf8_slice(p{index})? }} catch {{ std.Malformed {{ .. }} => "" }}')
                 call_parts.append(f"s{index}")
             elif btype in bridge_lists:
                 elem, ctype = bridge_lists[btype]
                 blood_params.append(f"p{index}: [{elem}]")
-                py_conversions.append(f"    values{index} = list({name})")
-                py_conversions.append(f"    data{index} = (ctypes.{ctype} * len(values{index}))(*values{index})")
-                py_call_args.extend([f"data{index}", f"len(data{index})"])
+                py_conversions.append(f"    {prefix}values{index} = list({name})")
+                py_conversions.append(f"    {prefix}data{index} = (ctypes.{ctype} * len({prefix}values{index}))(*{prefix}values{index})")
+                py_call_args.extend([f"{prefix}data{index}", f"len({prefix}data{index})"])
                 c_argtypes.extend([f"ctypes.POINTER(ctypes.{ctype})", "ctypes.c_size_t"])
                 blood_setup.extend([
                     f"    let v{index} = Vec.new<{elem}>()",
@@ -2619,23 +2622,23 @@ def cmd_bridge(args):
         wrapper.extend(py_conversions)
         if buffered_ret:
             buffer_ctype = "ctypes.c_uint8" if str_ret else f"ctypes.{list_ret[1]}"
-            result_expr = 'bytes(buffer[:result]).decode("utf-8")' if str_ret else "list(buffer[:result])"
+            result_expr = f'bytes({prefix}buffer[:{prefix}result]).decode("utf-8")' if str_ret else f"list({prefix}buffer[:{prefix}result])"
             wrapper.extend([
-                "    size = 256",
+                f"    {prefix}size = 256",
                 "    while True:",
-                f"        buffer = ({buffer_ctype} * max(size, 1))()",
-                f"        result = _lib.{stub}({', '.join(py_call_args + ['buffer', 'size'])})",
+                f"        {prefix}buffer = ({buffer_ctype} * max({prefix}size, 1))()",
+                f"        {prefix}result = _lib.{stub}({', '.join(py_call_args + [prefix + 'buffer', prefix + 'size'])})",
                 f'        _check_trap("{stub}")',
-                "        if result < 0:",
-                "            size = -result",
+                f"        if {prefix}result < 0:",
+                f"            {prefix}size = -{prefix}result",
                 "            continue",
                 f"        return {result_expr}",
             ])
         else:
             wrapper.extend([
-                f"    result = _lib.{stub}({', '.join(py_call_args)})",
+                f"    {prefix}result = _lib.{stub}({', '.join(py_call_args)})",
                 f'    _check_trap("{stub}")',
-                "    return result",
+                f"    return {prefix}result",
             ])
         wrapper.append("")
     if not exported:
