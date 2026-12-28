@@ -73,6 +73,7 @@ Let `draft` fill supported Python, JavaScript, TypeScript, Go, Rust and C adapte
 
 ```sh
 blood-anything draft examples/demo
+blood-anything draft examples/demo --dry-run --json
 blood-anything gate examples/demo
 ```
 
@@ -170,6 +171,7 @@ blood-anything gate examples/godemo
 - **Python lists**: one-level homogeneous Python lists of scalars (`list[int]`, `list[str]`, `list[bool]`, `list[float]`) record and replay as Blood `Vec<T>`, including empty lists.
 - **Stub marker**: generated stubs contain a `// stub` marker so a real constant implementation such as returning `0` is not mistaken for an untouched stub.
 - **Isolation and limits**: Python recording runs in a subprocess worker; every external command has `--timeout`; temp files are removed.
+- **Draft dry run**: `draft --dry-run` reports which stubs would be drafted and which would be skipped without writing `blood/port.blood`.
 - **Draft translator**: `draft` translates simple Python, JavaScript, TypeScript, Go, Rust and C adapter functions to Blood (arithmetic, booleans, comparisons, local assignments, early-return ifs, ternary `?:`, `range` and list `for` loops in Python, `for`/`for..of` loops in JavaScript and TypeScript, `for`/`range` loops in Go, loop-body ifs and `+=`/`-=`, `min`/`max`, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
 - **Contracts**: `contracts` applies `requires` and `ensures` clauses from `.blood-anything/contracts.json` to ported function signatures, keeping `extract_function` contract-aware so existing clauses survive later gates.
 - **FFI bridge**: `bridge` exports ported `i64`/`f64`/`bool` functions with `@export`, builds a C ABI shared library with `blood build --emit cdylib`, and writes a Python ctypes wrapper at `.blood-anything/bridge.py`.

@@ -21,7 +21,7 @@ The generated `blood/AGENTS.md` carries the same loop inside every project. `blo
 - `blood-anything gate <project> --json` prints `{passed, reason, stale, unported, held_out_added, seed, tests:{exit_code, summary, failures}, units, cases}`. Exit code is 0 on pass and 1 on failure.
 - `blood-anything scan <project> --json` prints static candidates (key, file, line, language, async) and whether an adapter is present.
 - `blood-anything coverage <project> --json` prints discovered, recorded, skipped and per-file counts.
-- `blood-anything draft <project> --json` prints drafted and skipped units with reasons.
+- `blood-anything draft <project> --json` prints drafted and skipped units with reasons; `draft <project> --dry-run --json` previews without writing the port.
 - `blood-anything mutate <project> --json` prints `{mutants, killed, survived, survivors, passed}`.
 - `blood-anything bridge <project> --json` prints `{built, library, module, exported, skipped}`.
 - `blood-anything contracts <project> --json` prints `{applied, skipped}` after applying `.blood-anything/contracts.json`.
