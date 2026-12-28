@@ -92,6 +92,36 @@ class SemanticEdgeTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=6, seed=5), 0)
 
+    def test_unannotated_python_map_can_be_inferred(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def lookup(m, key):\n"
+                "    return m.get(key.strip(), -1)\n\n"
+                "def total(xs):\n"
+                "    return sum(xs)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:lookup", "app:total"], reasons)
+            self.assertEqual(infos["app:lookup"]["arg_types"][0], "map<str, i64>")
+            self.assertEqual(infos["app:total"]["arg_types"], ["list<i64>"])
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            lookup_fn = state["units"]["app:lookup"]["blood_fn"]
+            total_fn = state["units"]["app:total"]["blood_fn"]
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                f"pub fn {lookup_fn}(m: Map<str, i64>, key: str) -> i64 {{\n"
+                "    m.get(key) ?? (-1)\n}\n\n"
+                f"pub fn {total_fn}(xs: Vec<i64>) -> i64 {{\n"
+                "    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    total\n}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=3), 0)
+
     def test_bridge_wrapper_locals_do_not_collide_with_parameters(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
