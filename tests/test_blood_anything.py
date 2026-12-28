@@ -656,6 +656,30 @@ class FeatureTests(unittest.TestCase):
             ba.save_state(project, state)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_list_includes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function has(xs: number[], n: number): boolean {\n"
+                "  return xs.includes(n);\n"
+                "}\n\n"
+                "export function missing(xs: Array<string>, s: string): boolean {\n"
+                "  return !xs.includes(s);\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:has", "app:missing"], reasons)
+            state = ba.new_state("transfuse")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:has", "app:missing"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_list_annotations_hint_recording_and_draft(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
