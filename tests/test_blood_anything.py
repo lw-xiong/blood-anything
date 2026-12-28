@@ -945,6 +945,45 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(module.app_label("n=", 42), "n=42")
             self.assertEqual(module.app_trim_text("x" * 300).__len__(), 300)
 
+    def test_bridge_exports_numeric_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def double_all(values: list[int]) -> list[int]:\n    return [v * 2 for v in values]\n\n"
+                "def total(values: list[int]) -> int:\n    return sum(values)\n\n"
+                "def scale_all(values: list[float]) -> list[float]:\n    return [v * 0.5 for v in values]\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            port = (
+                "namespace blood_port\n\n"
+                "pub fn app_double_all(values: Vec<i64>) -> Vec<i64> {\n    let out = Vec.new<i64>()\n    for v in values {\n        out.push(v * 2)\n    }\n    out\n}\n\n"
+                "pub fn app_total(values: Vec<i64>) -> i64 {\n    let total = 0\n    for v in values {\n        total = total + v\n    }\n    total\n}\n\n"
+                "pub fn app_scale_all(values: Vec<f64>) -> Vec<f64> {\n    let out = Vec.new<f64>()\n    for v in values {\n        out.push(v * 0.5)\n    }\n    out\n}\n"
+            )
+            (project / "blood/port.blood").write_text(port)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["exported"]), ["app_double_all", "app_scale_all", "app_total"])
+            self.assertEqual(report["skipped"], {})
+            spec = importlib.util.spec_from_file_location("bridge_lists", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_double_all([1, 2, 3]), [2, 4, 6])
+            self.assertEqual(module.app_double_all([]), [])
+            self.assertEqual(module.app_total([1, 2, 3]), 6)
+            self.assertEqual(module.app_total([]), 0)
+            self.assertEqual(module.app_scale_all([2.0, 4.0, 6.0]), [1.0, 2.0, 3.0])
+            self.assertEqual(len(module.app_double_all(list(range(300)))), 300)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
