@@ -502,6 +502,37 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:sum"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_c_and_rust_drafts_translate_adapter_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.c").write_text(
+                "long add_c(long a, long b) {\n    return a + b;\n}\n\n"
+                "long clamp_c(long value, long low, long high) {\n    if (value < low) {\n        return low;\n    } else if (value > high) {\n        return high;\n    } else {\n        return value;\n    }\n}\n"
+            )
+            (project / "app.rs").write_text(
+                "pub fn add_rs(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n"
+                "pub fn clamp_rs(x: i64, lo: i64, hi: i64) -> i64 {\n    if x < lo {\n        lo\n    } else if x > hi {\n        hi\n    } else {\n        x\n    }\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            records_sum = [{"args": [1, 2], "result": 3, "result_type": "i64"}, {"args": [-1, 1], "result": 0, "result_type": "i64"}]
+            records_clamp = [{"args": [5, 0, 3], "result": 3, "result_type": "i64"}, {"args": [-1, 0, 3], "result": 0, "result_type": "i64"}, {"args": [2, 0, 3], "result": 2, "result_type": "i64"}]
+            specs = [
+                ({"key": "app:add_c", "module": "app", "func": "add_c", "file": "app.c", "line": 0}, ["a0", "a1"], records_sum),
+                ({"key": "app:clamp_c", "module": "app", "func": "clamp_c", "file": "app.c", "line": 0}, ["a0", "a1", "a2"], records_clamp),
+                ({"key": "app:add_rs", "module": "app", "func": "add_rs", "file": "app.rs", "line": 0}, ["a0", "a1"], records_sum),
+                ({"key": "app:clamp_rs", "module": "app", "func": "clamp_rs", "file": "app.rs", "line": 0}, ["a0", "a1", "a2"], records_clamp),
+            ]
+            for unit, params, records in specs:
+                info = {"params": params, "arg_types": ["i64"] * len(params), "return_type": "i64", "records": records, "errors": [], "backend": "adapter"}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:add_c", "app:add_rs", "app:clamp_c", "app:clamp_rs"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

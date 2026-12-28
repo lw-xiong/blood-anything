@@ -2665,6 +2665,323 @@ class GoParser:
         raise UnsupportedDraft("unsupported Go expression")
 
 
+RUST_TOKEN_RE = re.compile(
+    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.{}]))"
+)
+
+
+def tokenize_rust(source):
+    tokens = []
+    index = 0
+    while index < len(source):
+        match = RUST_TOKEN_RE.match(source, index)
+        if not match:
+            raise UnsupportedDraft(f"unsupported Rust token near {source[index:index + 12]!r}")
+        kind = match.lastgroup
+        text = match.group(kind)
+        if kind != "skip":
+            tokens.append((kind, text))
+        index = match.end()
+    return tokens
+
+
+def find_rust_function(project, info):
+    source = (project / info["file"]).read_text(errors="replace")
+    for match in re.finditer(r"(?m)^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*([^{]+?))?\s*\{", source):
+        if match.group(1) != info["func"] and match.group(1).lower() != str(info["func"]).lower():
+            continue
+        params = []
+        for part in match.group(2).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if part.startswith("&") or part.startswith("self") or "self" == part:
+                raise UnsupportedDraft("Rust methods are unsupported")
+            part = re.sub(r"^mut\s+", "", part)
+            if ":" not in part:
+                raise UnsupportedDraft("unsupported Rust parameter list")
+            params.append(part.split(":", 1)[0].strip())
+        start = match.end() - 1
+        depth = 0
+        quote = None
+        i = start
+        while i < len(source):
+            ch = source[i]
+            if quote:
+                if ch == "\\" and quote != "'":
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == "/" and i + 1 < len(source) and source[i + 1] == "/":
+                newline = source.find("\n", i)
+                i = len(source) if newline < 0 else newline
+                continue
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return params, source[start + 1:i]
+            i += 1
+        raise UnsupportedDraft("unterminated Rust function")
+    raise UnsupportedDraft("Rust function not found")
+
+
+class RustParser:
+    def __init__(self, source, param_map):
+        self.tokens = tokenize_rust(source)
+        self.i = 0
+        self.param_map = param_map
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def next(self):
+        token = self.peek()
+        self.i += 1
+        return token
+
+    def accept(self, value):
+        kind, text = self.peek()
+        if text == value and kind in ("op", "id"):
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, value):
+        if not self.accept(value):
+            raise UnsupportedDraft(f"expected {value} in Rust body")
+
+    def skip_seps(self):
+        while self.accept(";"):
+            pass
+
+    def program(self):
+        stmts = []
+        while True:
+            self.skip_seps()
+            if self.i >= len(self.tokens):
+                return stmts
+            stmt = self.statement()
+            if stmt is not None:
+                stmts.append(stmt)
+
+    def block_items(self):
+        stmts = []
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                if not stmts:
+                    raise UnsupportedDraft("empty Rust block")
+                return stmts
+            if self.i >= len(self.tokens):
+                raise UnsupportedDraft("unterminated Rust block")
+            stmt = self.statement()
+            if stmt is not None:
+                stmts.append(stmt)
+
+    def if_statement(self):
+        cond = self.expression()
+        self.expect("{")
+        body = self.block_items()
+        orelse = []
+        if self.accept("else"):
+            if self.accept("if"):
+                orelse = [self.if_statement()]
+            else:
+                self.expect("{")
+                orelse = self.block_items()
+        return ast.If(test=cond, body=body, orelse=orelse)
+
+    def statement(self):
+        if self.accept("return"):
+            expr = self.expression()
+            self.accept(";")
+            return ast.Return(value=expr)
+        if self.accept("let"):
+            self.accept("mut")
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad Rust let declaration")
+            if self.accept(":"):
+                while self.peek()[1] not in ("=", ";", None):
+                    self.next()
+            self.expect("=")
+            expr = self.expression()
+            self.accept(";")
+            target = self.param_map.get(name, name)
+            return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+        if self.accept("if"):
+            return self.if_statement()
+        kind, first = self.peek()
+        if kind == "id" and first in ("for", "while", "loop", "match", "struct", "enum", "impl"):
+            raise UnsupportedDraft("unsupported Rust statement")
+        expr = self.expression()
+        if isinstance(expr, ast.Name) and self.accept("="):
+            rhs = self.expression()
+            self.accept(";")
+            return ast.Assign(targets=[ast.Name(id=expr.id, ctx=ast.Store())], value=rhs)
+        if self.accept(";"):
+            raise UnsupportedDraft("unsupported Rust statement")
+        return ast.Return(value=expr)
+
+    def expression(self):
+        return self.logical_or()
+
+    def logical_or(self):
+        left = self.logical_and()
+        while self.accept("||"):
+            left = ast.BoolOp(op=ast.Or(), values=[left, self.logical_and()])
+        return left
+
+    def logical_and(self):
+        left = self.equality()
+        while self.accept("&&"):
+            left = ast.BoolOp(op=ast.And(), values=[left, self.equality()])
+        return left
+
+    def equality(self):
+        left = self.comparison()
+        while True:
+            if self.accept("=="):
+                left = ast.Compare(left=left, ops=[ast.Eq()], comparators=[self.comparison()])
+            elif self.accept("!="):
+                left = ast.Compare(left=left, ops=[ast.NotEq()], comparators=[self.comparison()])
+            else:
+                return left
+
+    def comparison(self):
+        left = self.additive()
+        while True:
+            if self.accept("<"):
+                left = ast.Compare(left=left, ops=[ast.Lt()], comparators=[self.additive()])
+            elif self.accept("<="):
+                left = ast.Compare(left=left, ops=[ast.LtE()], comparators=[self.additive()])
+            elif self.accept(">"):
+                left = ast.Compare(left=left, ops=[ast.Gt()], comparators=[self.additive()])
+            elif self.accept(">="):
+                left = ast.Compare(left=left, ops=[ast.GtE()], comparators=[self.additive()])
+            else:
+                return left
+
+    def additive(self):
+        left = self.multiplicative()
+        while True:
+            if self.accept("+"):
+                left = ast.BinOp(left=left, op=ast.Add(), right=self.multiplicative())
+            elif self.accept("-"):
+                left = ast.BinOp(left=left, op=ast.Sub(), right=self.multiplicative())
+            else:
+                return left
+
+    def multiplicative(self):
+        left = self.unary()
+        while True:
+            if self.accept("*"):
+                left = ast.BinOp(left=left, op=ast.Mult(), right=self.unary())
+            elif self.accept("/"):
+                left = ast.BinOp(left=left, op=ast.Div(), right=self.unary())
+            elif self.accept("%"):
+                left = ast.BinOp(left=left, op=ast.Mod(), right=self.unary())
+            else:
+                return left
+
+    def unary(self):
+        if self.accept("!"):
+            return ast.UnaryOp(op=ast.Not(), operand=self.unary())
+        if self.accept("-"):
+            return ast.UnaryOp(op=ast.USub(), operand=self.unary())
+        if self.accept("+"):
+            return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
+        return self.primary()
+
+    def args(self):
+        self.expect("(")
+        values = []
+        if not self.accept(")"):
+            while True:
+                values.append(self.expression())
+                if self.accept(")"):
+                    break
+                self.expect(",")
+        return values
+
+    def primary(self):
+        kind, tok = self.next()
+        if kind == "num":
+            if "." in tok:
+                return ast.Constant(value=float(tok))
+            return ast.Constant(value=int(tok))
+        if kind == "str":
+            return ast.Constant(value=unescape_js_string(tok))
+        if kind == "id":
+            if tok == "true":
+                return ast.Constant(value=True)
+            if tok == "false":
+                return ast.Constant(value=False)
+            if tok in ("min", "max") and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
+            return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
+        if tok == "(":
+            expr = self.expression()
+            self.expect(")")
+            return expr
+        raise UnsupportedDraft("unsupported Rust expression")
+
+
+def preprocess_c(source):
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    source = re.sub(r"//[^\n]*", "", source)
+    source = re.sub(
+        r"\b(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:long\s+long|long\s+int|long|int|short|double|float|size_t|ssize_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|bool)\s+([A-Za-z_]\w*)\s*=",
+        r"let \1 =",
+        source,
+    )
+    return source
+
+
+def find_c_function(project, info):
+    source = preprocess_c((project / info["file"]).read_text(errors="replace"))
+    name = re.escape(info["func"])
+    match = re.search(rf"(?m)^[^\n;{{}}]*\b{name}\s*\(([^)]*)\)\s*\{{", source)
+    if not match:
+        raise UnsupportedDraft("C function not found")
+    params = []
+    for part in match.group(1).split(","):
+        part = part.strip()
+        if not part or part == "void":
+            continue
+        names = re.findall(r"[A-Za-z_]\w*", part)
+        if not names:
+            raise UnsupportedDraft("unsupported C parameter list")
+        params.append(names[-1])
+    start = match.end() - 1
+    depth = 0
+    quote = None
+    i = start
+    while i < len(source):
+        ch = source[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return params, source[start + 1:i]
+        i += 1
+    raise UnsupportedDraft("unterminated C function")
+
+
 def draft_unit(project, info):
     backend = info.get("backend", "python")
     if info.get("errors"):
@@ -2719,7 +3036,37 @@ def draft_unit(project, info):
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
-    return None, "draft supports Python, JavaScript, TypeScript and Go adapter functions"
+    if backend == "adapter" and str(info.get("file", "")).endswith(".c"):
+        source_params, body = find_c_function(project, info)
+        if len(source_params) != len(info["params"]):
+            return None, "parameter count mismatch"
+        param_map = dict(zip(source_params, info["params"]))
+        try:
+            stmts = JsParser(body, param_map).program()
+            template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
+            template.body = stmts
+            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+            type_map["__fn_name__"] = info["blood_fn"]
+            code = PyTranslator(type_map, info["return_type"]).translate(template)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
+    if backend == "adapter" and str(info.get("file", "")).endswith(".rs"):
+        source_params, body = find_rust_function(project, info)
+        if len(source_params) != len(info["params"]):
+            return None, "parameter count mismatch"
+        param_map = dict(zip(source_params, info["params"]))
+        try:
+            stmts = RustParser(body, param_map).program()
+            template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
+            template.body = stmts
+            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+            type_map["__fn_name__"] = info["blood_fn"]
+            code = PyTranslator(type_map, info["return_type"]).translate(template)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
+    return None, "draft supports Python, JavaScript, TypeScript, Go, Rust and C adapter functions"
 
 
 def cmd_draft(args):
@@ -3011,7 +3358,7 @@ def main(argv=None):
     fuzz.add_argument("--seed", type=int, default=0)
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--json", action="store_true")
-    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript and Go functions")
+    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
     draft.add_argument("project")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
