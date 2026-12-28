@@ -502,6 +502,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:sum"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(node_supports_ts(), "node with native TypeScript support not installed")
+    def test_ts_type_hints_record_mixed_args_and_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function choose(flag: boolean, a: number, b: number): number {\n  if (flag) return a;\n  return b;\n}\n\n"
+                "export function repeat(text: string, times: number): string {\n  return text.repeat(times);\n}\n"
+            )
+            infos, _ = ba.record_js_units(project, {})
+            self.assertEqual(infos["app:choose"]["arg_types"], ["bool", "i64", "i64"])
+            self.assertEqual(infos["app:repeat"]["arg_types"], ["str", "i64"])
+            state = ba.new_state("transfuse")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertIn("app:choose", report["drafted"])
+            self.assertIn("app:repeat", report["skipped"])
+            del state["units"]["app:repeat"]
+            ba.save_state(project, state)
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_c_and_rust_drafts_translate_adapter_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

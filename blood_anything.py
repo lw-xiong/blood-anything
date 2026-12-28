@@ -382,6 +382,40 @@ def record_generic(project, adapter, extra, only=None, keys=None, samples=True, 
     return infos, reasons
 
 
+def ts_type_hints(project, file_unit):
+    if not str(file_unit.get("file", "")).endswith((".ts", ".mts")):
+        return {}
+    text = (project / file_unit["file"]).read_text(errors="replace")
+    hints = {}
+    ts_types = {"number": "i64", "string": "str", "boolean": "bool"}
+
+    def parse_params(raw):
+        params = []
+        for part in raw.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if ":" not in part:
+                return None
+            name, _, rest = part.partition(":")
+            typ = rest.split("=")[0].strip().rstrip("?")
+            mapped = ts_types.get(typ)
+            if mapped is None:
+                return None
+            params.append(mapped)
+        return params
+
+    for match in re.finditer(r"export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)", text):
+        params = parse_params(match.group(2))
+        if params is not None:
+            hints[match.group(1)] = params
+    for match in re.finditer(r"export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?\(([^)]*)\)\s*(?::\s*[^=]+?)?=>", text):
+        params = parse_params(match.group(2))
+        if params is not None:
+            hints[match.group(1)] = params
+    return hints
+
+
 def js_record_script():
     return """import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -401,26 +435,74 @@ function scalar(value) {
   return null;
 }
 
-function combos(arity) {
-  const out = [];
-  for (const type of TYPES) {
-    const list = SAMPLES[type];
-    if (arity === 0) {
-      out.push({ type, args: [[]] });
+function cartesian(lists, cap = 24) {
+  let acc = [[]];
+  for (const list of lists) {
+    const next = [];
+    for (const prefix of acc) for (const item of list) next.push(prefix.concat([item]));
+    acc = next;
+    if (acc.length > cap) {
+      const step = Math.ceil(acc.length / cap);
+      acc = acc.filter((_, k) => k % step === 0).slice(0, cap);
+    }
+  }
+  return acc;
+}
+
+function homogeneousGroups(arity) {
+  if (arity === 0) return [{ types: [], args: [[]] }];
+  return TYPES.map((type) => ({ types: Array(arity).fill(type), args: cartesian(Array(arity).fill(SAMPLES[type])) }));
+}
+
+function typedGroups(arity, hints) {
+  if (!Array.isArray(hints) || hints.length !== arity) return null;
+  if (!hints.every((type) => TYPES.includes(type))) return null;
+  return [{ types: hints.slice(), args: cartesian(hints.map((type) => SAMPLES[type])) }];
+}
+
+function mixedGroups(arity) {
+  if (arity < 2 || arity > 3) return [];
+  let tuples = [[]];
+  for (let i = 0; i < arity; i++) {
+    const next = [];
+    for (const prefix of tuples) for (const type of TYPES) next.push(prefix.concat([type]));
+    tuples = next;
+  }
+  const groups = [];
+  for (const types of tuples) {
+    if (new Set(types).size === 1) continue;
+    const lists = types.map((type) => SAMPLES[type].slice(0, 2));
+    groups.push({ types, args: cartesian(lists, 4) });
+  }
+  return groups;
+}
+
+function runGroup(value, group, extraCases) {
+  const records = [];
+  const errors = [];
+  let skipped = 0;
+  const seen = new Set();
+  for (const args of group.args.concat(extraCases)) {
+    if (!Array.isArray(args) || args.length !== group.types.length) continue;
+    const key = JSON.stringify(args);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let result;
+    try {
+      result = value(...args);
+    } catch (error) {
+      const kind = error && error.name ? String(error.name) : "Error";
+      errors.push({ args, error: kind });
       continue;
     }
-    let acc = [[]];
-    for (let j = 0; j < arity; j++) {
-      const next = [];
-      for (const prefix of acc) {
-        for (const value of list) next.push(prefix.concat([value]));
-      }
-      acc = next;
+    const s = scalar(result);
+    if (!s) {
+      skipped++;
+      continue;
     }
-    if (acc.length > 24) acc = acc.filter((_, k) => k % Math.ceil(acc.length / 24) === 0).slice(0, 24);
-    out.push({ type, args: acc });
+    records.push({ args, result: s.value, result_type: s.type });
   }
-  return out;
+  return { records, errors, skipped, score: records.length, types: group.types };
 }
 
 const [configPath] = process.argv.slice(2);
@@ -441,37 +523,31 @@ for (const entry of config.entries) {
     const arity = value.length;
     const extra = ((entry.extra || {})[entry.key + name] || (entry.extra || {})[name] || []).filter((c) => Array.isArray(c) && c.length === arity);
     let best = null;
-    const groups = config.samples === false
-      ? (extra.length ? [{ args: extra }] : [])
-      : combos(arity).map((g) => ({ args: g.args.concat(extra) }));
-    for (const group of groups) {
-      const records = [];
-      const errors = [];
-      let skipped = 0;
-      const seen = new Set();
-      for (const args of group.args) {
-        const key = JSON.stringify(args);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        let result;
-        try {
-          result = value(...args);
-        } catch (error) {
-          const kind = error && error.name ? String(error.name) : "Error";
-          errors.push({ args, error: kind });
-          continue;
-        }
-        const s = scalar(result);
-        if (!s) {
-          skipped++;
-          continue;
-        }
-        records.push({ args, result: s.value, result_type: s.type });
+    const keepBest = (result) => {
+      if ((result.records.length || result.errors.length) && (!best || result.score > best.score)) best = result;
+    };
+    if (config.samples === false) {
+      if (extra.length) {
+        const hints = entry.typeHints && entry.typeHints[name];
+        const types = Array.isArray(hints) && hints.length === arity ? hints.slice() : extra[0].map((arg) => (typeof arg === "boolean" ? "bool" : typeof arg === "number" ? (Number.isInteger(arg) ? "i64" : "f64") : "str"));
+        const result = runGroup(value, { types, args: extra }, []);
+        units[name] = { records: result.records, errors: result.errors, skipped: result.skipped, arity, arg_types: types };
       }
-      const score = records.length;
-      if ((records.length || errors.length) && (!best || score > best.score)) best = { records, errors, skipped, score };
+      continue;
     }
-    if (best) units[name] = { records: best.records, errors: best.errors, skipped: best.skipped, arity };
+    const hints = entry.typeHints && entry.typeHints[name];
+    const typed = typedGroups(arity, hints);
+    if (typed) for (const group of typed) keepBest(runGroup(value, group, extra));
+    if (!best || !best.records.length) {
+      for (const group of homogeneousGroups(arity)) {
+        keepBest(runGroup(value, group, extra));
+        if (best && best.records.length) break;
+      }
+    }
+    if (!best || !best.records.length) {
+      for (const group of mixedGroups(arity)) keepBest(runGroup(value, group, extra));
+    }
+    if (best) units[name] = { records: best.records, errors: best.errors, skipped: best.skipped, arity, arg_types: best.types };
   }
   out[entry.key] = { units };
 }
@@ -495,7 +571,7 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
             if not names:
                 continue
             only_names = names
-        entries.append({"key": file_unit["key"], "path": str((project / file_unit["file"]).resolve()), "extra": extra, "only": only_names})
+        entries.append({"key": file_unit["key"], "path": str((project / file_unit["file"]).resolve()), "extra": extra, "only": only_names, "typeHints": ts_type_hints(project, file_unit)})
     if not entries:
         return {}, {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -519,12 +595,78 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
             key = f"{file_unit['module']}:{func}"
             if only is not None and key not in only:
                 continue
-            records = [r for r in data.get("records", []) if safe_args(r.get("args")) and safe_value(r.get("result"))]
-            errors = [e for e in data.get("errors", []) if safe_args(e.get("args")) and safe_str(e.get("error"))]
+            arity = data.get("arity", len(data.get("arg_types") or []))
+            raw_types = data.get("arg_types")
+            if not (isinstance(raw_types, list) and len(raw_types) == arity and all(t in ("i64", "f64", "str", "bool") for t in raw_types)):
+                raw_types = None
+            records = []
+            errors = []
+            skipped = data.get("skipped", 0)
+            for record in data.get("records", []):
+                args = record.get("args")
+                if not isinstance(args, list) or len(args) != arity or not safe_args(args):
+                    skipped += 1
+                    continue
+                types = raw_types or [type_name(arg) for arg in args]
+                if any(t is None for t in types):
+                    skipped += 1
+                    continue
+                ok = True
+                args = list(args)
+                for index, (arg, expected) in enumerate(zip(args, types)):
+                    actual = type_name(arg)
+                    if actual != expected:
+                        if expected == "f64" and actual == "i64":
+                            args[index] = float(arg)
+                        else:
+                            ok = False
+                            break
+                if not ok or not safe_value(record.get("result")):
+                    skipped += 1
+                    continue
+                result_type = type_name(record.get("result"))
+                if result_type is None:
+                    skipped += 1
+                    continue
+                if raw_types is None:
+                    raw_types = types
+                records.append({"args": args, "result": record["result"], "result_type": result_type})
+            if raw_types is None:
+                raw_types = []
+            for error in data.get("errors", []):
+                args = error.get("args")
+                if not isinstance(args, list) or len(args) != arity or not safe_args(args) or not safe_str(error.get("error")):
+                    continue
+                types = raw_types or [type_name(arg) for arg in args]
+                if any(t is None for t in types):
+                    continue
+                ok = True
+                args = list(args)
+                for index, (arg, expected) in enumerate(zip(args, types)):
+                    actual = type_name(arg)
+                    if actual != expected:
+                        if expected == "f64" and actual == "i64":
+                            args[index] = float(arg)
+                        else:
+                            ok = False
+                            break
+                if raw_types is None and ok:
+                    raw_types = types
+                if ok:
+                    errors.append({"args": args, "error": error["error"]})
+            if not raw_types or any(t is None for t in raw_types):
+                reasons[key] = "mixed argument types"
+                continue
             if not records:
                 reasons[key] = "no scalar results"
                 continue
             return_types = {record["result_type"] for record in records}
+            if return_types <= {"i64", "f64"} and "f64" in return_types:
+                for record in records:
+                    if record["result_type"] == "i64":
+                        record["result"] = float(record["result"])
+                        record["result_type"] = "f64"
+                return_types = {"f64"}
             if len(return_types) != 1:
                 reasons[key] = "mixed return types"
                 continue
@@ -534,22 +676,14 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
                 "func": func,
                 "file": file_unit["file"],
                 "line": 0,
-                "params": [f"a{i}" for i in range(data["arity"])],
-                "arg_types": [],
+                "params": [f"a{i}" for i in range(arity)],
+                "arg_types": raw_types,
                 "return_type": return_types.pop(),
                 "records": records,
                 "errors": errors,
-                "skipped": data.get("skipped", 0),
+                "skipped": skipped,
                 "backend": "js",
             }
-    for info in list(infos.values()):
-        first = info["records"][0]
-        types = [type_name(arg) for arg in first["args"]]
-        if any(t is None for t in types) or len(set(types)) != 1:
-            reasons[info["key"]] = "mixed argument types"
-            del infos[info["key"]]
-            continue
-        info["arg_types"] = [types[0]] * len(first["args"])
     return infos, reasons
 
 
@@ -1266,13 +1400,19 @@ def cmd_doctor(_args):
     if node:
         node_version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
         print(f"node: {node_version} ({node})")
+        parts = node_version.lstrip("v").split(".")
+        try:
+            supported = (int(parts[0]), int(parts[1])) >= (22, 18)
+        except (IndexError, ValueError):
+            supported = False
+        print(f"typescript: {'native type stripping available' if supported else 'needs Node 22.18+'}")
     else:
         print("node: not found (needed for JavaScript projects)")
     return 0
 
 
 def record_one(project, unit, extra, adapter=None, timeout=60):
-    if str(unit["file"]).endswith((".js", ".mjs")):
+    if str(unit["file"]).endswith((".js", ".mjs", ".ts", ".mts")):
         infos, reasons = record_js_units(project, extra, timeout, only={unit["key"]})
         if unit["key"] in infos:
             return infos[unit["key"]], None
