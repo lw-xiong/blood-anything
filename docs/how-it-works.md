@@ -86,6 +86,14 @@ Raise `PortError.Failed { kind: "<kind>" }` with the recorded kind string. Gener
 
 A pass covers the recorded cases and the held-out inputs for that seed. It is not a proof of equivalence, and non-deterministic functions can still fail or pass by chance.
 
+## Compiler compatibility
+
+Every gate verifies `blood --version` first and fails with `unsupported_compiler` if the compiler is outside the supported 0.0.x range (>= 0.0.24, tested against 0.0.24 and 0.0.25). State records the compiler version, backend version and stdlib profile. Passing gates save `last_gate` metadata plus a `last-good` snapshot of the port, tests and state.
+
+`upgrade` runs a compile check, maps compiler diagnostics back to units and generated Blood functions, classifies syntax, type, ownership, stdlib and other failures, and writes `.blood-anything/compatibility-report.json`. With `--repair` it applies bounded safe syntax repairs (currently stripping `let mut`) and keeps them only after behavioral gate tests pass; any failure restores the previous port, tests and state and reports `preserved_previous`.
+
+CI runs the suite and example migrations against Blood 0.0.25 and 0.0.24; the Blood compatibility workflow repeats that daily and on `blood-release` repository dispatches.
+
 ## Modes and commands
 
 - `bleed` profiles a Python workload with `cProfile`, keeps functions whose source file lives inside the project, ranks them by self time, and picks the top match. Use `--unit module:func` to skip profiling.

@@ -115,6 +115,8 @@ blood-anything coverage examples/demo --fail-under 90
 blood-anything bench examples/demo --unit app:clamp --runs 7 --json
 blood-anything bench examples/demo --all --json
 blood-anything bridge examples/demo --json
+blood-anything upgrade examples/demo --json
+blood-anything upgrade examples/demo --repair --json
 ```
 
 Add Blood `requires`/`ensures` clauses to ported functions from `.blood-anything/contracts.json`:
@@ -122,6 +124,8 @@ Add Blood `requires`/`ensures` clauses to ported functions from `.blood-anything
 ```sh
 blood-anything contracts examples/demo --json
 ```
+
+`upgrade` checks an existing migration against the current Blood compiler, reports syntax, type, ownership, standard-library and behavioral failures separately, and writes `.blood-anything/compatibility-report.json`. It restores the previous files on failure. `--repair` applies bounded safe syntax repairs (currently stripping removed `let mut`) and keeps them only after behavioral tests pass.
 
 `bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool`/`str`/`list<i64>`/`list<f64>`/`list<bool>` functions from Python with ctypes; string arguments cross as UTF-8 byte slices, numeric and boolean list arguments and returns use C arrays, and string or list returns grow a caller buffer on demand. It raises `BloodTrapError` on a Blood trap. C and C++ hosts can include `.blood-anything/bridge.h` and link the shared library directly; see `examples/cbridge`. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
 
@@ -186,6 +190,8 @@ blood-anything gate examples/godemo
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 - Python keyword-only parameters record and replay positionally in Blood. Static and class methods draft like functions (the implicit first parameter is dropped); instance methods draft only when their body avoids instance state such as `self.base`. Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
+
+Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
 
 Not yet: tuple arguments, constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
