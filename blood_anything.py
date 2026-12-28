@@ -50,7 +50,7 @@ STDLIB_PROFILES = {
 }
 KNOWN_LIMITATIONS = [
     "Blood compiler is pre-alpha; generated C ABI and FFI behavior are tested only for documented scalar, string and supported list signatures.",
-    "Python recording covers scalar values, one-level lists/maps, scalar tuple returns, keyword-only parameters and selected class methods.",
+    "Python recording covers scalar values, one-level lists/maps, scalar tuple arguments and returns, keyword-only parameters and selected class methods.",
     "Held-out tests exercise recorded types with seeded safe values; they do not prove equivalence for arbitrary inputs or side effects.",
     "Bridge wrappers cover Python ctypes and C/C++ header consumers only; other host bindings are not generated.",
 ]
@@ -1090,6 +1090,13 @@ def samples_for(btype):
         if len(base) > 2:
             values.append({"c": base[2], "a": base[1], "b": base[0]})
         return values
+    parts = tuple_parts(btype)
+    if parts is not None:
+        if not parts:
+            return []
+        option_lists = [samples_for(part)[:2] for part in parts]
+        values = [tuple(combo) for combo in itertools.product(*option_lists)]
+        return values[:8]
     return {
         "i64": [0, 1, -1, 2, 10, 100],
         "f64": [0.0, 1.5, -2.5, 10.25],
@@ -1107,6 +1114,8 @@ def blood_literal(value):
         return repr(value)
     if isinstance(value, list):
         return "[" + ", ".join(blood_literal(item) for item in value) + "]"
+    if isinstance(value, tuple):
+        return "(" + ", ".join(blood_literal(item) for item in value) + ")"
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
     return f'"{escaped}"'
 
@@ -1172,24 +1181,28 @@ def record_unit(project, unit, extra, samples=True):
         return call_target(list(values[:positional_count]), keywords)
 
     param_types = [type_from_annotation(param.annotation) for param in params]
-    if any(tuple_parts(t) is not None for t in param_types if isinstance(t, str)):
-        return None, "tuple arguments are not supported"
     extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
     if not samples:
         if not extra_cases:
             return None, "no cases"
         first = extra_cases[0]
-        if len(first) != len(params) or not safe_args(first):
+        if len(first) != len(params):
             return None, "unsupported values"
         fallback_types = unit.get("arg_types") or []
         inferred = []
         for index, arg in enumerate(first):
             t = type_name(arg)
-            if t in ("list<unknown>", "map<unknown>") and index < len(fallback_types) and str(fallback_types[index]).startswith(t.split("<")[0] + "<"):
-                t = fallback_types[index]
+            if index < len(fallback_types) and isinstance(fallback_types[index], str):
+                fb = fallback_types[index]
+                if t in ("list<unknown>", "map<unknown>") and fb.startswith(t.split("<")[0] + "<"):
+                    t = fb
+                elif tuple_parts(fb) is not None and isinstance(arg, list):
+                    t = fb
             inferred.append(t)
         if any(t is None or t in ("list<unknown>", "map<unknown>") for t in inferred):
             return None, "mixed argument types"
+        if not all(safe_value(tuple(arg) if tuple_parts(t) is not None and isinstance(arg, list) else arg) for arg, t in zip(first, inferred)):
+            return None, "unsupported values"
         choices = [inferred]
         param_types = inferred
     elif any(t is None for t in param_types):
@@ -1222,6 +1235,7 @@ def record_unit(project, unit, extra, samples=True):
         for args in combos:
             if not isinstance(args, tuple):
                 args = tuple(args)
+            args = tuple(tuple(arg) if tuple_parts(t) is not None and isinstance(arg, list) else arg for arg, t in zip(args, choice))
             if len(args) != len(params) or not scalar_args(args):
                 skipped += 1
                 continue
@@ -1396,6 +1410,8 @@ def map_setup(args, arg_types, prefix):
             for map_key in sorted(arg.keys()):
                 lines.append(f"    {variable}.insert({blood_literal(map_key)}, {blood_literal(arg[map_key])})")
             values.append(variable)
+        elif isinstance(btype, str) and tuple_parts(btype) is not None and isinstance(arg, list):
+            values.append("(" + ", ".join(blood_literal(item) for item in arg) + ")")
         else:
             values.append(blood_literal(arg))
     return lines, ", ".join(values)
@@ -1688,6 +1704,9 @@ def heldout_value(btype, rng):
             key = "".join(rng.choice(SAFE_CHARS) for _ in range(rng.randint(0, 6)))
             result[key] = heldout_value(inner, rng)
         return result
+    parts = tuple_parts(btype)
+    if parts is not None:
+        return tuple(heldout_value(part, rng) for part in parts)
     if btype == "i64":
         return rng.randint(-1000, 1000)
     if btype == "f64":
