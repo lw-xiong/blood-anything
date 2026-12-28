@@ -3194,6 +3194,17 @@ class PyTranslator:
                         default_code = f"{default_code}.clone()"
                     return f"({node.func.value.id}.get({key_code}) ?? {default_code})", inner
                 raise UnsupportedDraft(f"unsupported map method {method}")
+            if isinstance(recv_type, str) and recv_type.startswith("list<") and recv_type.endswith(">"):
+                method = node.func.attr
+                if method == "contains" and len(node.args) == 1:
+                    arg_code, arg_type = self.expr(node.args[0])
+                    inner = recv_type[5:-1]
+                    if arg_type != inner:
+                        raise UnsupportedDraft("list membership type mismatch")
+                    if inner == "str":
+                        arg_code = f"{arg_code}.clone()"
+                    return f"({node.func.value.id}.contains({arg_code}))", "bool"
+                raise UnsupportedDraft(f"unsupported list method {method}")
             if recv_type == "str":
                 method = node.func.attr
                 args = [self.expr(arg) for arg in node.args]
@@ -3860,6 +3871,10 @@ class JsParser:
                 if name == "push":
                     values = self.args()
                     node = ast.Call(func=ast.Attribute(value=node, attr="append", ctx=ast.Load()), args=values, keywords=[])
+                    continue
+                if name == "includes":
+                    values = self.args()
+                    node = ast.Call(func=ast.Attribute(value=node, attr="contains", ctx=ast.Load()), args=values, keywords=[])
                     continue
                 raise UnsupportedDraft(f"unsupported JS method {name}")
             if self.accept("["):
