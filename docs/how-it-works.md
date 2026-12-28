@@ -105,7 +105,7 @@ A pass covers the recorded cases and the held-out inputs for that seed. It is no
 ## Limits in 0.2.x
 
 - Built-in backends: Python and JavaScript, plus TypeScript through Node's native type stripping (Node 22.18+). JavaScript and TypeScript arguments may have mixed types per position; TypeScript annotations drive sampling hints. Any other language needs an adapter.
-- Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>`; maps, nested lists, and custom types are not recorded.
+- Scalar arguments and returns plus one-level homogeneous Python lists of scalars as `Vec<T>` and string-keyed homogeneous dicts of scalars as `Map<str, T>`; nested collections, non-string map keys, and custom types are not recorded.
 - Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
 - Class methods, keyword-only parameters, variadic parameters, and async functions are skipped.
 - Draft translation covers Python, JavaScript, TypeScript and Go/Rust/C adapter simple functions; the gate verifies drafts, it does not assume they are right.

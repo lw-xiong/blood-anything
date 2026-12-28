@@ -170,7 +170,7 @@ blood-anything gate examples/godemo
 - **Any other language**: place an adapter at `.blood-anything/adapter` (or pass `--adapter "<command>"`). The adapter answers `list` and `call` with JSON, and Blood Anything records, generates, and gates the same way. See [docs/adapters.md](docs/adapters.md) and the Go example.
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
 - **Provenance**: source and adapter SHA-256 hashes, tool version, records, and exceptions live in schema 2 state.
-- **Python lists**: one-level homogeneous Python lists of scalars (`list[int]`, `list[str]`, `list[bool]`, `list[float]`) record and replay as Blood `Vec<T>`, including empty lists.
+- **Python collections**: one-level homogeneous Python lists (`list[int]`, `list[str]`, `list[bool]`, `list[float]`) record and replay as Blood `Vec<T>`; string-keyed homogeneous dicts (`dict[str, int]`, and similar) record and replay as `Map<str, T>`. Tests build map arguments with `Map.new` and compare returned maps by length and keyed `get`.
 - **Stub marker**: generated stubs contain a `// stub` marker so a real constant implementation such as returning `0` is not mistaken for an untouched stub.
 - **Isolation and limits**: Python recording runs in a subprocess worker; every external command has `--timeout`; temp files are removed.
 - **Draft dry run**: `draft --dry-run` reports which stubs would be drafted and which would be skipped without writing `blood/port.blood`.
@@ -186,7 +186,7 @@ blood-anything gate examples/godemo
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 
-Not yet: classes and methods, maps and nested lists, async functions, loops and string APIs in drafts, bridges for string/array types or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: classes and methods, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for string/array/map types or non-Python hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
@@ -197,7 +197,7 @@ Not yet: classes and methods, maps and nested lists, async functions, loops and 
 | [go-anything](https://github.com/boracomet/go-anything) | Go | Function or whole app | Recorded cases plus build and test gates |
 | [fast-anything](https://github.com/EL4CTEO/fast-anything) | Rust, C++, Go, Zig | Slowest pure functions | Private-copy trials, diff, timing |
 
-Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, contracts, coverage, benchmarking, Python lists, Python/JavaScript/TypeScript/Go/Rust/C drafts, C ABI bridging, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
+Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, contracts, coverage, benchmarking, Python lists and maps, Python/JavaScript/TypeScript/Go/Rust/C drafts, C ABI bridging, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
 
 ## Contributing
 
