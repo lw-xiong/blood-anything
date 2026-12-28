@@ -3144,7 +3144,7 @@ class PyTranslator:
             if recv_type == "str":
                 method = node.func.attr
                 args = [self.expr(arg) for arg in node.args]
-                simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end"}
+                simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end", "upper": "upper", "lower": "lower"}
                 if method in simple and not args:
                     return f"({node.func.value.id}.{simple[method]}())", "str"
                 if method in ("startswith", "endswith") and len(args) == 1 and args[0][1] == "str":
@@ -3789,8 +3789,8 @@ class JsParser:
             if name == "length":
                 node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                 continue
-            if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace"):
-                mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace"}[name]
+            if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase"):
+                mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower"}[name]
                 values = self.args()
                 node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
                 continue
