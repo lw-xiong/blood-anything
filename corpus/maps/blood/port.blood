@@ -1,0 +1,13 @@
+namespace blood_port
+
+pub fn app_lookup(scores: Map<str, i64>, key: str, default: i64) -> i64 {
+    scores.get(key) ?? default
+}
+
+pub fn app_has(scores: Map<str, i64>, key: str) -> bool {
+    scores.contains(key)
+}
+
+pub fn app_count(scores: Map<str, i64>) -> i64 {
+    scores.len().to_i64()
+}

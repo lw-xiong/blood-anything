@@ -1,0 +1,13 @@
+namespace blood_port
+
+pub fn app_counter_bump(n: i64) -> i64 {
+    n + 10
+}
+
+pub fn app_counter_double(n: i64) -> i64 {
+    n * 2
+}
+
+pub fn app_counter_sign(n: i64) -> i64 {
+    if n > 0 { 1 } else { 0 }
+}
