@@ -682,6 +682,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(report["drafted"], ["app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_draft_translates_python_list_builders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def collect(xs: list[int]) -> list[int]:\n    out = []\n    for x in xs:\n        if x > 0:\n            out.append(x)\n    return out\n\n"
+                "def fixed() -> list[int]:\n    return [1, 2, 3]\n\n"
+                "def echoes(xs: list[str]) -> list[str]:\n    return xs\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:collect", "app:echoes", "app:fixed"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=2), 0)
+
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

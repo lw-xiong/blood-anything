@@ -2152,8 +2152,14 @@ class PyTranslator:
 
     def __init__(self, param_types, return_type):
         self.types = dict(param_types)
+        self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
         self.declared = set()
+
+    def return_value(self, node, code, btype):
+        if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith("list<")):
+            return f"{code}.clone()"
+        return code
 
     def expr(self, node):
         if isinstance(node, ast.Constant):
@@ -2233,6 +2239,26 @@ class PyTranslator:
             return f"(if {cond_code} {{ {a_code} }} else {{ {b_code} }})", a_type
         if isinstance(node, ast.Call):
             return self.call(node)
+        if isinstance(node, ast.List):
+            if not node.elts:
+                if isinstance(self.ret, str) and self.ret.startswith("list<"):
+                    return f"Vec.new<{blood_type(self.ret[5:-1])}>()", self.ret
+                raise UnsupportedDraft("empty list type is unknown")
+            parts = [self.expr(element) for element in node.elts]
+            inner = parts[0][1]
+            if inner.startswith("list<") or any(btype != inner for _, btype in parts):
+                raise UnsupportedDraft("unsupported list element types")
+            return "[" + ", ".join(code for code, _ in parts) + "]", f"list<{inner}>"
+        if isinstance(node, ast.Subscript):
+            if isinstance(node.slice, ast.Slice):
+                raise UnsupportedDraft("list slicing is unsupported")
+            base_code, base_type = self.expr(node.value)
+            if not (base_type.startswith("list<") and base_type.endswith(">")):
+                raise UnsupportedDraft("unsupported subscript target")
+            index_code, index_type = self.expr(node.slice)
+            if index_type != "i64":
+                raise UnsupportedDraft("list index must be i64")
+            return f"({base_code}[{index_code}.to_u64()])", base_type[5:-1]
         raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
 
     def call(self, node):
@@ -2265,9 +2291,29 @@ class PyTranslator:
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
 
+    def append_text(self, stmt):
+        if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute)):
+            return None
+        call = stmt.value
+        if not isinstance(call.func.value, ast.Name) or call.func.attr != "append" or len(call.args) != 1:
+            return None
+        name = call.func.value.id
+        list_type = self.types.get(name)
+        if not (isinstance(list_type, str) and list_type.startswith("list<") and list_type.endswith(">")):
+            raise UnsupportedDraft("append target is not a list")
+        inner = list_type[5:-1]
+        arg_code, arg_type = self.expr(call.args[0])
+        if arg_type != inner:
+            raise UnsupportedDraft("append element type mismatch")
+        return f"{name}.push({arg_code})"
+
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             name = stmt.targets[0].id
+            if isinstance(stmt.value, ast.List) and not stmt.value.elts and isinstance(self.ret, str) and self.ret.startswith("list<") and name not in self.declared:
+                self.declared.add(name)
+                self.types[name] = self.ret
+                return f"let {name} = Vec.new<{blood_type(self.ret[5:-1])}>()"
             code, btype = self.expr(stmt.value)
             if name in self.declared:
                 if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
@@ -2314,6 +2360,10 @@ class PyTranslator:
                     other = "\n".join("    " + line for line in self.stmt_lines(stmt.orelse))
                     text = f"if {cond_code} {{\n{body}\n}} else {{\n{other}\n}}"
                 lines.append(text)
+                continue
+            append = self.append_text(stmt)
+            if append is not None:
+                lines.append(append)
                 continue
             if isinstance(stmt, ast.Break):
                 lines.append("break")
@@ -2374,7 +2424,7 @@ class PyTranslator:
                 code, btype = self.expr(stmt.value)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
-                lines.append(("expr", code))
+                lines.append(("expr", self.return_value(stmt.value, code, btype)))
                 return lines
             assign = self.assign_text(stmt)
             if assign is not None:
@@ -2398,6 +2448,12 @@ class PyTranslator:
             if isinstance(stmt, ast.If):
                 lines.append(("stmt", self.stmt_lines([stmt])[0]))
                 continue
+            append = self.append_text(stmt)
+            if append is not None:
+                lines.append(("stmt", append))
+                continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                raise UnsupportedDraft("unsupported call statement")
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
 
     def branch(self, stmts):
@@ -2407,7 +2463,7 @@ class PyTranslator:
             code, btype = self.expr(stmts[0].value)
             if btype != self.ret:
                 raise UnsupportedDraft("branch return type mismatch")
-            return code
+            return self.return_value(stmts[0].value, code, btype)
         if len(stmts) == 1 and isinstance(stmts[0], ast.If):
             inner = self.block(stmts)
             return inner[0][1]
@@ -3462,7 +3518,8 @@ def draft_unit(project, info):
     backend = info.get("backend", "python")
     if info.get("errors"):
         return None, "functions with recorded exceptions need manual fails"
-    if info.get("return_type") not in ("i64", "f64", "str", "bool"):
+    return_type = info.get("return_type")
+    if not (return_type in ("i64", "f64", "str", "bool") or (isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool"))):
         return None, "unsupported return type"
     if backend == "python":
         node = find_py_function(project, info)
