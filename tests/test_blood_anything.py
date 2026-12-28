@@ -707,6 +707,26 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual((project / "blood/port.blood").read_text().count("requires a >="), 1)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_coverage_fail_under_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                code = ba.cmd_coverage(argparse.Namespace(project=str(project), json=True, fail_under=60))
+            self.assertEqual(code, 1)
+            self.assertIn("below required 60", err.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_coverage(argparse.Namespace(project=str(project), json=True, fail_under=50)), 0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_coverage(argparse.Namespace(project=str(project), json=True)), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

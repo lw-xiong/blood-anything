@@ -1754,13 +1754,17 @@ def coverage_payload(project):
 def cmd_coverage(args):
     project = Path(args.project).resolve()
     payload = coverage_payload(project)
+    threshold = getattr(args, "fail_under", None)
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
-    for row in payload["units"]:
-        location = f"{row['file']}:{row['line']}" if row["file"] else "adapter"
-        print(f"{row['language']:10} {location:24} {row['key']}  [{row['status']}]")
-    print(f"coverage: {payload['recorded_in_scan']}/{payload['discovered']} discovered units recorded ({payload['percent']}%), {payload['recorded']} total recorded, {len(payload['skipped'])} skipped")
+    else:
+        for row in payload["units"]:
+            location = f"{row['file']}:{row['line']}" if row["file"] else "adapter"
+            print(f"{row['language']:10} {location:24} {row['key']}  [{row['status']}]")
+        print(f"coverage: {payload['recorded_in_scan']}/{payload['discovered']} discovered units recorded ({payload['percent']}%), {payload['recorded']} total recorded, {len(payload['skipped'])} skipped")
+    if threshold is not None and payload["percent"] < threshold:
+        print(f"coverage failed: {payload['percent']}% is below required {threshold}%", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -3790,6 +3794,7 @@ def main(argv=None):
     context.add_argument("project")
     coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
     coverage.add_argument("project")
+    coverage.add_argument("--fail-under", type=float, default=None)
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
     fuzz.add_argument("project")
