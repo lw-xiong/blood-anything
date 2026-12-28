@@ -171,6 +171,7 @@ def parse_diagnostics(output, port_text, state):
         if message.startswith("rejected "):
             message = message[len("rejected "):]
         key, blood_fn = line_map.get(line_no, (None, None))
+        unit_info = state.get("units", {}).get(key, {}) if key else {}
         category = _classify_diagnostic(message)
         signature = (filename, line_no, column, message)
         if signature in seen:
@@ -184,6 +185,8 @@ def parse_diagnostics(output, port_text, state):
             "category": category,
             "unit": key,
             "blood_fn": blood_fn,
+            "source_file": unit_info.get("file"),
+            "source_func": unit_info.get("func"),
         })
     return diagnostics
 
