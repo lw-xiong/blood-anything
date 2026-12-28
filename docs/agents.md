@@ -23,6 +23,7 @@ The generated `blood/AGENTS.md` carries the same loop inside every project. `blo
 - `blood-anything coverage <project> --json` prints discovered, recorded, skipped and per-file counts.
 - `blood-anything draft <project> --json` prints drafted and skipped units with reasons.
 - `blood-anything mutate <project> --json` prints `{mutants, killed, survived, survivors, passed}`.
+- `blood-anything bridge <project> --json` prints `{built, library, module, exported, skipped}`.
 - `blood-anything bench <project> --json` prints `{unit, backend, runs, original_ms, blood_ms, build_ms, speedup}`.
 - `blood-anything mcp` serves `scan`, `context`, `gate`, `status`, `coverage`, `draft`, and `mutate` as MCP tools over stdio.
 - `blood-anything setup <project> --write` installs the skill and `.mcp.json`.

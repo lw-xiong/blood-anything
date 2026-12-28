@@ -1,0 +1,337 @@
+namespace blood_port
+
+test "app:clamp case 1" {
+    assert app_clamp(0, 0, 0) == 0
+}
+
+test "app:clamp case 2" {
+    assert app_clamp(0, 1, 2) == 1
+}
+
+test "app:clamp case 3" {
+    assert app_clamp(0, 2, 0) == 2
+}
+
+test "app:clamp case 4" {
+    assert app_clamp(0, 10, 2) == 10
+}
+
+test "app:clamp case 5" {
+    assert app_clamp(1, 0, 0) == 0
+}
+
+test "app:clamp case 6" {
+    assert app_clamp(1, 1, 2) == 1
+}
+
+test "app:clamp case 7" {
+    assert app_clamp(1, 2, 0) == 2
+}
+
+test "app:clamp case 8" {
+    assert app_clamp(1, 10, 2) == 10
+}
+
+test "app:clamp case 9" {
+    assert app_clamp(-1, 0, 0) == 0
+}
+
+test "app:clamp case 10" {
+    assert app_clamp(-1, 1, 2) == 1
+}
+
+test "app:clamp case 11" {
+    assert app_clamp(-1, 2, 0) == 2
+}
+
+test "app:clamp case 12" {
+    assert app_clamp(-1, 10, 2) == 10
+}
+
+test "app:clamp case 13" {
+    assert app_clamp(2, 0, 0) == 0
+}
+
+test "app:clamp case 14" {
+    assert app_clamp(2, 1, 2) == 2
+}
+
+test "app:clamp case 15" {
+    assert app_clamp(2, 2, 0) == 0
+}
+
+test "app:clamp case 16" {
+    assert app_clamp(2, 10, 2) == 10
+}
+
+test "app:clamp case 17" {
+    assert app_clamp(10, 0, 0) == 0
+}
+
+test "app:clamp case 18" {
+    assert app_clamp(10, 1, 2) == 2
+}
+
+test "app:clamp case 19" {
+    assert app_clamp(10, 2, 0) == 0
+}
+
+test "app:clamp case 20" {
+    assert app_clamp(10, 10, 2) == 2
+}
+
+test "app:clamp case 21" {
+    assert app_clamp(100, 0, 0) == 0
+}
+
+test "app:clamp case 22" {
+    assert app_clamp(100, 1, 2) == 2
+}
+
+test "app:clamp case 23" {
+    assert app_clamp(100, 2, 0) == 0
+}
+
+test "app:clamp case 24" {
+    assert app_clamp(100, 10, 2) == 2
+}
+
+test "app:clamp case 25" {
+    assert app_clamp(729, -212, 552) == 552
+}
+
+test "app:clamp case 26" {
+    assert app_clamp(823, -139, -918) == -918
+}
+
+test "app:clamp case 27" {
+    assert app_clamp(-470, 977, 47) == 977
+}
+
+test "app:clamp case 28" {
+    assert app_clamp(-5, -171, 880) == -5
+}
+
+test "app:clamp case 29" {
+    assert app_clamp(605, 699, -379) == 699
+}
+
+test "app:clamp case 30" {
+    assert app_clamp(982, -24, -267) == -267
+}
+
+test "app:clamp case 31" {
+    assert app_clamp(194, 826, 859) == 826
+}
+
+test "app:clamp case 32" {
+    assert app_clamp(-553, 33, -715) == 33
+}
+
+test "app:pick case 1" {
+    assert app_pick(0, 0) == 0
+}
+
+test "app:pick case 2" {
+    assert app_pick(0, -1) == 0
+}
+
+test "app:pick case 3" {
+    assert app_pick(0, 10) == 10
+}
+
+test "app:pick case 4" {
+    assert app_pick(1, 0) == 1
+}
+
+test "app:pick case 5" {
+    assert app_pick(1, -1) == 1
+}
+
+test "app:pick case 6" {
+    assert app_pick(1, 10) == 10
+}
+
+test "app:pick case 7" {
+    assert app_pick(-1, 0) == 0
+}
+
+test "app:pick case 8" {
+    assert app_pick(-1, -1) == -1
+}
+
+test "app:pick case 9" {
+    assert app_pick(-1, 10) == 10
+}
+
+test "app:pick case 10" {
+    assert app_pick(2, 0) == 2
+}
+
+test "app:pick case 11" {
+    assert app_pick(2, -1) == 2
+}
+
+test "app:pick case 12" {
+    assert app_pick(2, 10) == 10
+}
+
+test "app:pick case 13" {
+    assert app_pick(10, 0) == 10
+}
+
+test "app:pick case 14" {
+    assert app_pick(10, -1) == 10
+}
+
+test "app:pick case 15" {
+    assert app_pick(10, 10) == 10
+}
+
+test "app:pick case 16" {
+    assert app_pick(100, 0) == 100
+}
+
+test "app:pick case 17" {
+    assert app_pick(100, -1) == 100
+}
+
+test "app:pick case 18" {
+    assert app_pick(100, 10) == 100
+}
+
+test "app:pick case 19" {
+    assert app_pick(-423, -714) == -423
+}
+
+test "app:pick case 20" {
+    assert app_pick(547, -806) == 547
+}
+
+test "app:pick case 21" {
+    assert app_pick(266, 637) == 637
+}
+
+test "app:pick case 22" {
+    assert app_pick(-487, 863) == 863
+}
+
+test "app:pick case 23" {
+    assert app_pick(90, 444) == 444
+}
+
+test "app:pick case 24" {
+    assert app_pick(659, 232) == 659
+}
+
+test "app:pick case 25" {
+    assert app_pick(847, -700) == 847
+}
+
+test "app:pick case 26" {
+    assert app_pick(-365, -798) == -365
+}
+
+test "app:sum case 1" {
+    assert app_sum(0, 0) == 0
+}
+
+test "app:sum case 2" {
+    assert app_sum(0, -1) == -1
+}
+
+test "app:sum case 3" {
+    assert app_sum(0, 10) == 10
+}
+
+test "app:sum case 4" {
+    assert app_sum(1, 0) == 1
+}
+
+test "app:sum case 5" {
+    assert app_sum(1, -1) == 0
+}
+
+test "app:sum case 6" {
+    assert app_sum(1, 10) == 11
+}
+
+test "app:sum case 7" {
+    assert app_sum(-1, 0) == -1
+}
+
+test "app:sum case 8" {
+    assert app_sum(-1, -1) == -2
+}
+
+test "app:sum case 9" {
+    assert app_sum(-1, 10) == 9
+}
+
+test "app:sum case 10" {
+    assert app_sum(2, 0) == 2
+}
+
+test "app:sum case 11" {
+    assert app_sum(2, -1) == 1
+}
+
+test "app:sum case 12" {
+    assert app_sum(2, 10) == 12
+}
+
+test "app:sum case 13" {
+    assert app_sum(10, 0) == 10
+}
+
+test "app:sum case 14" {
+    assert app_sum(10, -1) == 9
+}
+
+test "app:sum case 15" {
+    assert app_sum(10, 10) == 20
+}
+
+test "app:sum case 16" {
+    assert app_sum(100, 0) == 100
+}
+
+test "app:sum case 17" {
+    assert app_sum(100, -1) == 99
+}
+
+test "app:sum case 18" {
+    assert app_sum(100, 10) == 110
+}
+
+test "app:sum case 19" {
+    assert app_sum(494, -849) == -355
+}
+
+test "app:sum case 20" {
+    assert app_sum(840, 741) == 1581
+}
+
+test "app:sum case 21" {
+    assert app_sum(400, -324) == 76
+}
+
+test "app:sum case 22" {
+    assert app_sum(-34, 146) == 112
+}
+
+test "app:sum case 23" {
+    assert app_sum(-794, -276) == -1070
+}
+
+test "app:sum case 24" {
+    assert app_sum(-111, -353) == -464
+}
+
+test "app:sum case 25" {
+    assert app_sum(251, 311) == 562
+}
+
+test "app:sum case 26" {
+    assert app_sum(869, -582) == 287
+}

@@ -17,6 +17,8 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `python3 blood_anything.py fuzz examples/demo --cases 16 --seed 1`
 - `python3 blood_anything.py mutate examples/demo --limit 5`
 - `python3 blood_anything.py bench examples/demo --unit app:clamp --runs 2`
+- `python3 blood_anything.py draft examples/godemo`
+- `python3 blood_anything.py bridge examples/demo --json`
 - `python3 blood_anything.py mcp`
 
 ## Rules
@@ -32,7 +34,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 
 ## Layout
 
-- `blood_anything.py`: CLI and all backends (Python, JavaScript, generic adapter), draft translator, mutation, fuzz, coverage, bench, MCP.
+- `blood_anything.py`: CLI and all backends (Python, JavaScript, TypeScript, generic adapter), draft translator, mutation, fuzz, coverage, bench, bridge, MCP.
 - `docs/how-it-works.md`: record, port, gate details and limits.
 - `docs/adapters.md`: adapter protocol for any language.
 - `docs/agents.md`: agent loop and failure reasons.

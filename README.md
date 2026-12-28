@@ -16,9 +16,9 @@
 
 </div>
 
-**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python and JavaScript work out of the box. Any other language plugs in through a small JSON adapter, including Go, Rust, C, and Zig.
+**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python, JavaScript and TypeScript work out of the box (TypeScript through Node's native type stripping, Node 22.18+). Any other language plugs in through a small JSON adapter, including Go, Rust, C, and Zig.
 
-The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python and JavaScript functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, and serves an MCP server for coding agents.
+The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python, JavaScript, TypeScript and Go adapter functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, builds a C ABI shared library plus Python wrapper so your app can call the port, and serves an MCP server for coding agents.
 
 ## Two modes
 
@@ -69,7 +69,7 @@ Blood Anything profiles `run.py`, picks the hottest project function, records ed
 
 ### 3. Draft, port and gate
 
-Let `draft` fill supported Python and JavaScript stubs automatically, or edit `blood/port.blood` yourself:
+Let `draft` fill supported Python, JavaScript, TypeScript and Go adapter stubs automatically, or edit `blood/port.blood` yourself:
 
 ```sh
 blood-anything draft examples/demo
@@ -111,7 +111,10 @@ blood-anything fuzz examples/demo --cases 64 --seed 7
 blood-anything mutate examples/demo --limit 20
 blood-anything coverage examples/demo --json
 blood-anything bench examples/demo --unit app:clamp --runs 7 --json
+blood-anything bridge examples/demo --json
 ```
+
+`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported numeric and boolean functions from Python with ctypes; it raises `BloodTrapError` on a Blood trap. `bridge` is also available as an MCP tool.
 
 ## How it works
 
@@ -158,16 +161,21 @@ blood-anything gate examples/godemo
 - **Any other language**: place an adapter at `.blood-anything/adapter` (or pass `--adapter "<command>"`). The adapter answers `list` and `call` with JSON, and Blood Anything records, generates, and gates the same way. See [docs/adapters.md](docs/adapters.md) and the Go example.
 - **Exceptions**: raised exceptions become Blood tests asserting `PortError.Failed { kind }`.
 - **Provenance**: source and adapter SHA-256 hashes, tool version, records, and exceptions live in schema 2 state.
+- **Python lists**: one-level homogeneous Python lists of scalars (`list[int]`, `list[str]`, `list[bool]`, `list[float]`) record and replay as Blood `Vec<T>`, including empty lists.
+- **Stub marker**: generated stubs contain a `// stub` marker so a real constant implementation such as returning `0` is not mistaken for an untouched stub.
 - **Isolation and limits**: Python recording runs in a subprocess worker; every external command has `--timeout`; temp files are removed.
-- **Draft translator**: `draft` translates simple Python and JavaScript functions to Blood (arithmetic, booleans, comparisons, local assignments, if/else returns, ternary `?:`, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
+- **Draft translator**: `draft` translates simple Python, JavaScript, TypeScript and Go adapter functions to Blood (arithmetic, booleans, comparisons, local assignments, early-return ifs, ternary `?:`, `min`/`max`, a few builtins and string methods). The gate verifies each draft; unsupported shapes are reported and left as stubs.
+- **FFI bridge**: `bridge` exports ported `i64`/`f64`/`bool` functions with `@export`, builds a C ABI shared library with `blood build --emit cdylib`, and writes a Python ctypes wrapper at `.blood-anything/bridge.py`.
 - **Mutation testing**: `mutate` applies operator mutations to the port and reports survivors; exit code is 1 while survivors exist.
 - **Fuzzing**: `fuzz` runs seeded held-out cases from the live original through the gate.
 - **Coverage**: `coverage` reports discovered, recorded, skipped and missing units with reasons.
+- **FFI bridge**: `bridge` writes `blood/bridge.blood` with `@export` C ABI wrappers, updates `package.blood`'s `ffi.symbols`, builds a shared library with `blood build --emit cdylib`, and writes `.blood-anything/bridge.py` (ctypes wrapper). Only `i64`, `f64` and `bool` signatures without recorded exceptions are exported; others are reported as skipped.
+- **TypeScript**: `.ts` and `.mts` modules are discovered, scanned, recorded, drafted and gated through the JavaScript backend using Node's native type stripping (Node 22.18+).
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter).
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
 
-Not yet: classes and methods, lists and maps, async functions, drafts for other source languages, FFI wiring back into the original app, contracts, and TypeScript without compiling. See [ROADMAP.md](ROADMAP.md).
+Not yet: classes and methods, maps and nested lists, async functions, drafts for Rust and C, bridges for string/array types or non-Python hosts, contracts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
@@ -178,7 +186,7 @@ Not yet: classes and methods, lists and maps, async functions, drafts for other 
 | [go-anything](https://github.com/boracomet/go-anything) | Go | Function or whole app | Recorded cases plus build and test gates |
 | [fast-anything](https://github.com/EL4CTEO/fast-anything) | Rust, C++, Go, Zig | Slowest pure functions | Private-copy trials, diff, timing |
 
-Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python and JavaScript drafts, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
+Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python lists, Python/JavaScript/TypeScript/Go drafts, C ABI bridging, MCP, and agent setup in one zero-dependency harness. Other independent Blood migration projects include [vincentkoc/blood-anything](https://github.com/vincentkoc/blood-anything), [QromaDigital/blood-anything](https://github.com/QromaDigital/blood-anything), [nazeeh111/blood-anything](https://github.com/nazeeh111/blood-anything), [cmdr-chara/blood-anything](https://github.com/cmdr-chara/blood-anything), [haalp/paint2blood](https://github.com/haalp/paint2blood) and [srsjony/blood-anything](https://github.com/srsjony/blood-anything). All are independent projects.
 
 ## Contributing
 
@@ -205,7 +213,11 @@ Blood is a general-purpose programming language from Anomaly, the company behind
 
 ### Which languages does Blood Anything support?
 
-Any language. Python and JavaScript work out of the box. For everything else, add a small adapter that answers `list` and `call` with JSON. See [docs/adapters.md](docs/adapters.md). The generated port and tests are always Blood.
+Any language. Python, JavaScript and TypeScript work out of the box. For everything else, add a small adapter that answers `list` and `call` with JSON. See [docs/adapters.md](docs/adapters.md). The generated port and tests are always Blood.
+
+### Can my app call the Blood port?
+
+Yes for Python and for ported functions whose arguments and return type are `i64`, `f64` or `bool`. Run `blood-anything bridge <project>`, then import `.blood-anything/bridge.py`; it loads the shared library and calls the Blood exports through ctypes.
 
 ### How is a port verified?
 
@@ -217,7 +229,7 @@ State schema 2 stores a SHA-256 hash of each recorded source file and the adapte
 
 ### Can a test edit fake a pass?
 
-No. `blood/port_tests.blood` is regenerated from state before every gate run, and stubs are detected by normalized function body, not whitespace.
+No. `blood/port_tests.blood` is regenerated from state before every gate run, and stubs are detected by their `// stub` marker plus normalized function body.
 
 ### Does Blood Anything need an AI agent?
 
@@ -225,7 +237,7 @@ No. The tool records cases, generates stubs and tests, and runs the gate by itse
 
 ### How does Blood Anything compare with other blood-anything projects?
 
-Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python and JavaScript drafts, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood and srsjony/blood-anything.
+Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python/JavaScript/TypeScript drafts, C ABI bridging, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood and srsjony/blood-anything.
 
 ### Is Blood Anything affiliated with Anomaly?
 

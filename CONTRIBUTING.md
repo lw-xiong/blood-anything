@@ -56,7 +56,7 @@ Do not paste secrets, private source code, or customer data into issues.
 
 ## Adding a language
 
-Python and JavaScript are built in, and any language can use the adapter protocol. A new built-in backend needs three pieces:
+Python, JavaScript and TypeScript are built in, and any language can use the adapter protocol. A new built-in backend needs three pieces:
 
 1. Unit discovery: find functions with scalar arguments and scalar returns.
 2. Recording: call the original on generated and user-supplied inputs, recording exceptions.

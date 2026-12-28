@@ -47,7 +47,7 @@ Write one JSON line per request to stdout, in any order:
 1. `blood-anything transfuse <project>` or `blood-anything bleed <project> --unit app:sum` calls `list`.
 2. It generates edge-case arguments for each declared type and sends them to `call` in one batch.
 3. It stores the adapter file SHA-256 in state so a changed adapter fails the gate as stale.
-4. It writes Blood stubs and replay tests into `blood/`, the same as for Python and JavaScript.
+4. It writes Blood stubs and replay tests into `blood/`, the same as for Python, JavaScript and TypeScript.
 5. On `gate`, it calls `call` again with fresh held-out inputs and adds them to the tests.
 
 Run `blood-anything transfuse . --adapter "node adapter.js"` to use a command without placing a file in `.blood-anything/`.
