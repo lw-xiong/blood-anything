@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- Recording provenance: state schema v2 stores source file hashes, adapter hashes, tool version, records and exception cases; `gate` fails when source or adapter changed.
+- Authoritative replay tests: `gate` regenerates `blood/port_tests.blood` from recorded state before running `blood test`.
+- Exception replay: recorded raised exceptions become Blood tests asserting `PortError.Failed { kind }`; affected ports declare `fails { PortError }`.
+- Held-out verification: `gate --held-out N --seed S` records fresh inputs from the live original and adds them to the gate; `--json` prints a structured report.
+- Stub detection now compares normalized function bodies, resistant to whitespace edits; generated function names are sanitized and collision-safe; test names are escaped.
+- Safe execution: Python recording runs in a subprocess worker; every external command (adapter, Node, workload, Blood) has a timeout (`--timeout`); temp harness files are removed after use.
+- `scan` command: static candidate listing for Python and JavaScript without executing code (`--json` supported).
+- `transfuse --refresh` / `--inputs` re-record existing units while preserving `blood/port.blood`; `bleed --refresh` does the same for one unit.
+- Coverage and stale information in `context` and `status`; skip reasons stored in state.
+
+### Changed
+
+- State schema v2. Old state files are refused with an instruction to run `transfuse --refresh`.
+- Generated port tests use `?` when a port function declares `fails`.
+- Error output from `gate` shows more failing cases; `gate --json` returns failures for agents.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
@@ -21,5 +41,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0

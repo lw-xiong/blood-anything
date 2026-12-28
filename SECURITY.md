@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
-| < 0.1.0 | No |
+| 0.2.x | Yes |
+| < 0.2.0 | No |
 
 ## Reporting a vulnerability
 
@@ -13,8 +13,10 @@ Do not open a public issue for a security problem. Report it privately through [
 
 Include the version, a reproduction, and the impact you expect. You should get a reply within 7 days.
 
-## What Blood Anything runs
+## Trust model
 
-`bleed` profiles a workload command and `transfuse` imports project code. Both execute the target project with your permissions. Only run Blood Anything on code you trust, in a copy of the project, with test data.
+Blood Anything runs the target project with your permissions to record behavior and held-out inputs. There is no sandbox. Python recording runs in a subprocess worker, and every external command (adapter, Node, workload, Blood) has a configurable timeout, but the code still has your user's access. Only run Blood Anything on code you trust, in a copy of the project, with test data.
+
+Recordings in `.blood-anything/state.json` and generated tests in `blood/port_tests.blood` contain input values and outputs from your code. Review them for secrets or private data before sharing the repository.
 
 Generated Blood files are ordinary source code. Review them before building or shipping them. Blood itself is early pre-alpha and its ownership checker has known gaps. Do not ship generated ports to production without review.

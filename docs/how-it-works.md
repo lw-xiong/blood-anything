@@ -6,7 +6,7 @@ Blood Anything is a small wrapper around three steps: record, port, gate.
 
 For a Python module, Blood Anything finds top-level functions with scalar arguments and scalar returns.
 
-It imports the module and calls each function with generated edge-case inputs based on the type annotations:
+Recording runs in a subprocess worker, so a hang or crash in the target project cannot take down the tool. The worker calls each function with generated edge-case inputs based on the type annotations:
 
 | Python type | Blood type | Sample inputs |
 | --- | --- | --- |
@@ -17,7 +17,16 @@ It imports the module and calls each function with generated edge-case inputs ba
 
 If a function has no annotations, Blood Anything tries integer inputs first, then strings, booleans, and floats, and keeps the first type that works.
 
-Calls that raise exceptions or return values that cannot be represented as a scalar are skipped and counted.
+Successful scalar returns become recorded cases. Raised exceptions become error cases keyed by exception class name (`ZeroDivisionError`, `ValueError`, and so on). Non-scalar returns and unsupported strings with control characters are skipped and counted.
+
+Recording stores schema 2 state in `.blood-anything/state.json`:
+
+- source file SHA-256 and adapter SHA-256
+- tool version
+- parameters, argument types, return type
+- recorded success cases and error cases
+- generated stub text and Blood function name
+- skipped case count and skipped unit reasons
 
 You can add your own cases with `--inputs cases.json`:
 
@@ -27,45 +36,68 @@ You can add your own cases with `--inputs cases.json`:
 }
 ```
 
+Passing `--inputs` also refreshes existing units with the new cases.
+
 ## JavaScript
 
-For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder. It imports each module, lists exported functions, and tries integer, string, boolean and float inputs. Types are inferred from the recorded argument and return values. Write the module as ESM (`export function ...`).
+For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder in a temporary directory. It imports each module, lists exported functions, and tries integer, string, boolean and float inputs. Types are inferred from the recorded argument and return values. Write the module as ESM (`export function ...`).
 
-Because JavaScript has no type annotations, a function that accepts several types keeps the first type that produces scalar results. Pass `--inputs` to pin exact cases.
+Because JavaScript has no type annotations, a function that accepts several types keeps the first type that produces scalar results. Pass `--inputs` to pin exact cases. Thrown errors are recorded by `error.name`.
 
 ## Any other language
 
-A project can provide an adapter executable at `.blood-anything/adapter`. Blood Anything calls it with `list` to get units and types, then with `call` to record a batch of inputs. The protocol is small JSON: see [adapters.md](adapters.md) for the format and the Go example in `examples/godemo`. A coding agent can write an adapter for a new language in one pass.
+A project can provide an adapter executable at `.blood-anything/adapter`. Blood Anything calls it with `list` to get units and types, then with `call` to record a batch of inputs. `ok: false` responses with an `error` string are recorded as error cases. The protocol is small JSON: see [adapters.md](adapters.md) and the Go example in `examples/godemo`.
 
 ## Port
 
-Blood Anything writes two files inside `blood/` in your project:
+Blood Anything writes files inside `blood/` in your project:
 
 - `blood/port.blood`: one typed stub per recorded function.
-- `blood/port_tests.blood`: one `test` block per recorded case.
+- `blood/port_tests.blood`: generated Blood tests. Treat this file as generated output; `gate` overwrites it.
+- `blood/AGENTS.md`: the agent loop for this project.
 
-Both files are ordinary Blood source code. Keep the generated function names and signatures, and replace the stub body with your Blood implementation.
+Keep the generated function names and signatures, and replace the stub body with your Blood implementation. Stubs are compared by normalized body, so whitespace edits do not count as a port.
+
+When a function has recorded exceptions, its signature includes `fails { PortError }` and `port.blood` defines:
+
+```blood
+@derive(Discard)
+pub enum PortError {
+    Failed { kind: str }
+}
+```
+
+Raise `PortError.Failed { kind: "<kind>" }` with the recorded kind string. Generated success tests use `?`; error tests fail when the port returns normally or raises a different kind.
 
 `blood/package.blood` is created with the package name `blood_port`.
 
 ## Gate
 
-`blood-anything gate <project>` checks two things:
+`blood-anything gate <project>` checks, in order:
 
-1. No generated stub is still present in `blood/port.blood`.
-2. `blood test` passes in the `blood/` directory.
+1. State schema is 2. Old state fails with a `--refresh` instruction.
+2. `blood/port.blood` exists.
+3. No recorded source file or adapter changed since recording (SHA-256 check). Stale units are named.
+4. No generated stub or missing function remains in `blood/port.blood` (normalized body comparison).
+5. Regenerates `blood/port_tests.blood` from state, so edits to generated tests cannot fake a pass.
+6. If `--held-out N` is greater than 0 (default 8), generates seeded fresh inputs per unit, runs them against the live original, and adds the results to the tests. Default seed is 0; pass `--seed` for a new sample.
+7. Runs `blood test` with `--timeout` (default 120 seconds).
+8. On failure, prints failing cases and `gate --json` returns `tests.failures`.
 
-A pass means the port matches every recorded case. It does not prove behavior on inputs that were never recorded. Add cases with `--inputs` when a function has important boundaries.
+A pass covers the recorded cases and the held-out inputs for that seed. It is not a proof of equivalence, and non-deterministic functions can still fail or pass by chance.
 
-## Modes
+## Modes and commands
 
-- `bleed` profiles a workload with Python's `cProfile`, keeps functions whose source file lives inside the project, ranks them by self time, and picks the top match. Use `--unit module:func` to skip profiling.
-- `transfuse` prepares every recordable function in the project. Re-running it adds new functions without touching functions you already ported.
+- `bleed` profiles a Python workload with `cProfile`, keeps functions whose source file lives inside the project, ranks them by self time, and picks the top match. Use `--unit module:func` to skip profiling.
+- `transfuse` prepares every recordable function in the project. Re-running it adds new functions without touching functions you already ported. `--refresh` re-records all units and keeps your port; it drops units that are no longer discovered.
+- `scan` lists Python and JavaScript candidates without executing anything.
+- `status` and `context` show ported, stubbed, stale, coverage, and skipped information.
 
-## Limits in 0.1.0
+## Limits in 0.2.0
 
 - Built-in backends: Python and JavaScript. Any other language needs an adapter.
-- Scalar arguments and returns only.
-- Exception cases are skipped.
-- Class methods are skipped.
+- Scalar arguments and returns only. Lists, maps, and custom types are not recorded.
+- Exception kinds are language-specific strings. Messages, attributes, and stack traces are not compared.
+- Class methods, keyword-only parameters, variadic parameters, and async functions are skipped.
+- Held-out inputs use safe ASCII strings and moderate numbers.
 - The Blood port is verified with tests; wiring it back into the original app is left to you.

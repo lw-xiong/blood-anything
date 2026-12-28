@@ -1,10 +1,10 @@
 # Contributing to Blood Anything
 
-Thanks for helping move Python code into Blood. Bug reports, docs fixes, new language backends, and tests are welcome.
+Thanks for helping move code into Blood. Bug reports, docs fixes, new language backends, and tests are welcome.
 
 ## Good first contributions
 
-- Report a Python pattern that fails to record, with the smallest example you can make.
+- Report a Python or JavaScript pattern that fails to record, with the smallest example you can make.
 - Improve the README, `llms.txt`, or docs.
 - Add a test case to `tests/test_blood_anything.py`.
 - Add an example project under `examples/`.
@@ -27,6 +27,8 @@ python3 -m compileall -q blood_anything.py tests
 python3 -m unittest discover -s tests -v
 python3 blood_anything.py selftest
 python3 blood_anything.py gate examples/demo
+python3 blood_anything.py gate examples/jsdemo
+python3 blood_anything.py gate examples/godemo
 ```
 
 CI runs the same checks on Linux and macOS.
@@ -35,7 +37,7 @@ CI runs the same checks on Linux and macOS.
 
 1. Fork the repository and create a branch from `main`.
 2. Keep the change small and focused.
-3. Add or update tests for behavior changes.
+3. Add or update tests for behavior changes, including failure cases.
 4. Run the checks above.
 5. Open a pull request and fill in the template.
 
@@ -53,10 +55,10 @@ Do not paste secrets, private source code, or customer data into issues.
 
 ## Adding a language
 
-Version 0.1.0 supports Python. A new language backend needs three pieces:
+Python and JavaScript are built in, and any language can use the adapter protocol. A new built-in backend needs three pieces:
 
 1. Unit discovery: find functions with scalar arguments and scalar returns.
-2. Recording: call the original on generated and user-supplied inputs.
+2. Recording: call the original on generated and user-supplied inputs, recording exceptions.
 3. Blood generation: map types and literals into `blood/port.blood` and `blood/port_tests.blood`.
 
 Keep the generated files readable and keep the gate behavior the same.

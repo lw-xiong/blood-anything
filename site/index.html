@@ -20,7 +20,7 @@
     {
       "@type": "SoftwareApplication",
       "name": "Blood Anything",
-      "description": "Open source CLI that moves code from any language into Blood with recorded replay tests and a verification gate. Python and JavaScript built in; any language via a JSON adapter. Two modes: bleed and transfuse.",
+      "description": "Open source CLI that moves code from any language into Blood with provenance-checked recordings, regenerated replay tests, exception replay, held-out inputs, and a verification gate. Python and JavaScript built in; any language via a JSON adapter. Two modes: bleed and transfuse.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS",
       "url": "https://lw-xiong.github.io/blood-anything/",
@@ -29,7 +29,7 @@
       "license": "https://opensource.org/licenses/MIT",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "isAccessibleForFree": true,
-      "version": "0.1.0",
+      "version": "0.2.0",
       "keywords": "blood, blood-lang, python to blood, code migration, porting, anomalyco, rust-anything, go-anything, fast-anything"
     },
     {
@@ -48,7 +48,17 @@
         {
           "@type": "Question",
           "name": "How is a port verified?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Every recorded case becomes a Blood assert test. blood-anything gate refuses while generated stubs remain, then runs blood test and passes only when every recorded case matches the original." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Every recorded case and raised exception becomes a Blood assert test. blood-anything gate fails on stale recordings or stubs, regenerates tests from state, adds fresh seeded held-out inputs from the live original, then runs blood test." }
+        },
+        {
+          "@type": "Question",
+          "name": "How does Blood Anything detect stale recordings or edited tests?",
+          "acceptedAnswer": { "@type": "Answer", "text": "State schema 2 stores SHA-256 hashes of every recorded source file and adapter, refusing stale recordings with a refresh command. blood/port_tests.blood is regenerated from state before every gate run, and stubs are detected by normalized function body." }
+        },
+        {
+          "@type": "Question",
+          "name": "How does Blood Anything compare with other blood-anything projects?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Other projects such as vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood, and srsjony/blood-anything offer auto-translation, FFI bridges, MCP, or broader built-in language support. Blood Anything is a small zero-dependency harness with a uniform any-language adapter protocol and a provenance-first gate." }
         },
         {
           "@type": "Question",
@@ -112,13 +122,14 @@ footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
       <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4C32 4 12 28 12 42a20 20 0 0 0 40 0C52 28 32 4 32 4Z" fill="#c1121f"/><path d="M22 43a10 10 0 0 0 10 10" fill="none" stroke="#ff8fa3" stroke-width="3" stroke-linecap="round"/></svg>
       <h1>blood <span>anything</span></h1>
     </div>
-    <p class="lead">Move any code into <a href="https://github.com/anomalyco/blood">Blood</a>, verified against the original. Python and JavaScript work out of the box; any other language plugs in with a small JSON adapter. Record behavior, write replay tests, and gate the port until every case matches.</p>
+    <p class="lead">Move any code into <a href="https://github.com/anomalyco/blood">Blood</a>, verified against the original. Python and JavaScript work out of the box; any other language plugs in with a small JSON adapter. Record behavior and exceptions, regenerate replay tests from state, add held-out inputs, and gate the port until every case matches.</p>
     <div class="pills">
       <span class="pill">MIT licensed</span>
       <span class="pill">Python 3.10+</span>
       <span class="pill">Blood 0.0.25</span>
       <span class="pill">No dependencies</span>
-      <span class="pill">Open source</span>
+      <span class="pill">Provenance-first gate</span>
+      <span class="pill">v0.2.0</span>
     </div>
     <a class="cta" href="https://github.com/lw-xiong/blood-anything">GitHub repository</a>
     <a href="https://github.com/lw-xiong/blood-anything/blob/main/llms.txt">llms.txt</a>
@@ -159,9 +170,10 @@ blood-anything selftest</code></pre>
   <section>
     <h2>How it works</h2>
     <ol>
-      <li><strong>Record.</strong> Blood Anything imports the project, generates edge-case inputs from type annotations, calls the original function, and saves return values.</li>
-      <li><strong>Port.</strong> It writes <code>blood/port.blood</code> with typed stubs and <code>blood/port_tests.blood</code> with one Blood test per recorded case.</li>
-      <li><strong>Gate.</strong> Replace each stub with Blood code and run <code>blood-anything gate</code>. Gate fails while stubs remain, then runs <code>blood test</code> and passes only when every recorded case matches.</li>
+      <li><strong>Scan.</strong> <code>blood-anything scan</code> lists Python and JavaScript candidates without running code.</li>
+      <li><strong>Record.</strong> A subprocess worker calls the original on edge-case inputs and saves return values, exceptions, and SHA-256 source hashes in schema 2 state.</li>
+      <li><strong>Port.</strong> It writes <code>blood/port.blood</code> with typed stubs and <code>blood/port_tests.blood</code> with one Blood test per recorded case or exception. Functions that raise use <code>fails { PortError }</code>.</li>
+      <li><strong>Gate.</strong> <code>blood-anything gate</code> fails on stale sources, stubs, or missing functions. It regenerates tests from state, adds seeded held-out inputs from the live original, and runs <code>blood test</code>. <code>gate --json</code> reports failing cases for agents.</li>
     </ol>
     <pre><code>blood-anything transfuse examples/demo
 blood-anything status examples/demo
@@ -173,7 +185,7 @@ blood-anything gate examples/demo</code></pre>
     <h2>Built for AI agents</h2>
     <p>Blood was made for AI agents, and Blood Anything keeps that spirit. The tool does the deterministic work; an agent writes and fixes the Blood port.</p>
     <ul>
-      <li><code>blood-anything context &lt;project&gt;</code> prints JSON: units, signatures, cases, stubs remaining.</li>
+      <li><code>blood-anything context &lt;project&gt;</code> and <code>blood-anything gate --json</code> print structured JSON: signatures, cases, errors, coverage, stale units, stubs remaining, failing cases.</li>
       <li>Every project gets <code>blood/AGENTS.md</code> with the exact agent loop.</li>
       <li>Any language: add <code>.blood-anything/adapter</code> answering <code>list</code> and <code>call</code> with JSON.</li>
       <li>See <a href="https://github.com/lw-xiong/blood-anything/blob/main/docs/agents.md">docs/agents.md</a> and <a href="https://github.com/lw-xiong/blood-anything/blob/main/docs/adapters.md">docs/adapters.md</a>.</li>
@@ -185,19 +197,22 @@ blood-anything gate examples/demo</code></pre>
     <table>
       <thead><tr><th>Tool</th><th>Target</th><th>Scope</th><th>Proof</th></tr></thead>
       <tbody>
-        <tr><td><strong>Blood Anything</strong></td><td>Blood</td><td>Any language via adapter; bleed one hot function or transfuse the whole project</td><td>Recorded cases replayed with <code>blood test</code></td></tr>
+        <tr><td><strong>Blood Anything</strong></td><td>Blood</td><td>Any language via adapter; bleed one hot function or transfuse the whole project</td><td>Freshness-checked recordings, regenerated tests, exceptions, held-out inputs</td></tr>
         <tr><td>rust-anything</td><td>Rust</td><td>Function, CLI or HTTP app</td><td>Recorded cases replayed against Rust</td></tr>
         <tr><td>go-anything</td><td>Go</td><td>Function or whole app</td><td>Recorded cases plus build and test gates</td></tr>
         <tr><td>fast-anything</td><td>Rust, C++, Go, Zig</td><td>Slowest pure functions</td><td>Private-copy trials, diff, timing</td></tr>
       </tbody>
     </table>
+    <p class="muted">Other Blood migration projects exist with broader feature sets: <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a>. Blood Anything differs by being a small zero-dependency harness with a uniform any-language adapter protocol and a provenance-first gate.</p>
   </section>
 
   <section>
     <h2>FAQ</h2>
-    <details open><summary>What is Blood Anything?</summary><p>Blood Anything is a CLI that moves Python code into Blood, the systems programming language from Anomaly. It records the original behavior, generates Blood replay tests, and gates the port on matching every recorded case.</p></details>
+    <details open><summary>What is Blood Anything?</summary><p>Blood Anything is a CLI that moves Python, JavaScript, or adapter-provided code into Blood, the systems programming language from Anomaly. It records the original behavior and exceptions, generates Blood replay tests, and gates the port on matching recorded and held-out cases.</p></details>
     <details><summary>What is the difference between bleed and transfuse?</summary><p>Bleed profiles a workload, picks the hottest Python function, and prepares only that function. Transfuse prepares every recordable function in the project. Bleed is like fast-anything; transfuse is like rust-anything and go-anything.</p></details>
-    <details><summary>How is a port verified?</summary><p>Every recorded case becomes a Blood <code>assert</code> test. <code>blood-anything gate</code> refuses while generated stubs remain, then runs <code>blood test</code> and passes only when every recorded case matches the original.</p></details>
+    <details><summary>How is a port verified?</summary><p>Every recorded case and raised exception becomes a Blood <code>assert</code> test. <code>blood-anything gate</code> fails on stale recordings or stubs, regenerates tests from state, adds fresh seeded held-out inputs from the live original, then runs <code>blood test</code>.</p></details>
+    <details><summary>How does Blood Anything detect stale recordings or edited tests?</summary><p>State schema 2 stores SHA-256 hashes of every recorded source file and adapter, refusing stale recordings with a <code>--refresh</code> instruction. <code>blood/port_tests.blood</code> is regenerated from state before every gate run, and stubs are detected by normalized function body.</p></details>
+    <details><summary>How does Blood Anything compare with other blood-anything projects?</summary><p>Other projects such as <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a> offer auto-translation, FFI bridges, MCP, or broader built-in language support. Blood Anything is a small zero-dependency harness with a uniform any-language adapter protocol and a provenance-first gate.</p></details>
     <details><summary>Does Blood Anything need an AI agent?</summary><p>No. The tool records cases, generates stubs and tests, and runs the gate by itself. A person or a coding agent writes the Blood port.</p></details>
     <details><summary>Is Blood Anything affiliated with Anomaly?</summary><p>No. Blood Anything is an independent open source project inspired by rust-anything, go-anything and fast-anything, and targets Blood by Anomaly.</p></details>
     <details><summary>Which languages are supported?</summary><p>Any language. Python and JavaScript work out of the box. Other languages use an adapter at <code>.blood-anything/adapter</code> (see docs/adapters.md). A Go example ships in the repository. The generated port and tests are Blood.</p></details>

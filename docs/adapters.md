@@ -2,7 +2,7 @@
 
 Blood Anything has three built-in backends: Python, JavaScript, and a generic **adapter** protocol. Any language can use the adapter protocol without changing Blood Anything.
 
-An adapter is an executable at `.blood-anything/adapter` in the project (or any command passed with `--adapter "<command>"`). Blood Anything runs it from the project directory with one argument: `list` or `call`.
+An adapter is an executable at `.blood-anything/adapter` in the project (or any command passed with `--adapter "<command>"`). Blood Anything runs it from the project directory with one argument: `list` or `call`. Every adapter call has a `--timeout` (default 60 seconds).
 
 ## `adapter list`
 
@@ -23,7 +23,7 @@ Print one JSON object to stdout:
 }
 ```
 
-Supported types: `i64`, `f64`, `str`, `bool`. `file`, `line`, `module`, and `func` are optional. `key` must be unique and is the unit name used by `--unit`.
+Supported types: `i64`, `f64`, `str`, `bool`. `file`, `line`, `module`, and `func` are optional. `key` must be a non-empty string and unique. Blood Anything sanitizes generated Blood names and escapes test titles, so arbitrary keys are safe.
 
 ## `adapter call`
 
@@ -37,16 +37,18 @@ Write one JSON line per request to stdout, in any order:
 
 ```json
 {"id": 0, "ok": true, "value": 5}
-{"id": 1, "ok": false, "error": "divide by zero"}
+{"id": 1, "ok": false, "error": "ZeroDivisionError"}
 ```
 
-`ok: false` marks the case as skipped. `value` must be a JSON scalar that maps to the declared `returns` type.
+`ok: true` requires `value` to be a JSON scalar matching the declared `returns` type. `ok: false` with an `error` string is recorded as an exception case; generated Blood tests assert the port raises `PortError.Failed { kind: "<error>" }`. A missing response for a request is counted as skipped.
 
 ## How Blood Anything uses it
 
 1. `blood-anything transfuse <project>` or `blood-anything bleed <project> --unit app:sum` calls `list`.
 2. It generates edge-case arguments for each declared type and sends them to `call` in one batch.
-3. It writes Blood stubs and replay tests into `blood/`, the same as for Python and JavaScript.
+3. It stores the adapter file SHA-256 in state so a changed adapter fails the gate as stale.
+4. It writes Blood stubs and replay tests into `blood/`, the same as for Python and JavaScript.
+5. On `gate`, it calls `call` again with fresh held-out inputs and adds them to the tests.
 
 Run `blood-anything transfuse . --adapter "node adapter.js"` to use a command without placing a file in `.blood-anything/`.
 

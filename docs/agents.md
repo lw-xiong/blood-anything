@@ -1,24 +1,39 @@
 # Using Blood Anything with AI agents
 
-Blood was designed for AI agents. Blood Anything keeps that spirit: the tool does the deterministic work (record, generate, gate), and an agent does the writing and fixing.
+Blood was designed for AI agents. Blood Anything keeps that spirit: the tool does the deterministic work (record, generate, gate, check freshness), and an agent does the writing and fixing.
 
 ## Agent loop
 
-1. `blood-anything bleed <project> -- <workload>` or `blood-anything transfuse <project>`
-2. Read `blood-anything context <project>` for a JSON list of units, signatures, and stubs remaining.
-3. Read `blood/port_tests.blood` for recorded cases.
+1. `blood-anything scan <project> --json` to see candidates without executing the project.
+2. `blood-anything bleed <project> -- <workload>` or `blood-anything transfuse <project>`.
+3. Read `blood-anything context <project>` for JSON: units, signatures, cases, errors, coverage, stale units, stubs remaining.
 4. Replace each stub in `blood/port.blood` with Blood code.
-5. `blood-anything gate <project>`. If it fails, read the failing case and repeat from step 4.
-6. `blood-anything status <project>` to confirm every unit is ported.
+5. `blood-anything gate <project> --json`.
+6. If `reason` is `tests_failed`, read `tests.failures` and edit `blood/port.blood`, then repeat step 5.
+7. If `reason` is `stale_recordings`, run `blood-anything transfuse <project> --refresh`, then fix any failing port and gate again.
+8. `blood-anything status <project>` to confirm every unit is ported.
 
-The generated `blood/AGENTS.md` carries the same loop inside every project.
+The generated `blood/AGENTS.md` carries the same loop inside every project. `blood/port_tests.blood` is regenerated on every gate, so do not edit it.
 
 ## Agent-readable output
 
-- `blood-anything context <project>` prints machine-readable JSON: mode, units, Blood signatures, case counts, skipped counts, ported status, and `stubs_remaining`.
+- `blood-anything context <project>` prints JSON: schema, mode, adapter info, units, Blood signatures, case counts, error counts, ported status, stale list, coverage counts, skipped units with reasons, `stubs_remaining`.
+- `blood-anything gate <project> --json` prints `{passed, reason, stale, unported, held_out_added, seed, tests:{exit_code, summary, failures}, units, cases}`. Exit code is 0 on pass and 1 on failure.
+- `blood-anything scan <project> --json` prints static candidates (key, file, line, language, async) and whether an adapter is present.
 - `blood-anything doctor` prints the compiler version and available runtimes.
-- `blood-anything gate <project>` exits 0 on pass and 1 on failure.
-- Errors are plain text on stderr and never wait for input.
+- Errors are plain text on stderr and never wait for input. External commands time out via `--timeout`.
+
+## Failure reasons
+
+| `reason` | Meaning | Next move |
+| --- | --- | --- |
+| `legacy_state` | State schema is older than 2 | `transfuse --refresh` |
+| `missing_port` | `blood/port.blood` is missing | Re-create or run `transfuse --refresh` |
+| `stale_recordings` | Source or adapter changed since record | `transfuse --refresh` |
+| `unported_units` | Stub or missing function in port | Implement listed units |
+| `held_out_failed` | Recording held-out inputs failed | Fix the project or raise `--timeout` |
+| `test_timeout` | `blood test` exceeded timeout | Raise `--timeout` |
+| `tests_failed` | Recorded, exception, or held-out case mismatched | Read `tests.failures` |
 
 ## Adding a language
 

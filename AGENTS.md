@@ -7,6 +7,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `python3 blood_anything.py doctor`
 - `python3 blood_anything.py selftest`
 - `python3 -m unittest discover -s tests -v`
+- `python3 blood_anything.py scan examples/demo --json`
 - `python3 blood_anything.py gate examples/demo`
 - `python3 blood_anything.py gate examples/jsdemo`
 - `python3 blood_anything.py gate examples/godemo`
@@ -14,9 +15,10 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 
 ## Rules
 
-- Read `blood/port_tests.blood` and replace every stub in `blood/port.blood`.
-- Keep generated Blood function names and signatures.
-- Run the gate after each change; exit code 0 means every recorded case matched.
+- Read `blood/port_tests.blood` for recorded cases, but never edit it: gate regenerates it from state.
+- Replace every stub in `blood/port.blood`. Keep generated function names, signatures, and `fails { PortError }` clauses.
+- Run the gate after each change; exit code 0 means every recorded, exception, and held-out case matched.
+- `gate --json` gives failing cases; for `reason: stale_recordings` run `transfuse <project> --refresh`.
 - For a new language, write `.blood-anything/adapter` following `docs/adapters.md`.
 - Code stays comment-free unless a comment explains a non-obvious why.
 - Tests run with the standard library only.
@@ -24,8 +26,9 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 ## Layout
 
 - `blood_anything.py`: CLI and all backends (Python, JavaScript, generic adapter).
+- `docs/how-it-works.md`: record, port, gate details and limits.
 - `docs/adapters.md`: adapter protocol for any language.
-- `docs/agents.md`: agent loop.
+- `docs/agents.md`: agent loop and failure reasons.
 - `examples/`: Python, JavaScript, and Go demos with real Blood ports.
 - `tests/`: unit tests.
 - `site/`: GitHub Pages landing page.
