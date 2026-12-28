@@ -344,5 +344,122 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(json.loads(buf.getvalue())["reason"], "legacy_state")
 
 
+@unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler not installed")
+class FeatureTests(unittest.TestCase):
+    def test_draft_translates_simple_python_and_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def clamp(value: int, low: int, high: int) -> int:\n    if value < low:\n        return low\n    elif value > high:\n        return high\n    else:\n        return value\n\n"
+                "def is_pos(x: int) -> bool:\n    return x > 0\n\n"
+                "def looped(x: int) -> int:\n    total = 0\n    for i in range(x):\n        total += i\n    return total\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertIn("app:add", report["drafted"])
+            self.assertIn("app:clamp", report["drafted"])
+            self.assertIn("app:is_pos", report["drafted"])
+            self.assertIn("looped", " ".join(report["skipped"]))
+            del state["units"]["app:looped"]
+            ba.save_state(project, state)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_coverage_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            state = ba.new_state("transfuse")
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            state["skipped"] = {"app:weird": "variadic parameters"}
+            ba.save_state(project, state)
+            payload = ba.coverage_payload(project)
+            self.assertEqual(payload["discovered"], 1)
+            self.assertEqual(payload["recorded_in_scan"], 1)
+            self.assertEqual(payload["percent"], 100.0)
+            self.assertIn("app:weird", payload["skipped"])
+
+    def test_mcp_handle_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            init = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, project)
+            assert init is not None
+            self.assertEqual(init["result"]["serverInfo"]["name"], "blood-anything")
+            tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, project)
+            assert tools is not None
+            names = {tool["name"] for tool in tools["result"]["tools"]}
+            self.assertTrue({"scan", "context", "gate", "draft", "mutate", "coverage"} <= names)
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "scan", "arguments": {"project": str(project)}}}, project)
+            assert result is not None
+            payload = json.loads(result["result"]["content"][0]["text"])
+            self.assertEqual(payload["units"][0]["key"], "app:add")
+            self.assertFalse(result["result"]["isError"])
+            self.assertIsNone(ba.mcp_handle({"jsonrpc": "2.0", "method": "notifications/initialized"}, project))
+
+    def test_setup_writes_skill_and_mcp_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_setup(argparse.Namespace(project=str(project), write=True)), 0)
+            self.assertIn("blood-anything", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
+            config = json.loads((project / ".mcp.json").read_text())
+            self.assertEqual(config["mcpServers"]["blood-anything"]["args"], ["mcp"])
+
+    def test_mutate_and_fuzz_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_mutate(argparse.Namespace(project=str(project), limit=1, timeout=60, json=True))
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["mutants"], 1)
+            self.assertIn(code, (0, 1))
+            self.assertEqual(report["passed"], report["survived"] == 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_fuzz(argparse.Namespace(project=str(project), cases=4, seed=1, timeout=60, json=True))
+            self.assertEqual(code, 0)
+            self.assertTrue(json.loads(buf.getvalue())["passed"])
+
+    def test_bench_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bench(argparse.Namespace(project=str(project), unit="app:add", runs=1, timeout=60, json=True))
+            self.assertEqual(code, 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["unit"], "app:add")
+            self.assertGreater(report["original_ms"], 0)
+            self.assertGreater(report["blood_ms"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

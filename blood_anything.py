@@ -834,13 +834,17 @@ def tests_for_entry(key, info):
     return "\n\n".join(blocks)
 
 
-def write_tests(project, state):
+def tests_text(state):
     parts = [f"namespace {NAMESPACE}"]
     for key in sorted(state["units"]):
         text = tests_for_entry(key, state["units"][key])
         if text:
             parts.append(text)
-    write_text(project / "blood/port_tests.blood", "\n\n".join(parts) + "\n")
+    return "\n\n".join(parts) + "\n"
+
+
+def write_tests(project, state):
+    write_text(project / "blood/port_tests.blood", tests_text(state))
 
 
 def write_package(project):
@@ -1420,6 +1424,722 @@ def cmd_selftest(_args):
         return 0
 
 
+def context_payload(project):
+    state = load_state(project)
+    port_path = project / "blood/port.blood"
+    port_text = port_path.read_text() if port_path.exists() else ""
+    unported = dict(unported_units(port_text, state)) if port_path.exists() else {key: "missing port" for key in state["units"]}
+    stale = stale_units(project, state) if state.get("schema") == SCHEMA else []
+    units = {}
+    for key, info in sorted(state["units"].items()):
+        args_text = ", ".join(f"{name}: {btype}" for name, btype in zip(info.get("params", []), info.get("arg_types", [])))
+        fails = " fails { PortError }" if info.get("errors") else ""
+        units[key] = {
+            "blood_fn": info.get("blood_fn"),
+            "file": info.get("file"),
+            "signature": f"{info.get('blood_fn')}({args_text}) -> {info.get('return_type')}{fails}",
+            "cases": len(info.get("records", [])),
+            "errors": len(info.get("errors", [])),
+            "skipped": info.get("skipped", 0),
+            "ported": key not in unported,
+            "stale": key in stale,
+        }
+    return {
+        "project": str(project),
+        "schema": state.get("schema"),
+        "tool_version": state.get("tool_version"),
+        "mode": state.get("mode"),
+        "adapter": state.get("adapter"),
+        "stubs_remaining": len(unported),
+        "stale": stale,
+        "coverage": {
+            "recorded_units": len(state["units"]),
+            "skipped_units": len(state.get("skipped") or {}),
+            "ported_units": sum(1 for u in units.values() if u["ported"]),
+        },
+        "skipped": state.get("skipped") or {},
+        "units": units,
+    }
+
+
+def coverage_payload(project):
+    state = load_state(project)
+    discovered = scan_units(project)
+    recorded = state.get("units", {})
+    skipped = state.get("skipped") or {}
+    unit_rows = []
+    files = {}
+    recorded_in_scan = 0
+    for unit in discovered:
+        key = unit["key"]
+        if key in recorded:
+            status = "recorded"
+            recorded_in_scan += 1
+        elif key in skipped:
+            status = f"skipped: {skipped[key]}"
+        else:
+            status = "not_recorded"
+        row = {"key": key, "file": unit["file"], "line": unit["line"], "language": unit["language"], "status": status}
+        unit_rows.append(row)
+        bucket = files.setdefault(unit["file"], {"discovered": 0, "recorded": 0})
+        bucket["discovered"] += 1
+        if key in recorded:
+            bucket["recorded"] += 1
+    for key, reason in sorted(skipped.items()):
+        if not any(row["key"] == key for row in unit_rows):
+            unit_rows.append({"key": key, "file": "", "line": 0, "language": "unknown", "status": f"skipped: {reason}"})
+    total = len(discovered)
+    percent = round((recorded_in_scan / total) * 100, 1) if total else (100.0 if recorded else 0.0)
+    return {
+        "project": str(project),
+        "discovered": total,
+        "recorded": len(recorded),
+        "recorded_in_scan": recorded_in_scan,
+        "percent": percent,
+        "files": files,
+        "units": unit_rows,
+        "skipped": skipped,
+    }
+
+
+def cmd_coverage(args):
+    project = Path(args.project).resolve()
+    payload = coverage_payload(project)
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    for row in payload["units"]:
+        location = f"{row['file']}:{row['line']}" if row["file"] else "adapter"
+        print(f"{row['language']:10} {location:24} {row['key']}  [{row['status']}]")
+    print(f"coverage: {payload['recorded_in_scan']}/{payload['discovered']} discovered units recorded ({payload['percent']}%), {payload['recorded']} total recorded, {len(payload['skipped'])} skipped")
+    return 0
+
+
+def cmd_fuzz(args):
+    project = Path(args.project).resolve()
+    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.cases, seed=args.seed, as_json=args.json)
+
+
+SETUP_SKILL = """---
+name: blood-anything
+description: Move code from any language into Blood with verified recordings and replay tests.
+---
+
+# Blood Anything
+
+1. Run `blood-anything scan <project> --json` to list candidates without executing code.
+2. Run `blood-anything transfuse <project>` or `blood-anything bleed <project> -- <workload>`.
+3. Run `blood-anything context <project>` for JSON state, then fill stubs in `blood/port.blood`.
+4. Run `blood-anything gate <project> --json` until it passes.
+5. Never edit `blood/port_tests.blood`; gate regenerates it from state. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`.
+"""
+
+
+def cmd_setup(args):
+    project = Path(args.project).resolve()
+    skill_path = project / ".agents/skills/blood-anything/SKILL.md"
+    if not skill_path.exists():
+        write_text(skill_path, SETUP_SKILL)
+        print(f"wrote {skill_path}")
+    else:
+        print(f"kept existing {skill_path}")
+    config = {"mcpServers": {"blood-anything": {"command": "blood-anything", "args": ["mcp"]}}}
+    if args.write:
+        mcp_path = project / ".mcp.json"
+        existing = {}
+        if mcp_path.exists():
+            try:
+                existing = json.loads(mcp_path.read_text())
+            except json.JSONDecodeError:
+                existing = {}
+        servers = existing.setdefault("mcpServers", {})
+        servers["blood-anything"] = config["mcpServers"]["blood-anything"]
+        write_text(mcp_path, json.dumps(existing, indent=2) + "\n")
+        print(f"wrote {mcp_path}")
+    print(json.dumps(config, indent=2))
+    return 0
+
+
+MCP_TOOLS = [
+    {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+]
+
+
+def capture_call(func, *args, **kwargs):
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buffer):
+            code = func(*args, **kwargs)
+        return buffer.getvalue(), code != 0
+    except SystemExit as error:
+        return str(error), True
+
+
+def mcp_tool_call(name, arguments, cwd):
+    project_arg = arguments.get("project")
+    if not isinstance(project_arg, str) or not project_arg:
+        return "missing project argument", True
+    project = Path(project_arg)
+    if not project.is_absolute():
+        project = cwd / project
+    project = project.resolve()
+    if name == "scan":
+        units = scan_units(project)
+        adapter = adapter_command(project)
+        return json.dumps({"project": str(project), "adapter": bool(adapter), "units": units}, indent=2), False
+    if name == "context":
+        return json.dumps(context_payload(project), indent=2, sort_keys=True), False
+    if name == "status":
+        return capture_call(cmd_status, argparse.Namespace(project=str(project)))
+    if name == "coverage":
+        return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True))
+    if name == "draft":
+        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False))
+    if name == "mutate":
+        return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), json=True))
+    if name == "gate":
+        state = load_state(project)
+        buffer = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(buffer):
+            code = run_gate(project, state, timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), as_json=True)
+        return buffer.getvalue(), code != 0
+    return f"unknown tool: {name}", True
+
+
+def mcp_handle(request, cwd):
+    method = request.get("method")
+    req_id = request.get("id")
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "blood-anything", "version": __version__}}}
+    if method in ("notifications/initialized", "notifications/cancelled"):
+        return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+    if method == "tools/call":
+        params = request.get("params") or {}
+        name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        text, is_error = mcp_tool_call(name, arguments, cwd)
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text}], "isError": bool(is_error)}}
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not found: {method}"}}
+
+
+def cmd_mcp(_args):
+    cwd = Path.cwd()
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError as error:
+            response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(error)}}
+        else:
+            response = mcp_handle(request, cwd)
+        if response is not None:
+            try:
+                sys.stdout.write(json.dumps(response) + "\n")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
+    return 0
+
+
+class UnsupportedDraft(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class PyTranslator:
+    OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
+    CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+
+    def __init__(self, param_types, return_type):
+        self.types = dict(param_types)
+        self.ret = return_type
+        self.declared = set()
+
+    def expr(self, node):
+        if isinstance(node, ast.Constant):
+            value = node.value
+            if isinstance(value, bool):
+                return ("true" if value else "false"), "bool"
+            if isinstance(value, int):
+                return str(value), "i64"
+            if isinstance(value, float):
+                return repr(value), "f64"
+            if isinstance(value, str) and safe_str(value):
+                return blood_literal(value), "str"
+            raise UnsupportedDraft("unsupported constant")
+        if isinstance(node, ast.Name):
+            if node.id in self.types:
+                return node.id, self.types[node.id]
+            raise UnsupportedDraft(f"unknown name {node.id}")
+        if isinstance(node, ast.UnaryOp):
+            code, btype = self.expr(node.operand)
+            if isinstance(node.op, ast.USub) and btype in ("i64", "f64"):
+                return f"(-{code})", btype
+            if isinstance(node.op, ast.UAdd) and btype in ("i64", "f64"):
+                return code, btype
+            if isinstance(node.op, ast.Not) and btype == "bool":
+                return f"(!{code})", "bool"
+            raise UnsupportedDraft("unsupported unary op")
+        if isinstance(node, ast.BinOp):
+            left, lt = self.expr(node.left)
+            right, rt = self.expr(node.right)
+            if isinstance(node.op, ast.Div):
+                if lt not in ("i64", "f64") or rt not in ("i64", "f64"):
+                    raise UnsupportedDraft("unsupported division")
+                l = f"({left}.to_f64())" if lt == "i64" else left
+                r = f"({right}.to_f64())" if rt == "i64" else right
+                return f"({l} / {r})", "f64"
+            op = self.OPS.get(type(node.op))
+            if not op:
+                raise UnsupportedDraft("unsupported binary op")
+            if lt == rt and lt in ("i64", "f64"):
+                return f"({left} {op} {right})", lt
+            if lt in ("i64", "f64") and rt in ("i64", "f64") and op in ("+", "-", "*"):
+                l = f"({left}.to_f64())" if lt == "i64" else left
+                r = f"({right}.to_f64())" if rt == "i64" else right
+                return f"({l} {op} {r})", "f64"
+            raise UnsupportedDraft("unsupported binary operand types")
+        if isinstance(node, ast.BoolOp):
+            op = "&&" if isinstance(node.op, ast.And) else "||"
+            parts = []
+            for value in node.values:
+                code, btype = self.expr(value)
+                if btype != "bool":
+                    raise UnsupportedDraft("unsupported boolean operand")
+                parts.append(code)
+            return "(" + f" {op} ".join(parts) + ")", "bool"
+        if isinstance(node, ast.Compare):
+            left_node = node.left
+            chunks = []
+            prev_code, prev_type = self.expr(left_node)
+            for op, comparator in zip(node.ops, node.comparators):
+                sym = self.CMP.get(type(op))
+                if not sym:
+                    raise UnsupportedDraft("unsupported comparison")
+                right_code, right_type = self.expr(comparator)
+                if prev_type != right_type and not ({prev_type, right_type} <= {"i64", "f64"}):
+                    raise UnsupportedDraft("comparison type mismatch")
+                chunks.append(f"({prev_code} {sym} {right_code})")
+                prev_code, prev_type = right_code, right_type
+            return ("(" + " && ".join(chunks) + ")" if len(chunks) > 1 else chunks[0]), "bool"
+        if isinstance(node, ast.IfExp):
+            cond_code, cond_type = self.expr(node.test)
+            if cond_type != "bool":
+                raise UnsupportedDraft("if condition is not bool")
+            a_code, a_type = self.expr(node.body)
+            b_code, b_type = self.expr(node.orelse)
+            if a_type != b_type:
+                raise UnsupportedDraft("if branch type mismatch")
+            return f"(if {cond_code} {{ {a_code} }} else {{ {b_code} }})", a_type
+        if isinstance(node, ast.Call):
+            return self.call(node)
+        raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
+
+    def call(self, node):
+        if isinstance(node.func, ast.Name):
+            name = node.func.id
+            args = [self.expr(arg) for arg in node.args]
+            if name == "len" and len(args) == 1 and args[0][1] == "str":
+                return f"({args[0][0]}.len().to_i64())", "i64"
+            if name == "abs" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code, btype = args[0]
+                return f"(if {code} < 0 {{ (-{code}) }} else {{ {code} }})", btype
+            if name in ("min", "max") and len(args) == 2 and args[0][1] == args[1][1] and args[0][1] in ("i64", "f64", "str"):
+                op = "<" if name == "min" else ">"
+                return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
+            raise UnsupportedDraft(f"unsupported call {name}")
+        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            recv_type = self.types.get(node.func.value.id)
+            if recv_type == "str":
+                method = node.func.attr
+                args = [self.expr(arg) for arg in node.args]
+                simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end"}
+                if method in simple and not args:
+                    return f"({node.func.value.id}.{simple[method]}())", "str"
+                if method in ("startswith", "endswith") and len(args) == 1 and args[0][1] == "str":
+                    fn = "starts_with" if method == "startswith" else "ends_with"
+                    return f"({node.func.value.id}.{fn}({args[0][0]}))", "bool"
+                if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
+                    return f"({node.func.value.id}.replace({args[0][0]}, {args[1][0]}))", "str"
+                raise UnsupportedDraft(f"unsupported string method {method}")
+            raise UnsupportedDraft("unsupported method call")
+        raise UnsupportedDraft("unsupported call")
+
+    def block(self, stmts, final=True):
+        lines = []
+        for index, stmt in enumerate(stmts):
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                continue
+            if isinstance(stmt, ast.Return):
+                if index != len(stmts) - 1 or stmt.value is None:
+                    raise UnsupportedDraft("unsupported return placement")
+                code, btype = self.expr(stmt.value)
+                if btype != self.ret:
+                    raise UnsupportedDraft("return type mismatch")
+                lines.append(("expr", code))
+                return lines
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+                name = stmt.targets[0].id
+                code, btype = self.expr(stmt.value)
+                if name in self.declared:
+                    if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
+                        raise UnsupportedDraft("assignment type mismatch")
+                    lines.append(("stmt", f"{name} = {code}"))
+                else:
+                    self.declared.add(name)
+                    self.types[name] = btype
+                    lines.append(("stmt", f"let {name} = {code}"))
+                continue
+            if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+                name = stmt.target.id
+                if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
+                    raise UnsupportedDraft("unsupported augmented assignment")
+                code, btype = self.expr(stmt.value)
+                left_type = self.types[name]
+                sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(stmt.op)]
+                if left_type == btype and left_type in ("i64", "f64"):
+                    lines.append(("stmt", f"{name} = {name} {sym} {code}"))
+                elif left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
+                    lines.append(("stmt", f"{name} = {name} {sym} {code}"))
+                else:
+                    raise UnsupportedDraft("augmented assignment type mismatch")
+                continue
+            if isinstance(stmt, ast.If) and index == len(stmts) - 1:
+                cond_code, cond_type = self.expr(stmt.test)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("if condition is not bool")
+                body_lines = self.branch(stmt.body)
+                else_lines = self.branch(stmt.orelse)
+                lines.append(("expr", f"if {cond_code} {{\n        {body_lines}\n    }} else {{\n        {else_lines}\n    }}"))
+                return lines
+            raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
+
+    def branch(self, stmts):
+        if len(stmts) == 1 and isinstance(stmts[0], ast.Return) and stmts[0].value is not None:
+            code, btype = self.expr(stmts[0].value)
+            if btype != self.ret:
+                raise UnsupportedDraft("branch return type mismatch")
+            return code
+        if len(stmts) == 1 and isinstance(stmts[0], ast.If):
+            inner = self.block(stmts)
+            return inner[0][1]
+        raise UnsupportedDraft("unsupported branch body")
+
+    def translate(self, node):
+        args = []
+        for param in node.args.args:
+            name = param.arg
+            if name not in self.types:
+                raise UnsupportedDraft("parameter type missing")
+            args.append(f"{name}: {self.types[name]}")
+        body = self.block(node.body)
+        lines = []
+        for kind, text in body:
+            if kind == "stmt":
+                lines.append("    " + text)
+            else:
+                lines.append("    " + text)
+        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {self.ret} {{"
+        return header + "\n" + "\n".join(lines) + "\n}"
+
+
+def find_py_function(project, info):
+    path = project / info["file"]
+    tree = ast.parse(path.read_text(errors="replace"))
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == info["func"] and not isinstance(node, ast.AsyncFunctionDef):
+            return node
+    return None
+
+
+def draft_unit(project, info):
+    if info.get("backend", "python") != "python":
+        return None, "draft supports Python only"
+    if info.get("errors"):
+        return None, "functions with recorded exceptions need manual fails"
+    if info.get("return_type") not in ("i64", "f64", "str", "bool"):
+        return None, "unsupported return type"
+    node = find_py_function(project, info)
+    if node is None:
+        return None, "source function not found"
+    if node.args.vararg or node.args.kwarg or node.args.kwonlyargs or node.args.defaults:
+        return None, "unsupported parameter shape"
+    if len(node.args.args) != len(info["params"]):
+        return None, "parameter count mismatch"
+    type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+    type_map["__fn_name__"] = info["blood_fn"]
+    translator = PyTranslator(type_map, info["return_type"])
+    try:
+        code = translator.translate(node)
+    except UnsupportedDraft as error:
+        return None, error.reason
+    return code, None
+
+
+def cmd_draft(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    if state.get("schema") != SCHEMA:
+        print("draft failed: state schema is old; run transfuse --refresh")
+        return 1
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("draft failed: blood/port.blood missing")
+        return 1
+    port_text = port_path.read_text()
+    drafted = []
+    skipped = []
+    for key in sorted(state["units"]):
+        info = state["units"][key]
+        block = extract_function(port_text, info["blood_fn"])
+        if block is None:
+            skipped.append((key, "function missing from port"))
+            continue
+        if normalize_block(block) != normalize_block(info["stub"]):
+            skipped.append((key, "already implemented"))
+            continue
+        code, reason = draft_unit(project, info)
+        if code is None:
+            skipped.append((key, reason))
+            continue
+        port_text = port_text.replace(block, code, 1)
+        drafted.append(key)
+    port_path.write_text(port_text)
+    if args.json:
+        print(json.dumps({"drafted": drafted, "skipped": dict(skipped)}, indent=2, sort_keys=True))
+    else:
+        print(f"drafted {len(drafted)} units: {', '.join(drafted) if drafted else 'none'}")
+        for key, reason in skipped:
+            print(f"skipped {key}: {reason}")
+        if drafted:
+            print(f"next: review blood/port.blood, then run blood-anything gate {project}")
+    return 0
+
+
+def mutation_candidates(port_text):
+    pairs = [
+        (" == ", " != "), (" != ", " == "), (" <= ", " < "), (" >= ", " > "),
+        (" < ", " <= "), (" > ", " >= "), (" && ", " || "), (" || ", " && "),
+        (" + ", " - "), (" - ", " + "),
+    ]
+    candidates = []
+    for old, new in pairs:
+        start = 0
+        while True:
+            index = port_text.find(old, start)
+            if index < 0:
+                break
+            line = port_text.count("\n", 0, index) + 1
+            mutated = port_text[:index] + new + port_text[index + len(old):]
+            candidates.append((f"line {line}: {old.strip()} -> {new.strip()}", mutated))
+            start = index + len(old)
+    return candidates
+
+
+def cmd_mutate(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    if state.get("schema") != SCHEMA:
+        print("mutate failed: state schema is old; run transfuse --refresh")
+        return 1
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("mutate failed: blood/port.blood missing")
+        return 1
+    port_text = port_path.read_text()
+    unported = unported_units(port_text, state)
+    if unported:
+        print("mutate failed: unported units remain; run gate first")
+        return 1
+    baseline_tests = tests_text(state)
+    candidates = mutation_candidates(port_text)
+    limit = max(1, args.limit)
+    candidates = candidates[:limit]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        blood_dir = root / "blood"
+        shutil.copytree(project / "blood", blood_dir)
+        (blood_dir / "port_tests.blood").write_text(baseline_tests)
+        (blood_dir / "port.blood").write_text(port_text)
+        try:
+            baseline = subprocess.run([blood_bin(), "test"], cwd=blood_dir, capture_output=True, text=True, timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            print("mutate failed: baseline blood test timed out")
+            return 1
+        if baseline.returncode != 0:
+            print("mutate failed: baseline port does not pass recorded tests")
+            return 1
+        survivors = []
+        killed = 0
+        for index, (label, mutated) in enumerate(candidates):
+            (blood_dir / "port.blood").write_text(mutated)
+            try:
+                completed = subprocess.run([blood_bin(), "test"], cwd=blood_dir, capture_output=True, text=True, timeout=args.timeout)
+                if completed.returncode == 0:
+                    survivors.append(label)
+                else:
+                    killed += 1
+            except subprocess.TimeoutExpired:
+                killed += 1
+        report = {
+            "mutants": len(candidates),
+            "total_available": len(mutation_candidates(port_text)),
+            "killed": killed,
+            "survived": len(survivors),
+            "survivors": survivors,
+            "passed": len(survivors) == 0,
+        }
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(f"mutation: {report['killed']}/{report['mutants']} mutants killed, {report['survived']} survived")
+        for label in survivors:
+            print(f"  survivor: {label}")
+    return 0 if report["passed"] else 1
+
+
+def cmd_bench(args):
+    import statistics
+    import time
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    if state.get("schema") != SCHEMA:
+        print("bench failed: state schema is old; run transfuse --refresh")
+        return 1
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("bench failed: blood/port.blood missing")
+        return 1
+    port_text = port_path.read_text()
+    key = args.unit
+    if not key:
+        for candidate in sorted(state["units"]):
+            if state["units"][candidate].get("records") and not state["units"][candidate].get("errors"):
+                key = candidate
+                break
+    if not key or key not in state["units"]:
+        print("bench failed: no benchable unit found; pass --unit module:func")
+        return 1
+    info = state["units"][key]
+    if info.get("errors"):
+        print("bench failed: unit has recorded exceptions; choose a success-only unit")
+        return 1
+    if not info.get("records"):
+        print("bench failed: unit has no recorded cases")
+        return 1
+    block = extract_function(port_text, info["blood_fn"])
+    if block is None or normalize_block(block) == normalize_block(info["stub"]):
+        print("bench failed: unit is still a stub or missing")
+        return 1
+    case = info["records"][0]
+    runs = max(1, args.runs)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        pkg = root / "blood_bench"
+        pkg.mkdir()
+        (pkg / "package.blood").write_text('Package {\n    name: "blood_bench"\n    version: "0.1.0"\n    entry: "blood_bench.main"\n}\n')
+        (pkg / "port.blood").write_text(port_text)
+        args_text = ", ".join(blood_literal(arg) for arg in case["args"])
+        (pkg / "main.blood").write_text(
+            f'namespace blood_bench\n\npub fn main() needs {{ std.sys.Stdio }} fails {{ std.sys.IoError }} {{\n    let value = blood_port.{info["blood_fn"]}({args_text})\n    std.sys.Stdio.write_out("done\\n")?\n}}\n'
+        )
+        build_start = time.perf_counter()
+        try:
+            built = subprocess.run([blood_bin(), "build"], cwd=pkg, capture_output=True, text=True, timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            print("bench failed: blood build timed out")
+            return 1
+        build_ms = (time.perf_counter() - build_start) * 1000
+        if built.returncode != 0:
+            print((built.stdout + built.stderr).strip()[-1500:])
+            print("bench failed: blood build did not compile")
+            return 1
+        binary = pkg / "blood_bench"
+        if not binary.exists():
+            print("bench failed: compiled binary not found")
+            return 1
+        blood_times = []
+        for _ in range(runs):
+            start = time.perf_counter()
+            subprocess.run([str(binary)], cwd=pkg, capture_output=True, text=True, timeout=args.timeout)
+            blood_times.append((time.perf_counter() - start) * 1000)
+        original_times = []
+        backend = info.get("backend", "python")
+        if backend == "python":
+            runner = root / "orig.py"
+            runner.write_text(
+                "import importlib.util, json, sys\n"
+                f"spec = importlib.util.spec_from_file_location('benchmod', {str((project / info['file']).resolve())!r})\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                f"fn = getattr(mod, {info['func']!r})\n"
+                f"args = json.loads({json.dumps(case['args'])})\n"
+                "fn(*args)\n"
+            )
+            original_cmd = [sys.executable, str(runner)]
+            original_cwd = project
+        elif backend == "js":
+            runner = root / "orig.mjs"
+            func = info["func"]
+            runner.write_text(
+                f"import {{ pathToFileURL }} from 'node:url';\n"
+                f"const mod = await import(pathToFileURL({json.dumps(str((project / info['file']).resolve()))}).href);\n"
+                f"mod[{json.dumps(func)}](...{json.dumps(case['args'])});\n"
+            )
+            original_cmd = [shutil.which("node") or "node", str(runner)]
+            original_cwd = project
+        else:
+            command = state_adapter_command(project, state)
+            if not command:
+                print("bench failed: adapter command missing")
+                return 1
+            original_cmd = command + ["call"]
+            original_cwd = project
+        for _ in range(runs):
+            start = time.perf_counter()
+            if backend == "adapter":
+                line = json.dumps({"id": 0, "key": key, "args": case["args"]}) + "\n"
+                subprocess.run(original_cmd, cwd=original_cwd, input=line, capture_output=True, text=True, timeout=args.timeout)
+            else:
+                subprocess.run(original_cmd, cwd=original_cwd, capture_output=True, text=True, timeout=args.timeout)
+            original_times.append((time.perf_counter() - start) * 1000)
+        original_ms = statistics.median(original_times)
+        blood_ms = statistics.median(blood_times)
+        report = {
+            "unit": key,
+            "backend": backend,
+            "runs": runs,
+            "original_ms": round(original_ms, 3),
+            "blood_ms": round(blood_ms, 3),
+            "build_ms": round(build_ms, 1),
+            "speedup": round(original_ms / blood_ms, 2) if blood_ms else None,
+            "note": "includes process startup; compare calls separately for small functions",
+        }
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(f"bench {key}: original {report['original_ms']} ms, blood {report['blood_ms']} ms, speedup {report['speedup']}x, build {report['build_ms']} ms ({runs} runs)")
+    return 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -1454,6 +2174,34 @@ def main(argv=None):
     status.add_argument("project")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
+    coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
+    coverage.add_argument("project")
+    coverage.add_argument("--json", action="store_true")
+    fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
+    fuzz.add_argument("project")
+    fuzz.add_argument("--cases", type=int, default=64)
+    fuzz.add_argument("--seed", type=int, default=0)
+    fuzz.add_argument("--timeout", type=float, default=120)
+    fuzz.add_argument("--json", action="store_true")
+    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python functions")
+    draft.add_argument("project")
+    draft.add_argument("--json", action="store_true")
+    mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
+    mutate.add_argument("project")
+    mutate.add_argument("--limit", type=int, default=20)
+    mutate.add_argument("--timeout", type=float, default=120)
+    mutate.add_argument("--json", action="store_true")
+    bench = sub.add_parser("bench", help="compare process time of the original and the Blood port")
+    bench.add_argument("project")
+    bench.add_argument("--unit")
+    bench.add_argument("--runs", type=int, default=5)
+    bench.add_argument("--timeout", type=float, default=120)
+    bench.add_argument("--json", action="store_true")
+    mcp = sub.add_parser("mcp", help="run the MCP stdio server")
+    mcp.set_defaults(command="mcp")
+    setup = sub.add_parser("setup", help="install the agent skill and print MCP config")
+    setup.add_argument("project")
+    setup.add_argument("--write", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -1474,6 +2222,20 @@ def main(argv=None):
         return cmd_status(args)
     if args.command == "context":
         return cmd_context(args)
+    if args.command == "coverage":
+        return cmd_coverage(args)
+    if args.command == "fuzz":
+        return cmd_fuzz(args)
+    if args.command == "draft":
+        return cmd_draft(args)
+    if args.command == "mutate":
+        return cmd_mutate(args)
+    if args.command == "bench":
+        return cmd_bench(args)
+    if args.command == "mcp":
+        return cmd_mcp(args)
+    if args.command == "setup":
+        return cmd_setup(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
