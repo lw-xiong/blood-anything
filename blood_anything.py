@@ -4770,7 +4770,37 @@ def cmd_draft(args):
     return 0
 
 
+def mutable_positions(port_text):
+    mask = [True] * len(port_text)
+    index = 0
+    while index < len(port_text):
+        ch = port_text[index]
+        if ch in ('"', "'"):
+            quote = ch
+            mask[index] = False
+            index += 1
+            while index < len(port_text):
+                mask[index] = False
+                if port_text[index] == "\\" and index + 1 < len(port_text):
+                    mask[index + 1] = False
+                    index += 2
+                    continue
+                if port_text[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if port_text.startswith("//", index):
+            while index < len(port_text) and port_text[index] != "\n":
+                mask[index] = False
+                index += 1
+            continue
+        index += 1
+    return mask
+
+
 def mutation_candidates(port_text):
+    mask = mutable_positions(port_text)
     pairs = [
         (" == ", " != "), (" != ", " == "), (" <= ", " < "), (" >= ", " > "),
         (" < ", " <= "), (" > ", " >= "), (" && ", " || "), (" || ", " && "),
@@ -4783,6 +4813,9 @@ def mutation_candidates(port_text):
             index = port_text.find(old, start)
             if index < 0:
                 break
+            if not all(mask[index:index + len(old)]):
+                start = index + len(old)
+                continue
             line = port_text.count("\n", 0, index) + 1
             mutated = port_text[:index] + new + port_text[index + len(old):]
             candidates.append((f"line {line}: {old.strip()} -> {new.strip()}", mutated))
