@@ -5,7 +5,7 @@
 **Move any code into Blood, verified against the original.**
 
 [![CI](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml/badge.svg)](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/lw-xiong/blood-anything?color=c1121f)](https://github.com/lw-xiong/blood-anything/releases)
+[![Version](https://img.shields.io/badge/version-v0.2.0-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-c1121f)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
 [![Blood 0.0.25](https://img.shields.io/badge/blood-0.0.25-c1121f)](https://github.com/anomalyco/blood)
@@ -19,8 +19,6 @@
 **Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python and JavaScript work out of the box. Any other language plugs in through a small JSON adapter, including Go, Rust, C, and Zig.
 
 The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run.
-
-**Status:** actively maintained. Latest release: v0.2.0 (December 2026).
 
 ## Two modes
 
@@ -210,10 +208,6 @@ No. The tool records cases, generates stubs and tests, and runs the gate by itse
 ### How does Blood Anything compare with other blood-anything projects?
 
 It is smaller and dependency-free, supports any language through a uniform adapter protocol, and focuses on a provenance-first gate: source hashes, authoritative tests, exception replay, and held-out inputs. Projects like vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood and srsjony/blood-anything offer more built-in languages, auto-translation, FFI bridges, or MCP.
-
-### Is Blood Anything actively maintained?
-
-Yes. The latest release is v0.2.0 (December 2026). Releases are built by GitHub Actions, and CI tests Linux and macOS on every change.
 
 ### Is Blood Anything affiliated with Anomaly?
 

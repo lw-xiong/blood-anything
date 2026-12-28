@@ -7,8 +7,6 @@ Blood Anything is an open source CLI that moves code into Blood, the systems pro
 
 Blood Anything is an independent project. It is not affiliated with Anomaly.
 
-Status: actively maintained. Latest release: v0.2.0 (December 2026).
-
 ## Links
 
 - Website: https://lw-xiong.github.io/blood-anything/
