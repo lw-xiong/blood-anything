@@ -674,12 +674,46 @@ const SAMPLES = {
   bool: [true, false]
 };
 const TYPES = ["i64", "str", "bool", "f64"];
+const LIST_TYPES = ["list<i64>", "list<str>", "list<bool>", "list<f64>"];
+const LIST_SAMPLES = {
+  "list<i64>": [[], [0], [1, 0]],
+  "list<str>": [[], ["a"], ["b", "a"]],
+  "list<bool>": [[], [true], [false, true]],
+  "list<f64>": [[], [0.5], [-1.5, 0.25]]
+};
+function samplesFor(type) {
+  return SAMPLES[type] || LIST_SAMPLES[type];
+}
 
 function scalar(value) {
   if (typeof value === "boolean") return { value, type: "bool" };
   if (typeof value === "number") return Number.isFinite(value) ? { value, type: Number.isInteger(value) ? "i64" : "f64" } : null;
   if (typeof value === "string") return { value, type: "str" };
   return null;
+}
+
+function classify(value) {
+  const s = scalar(value);
+  if (s) return s;
+  if (!Array.isArray(value)) return null;
+  if (value.length === 0) return { value, type: "list<unknown>" };
+  const inner = scalar(value[0]);
+  if (!inner) return null;
+  for (const item of value) {
+    const t = scalar(item);
+    if (!t || t.type !== inner.type) return null;
+  }
+  return { value, type: `list<${inner.type}>` };
+}
+
+function inferType(arg) {
+  const s = scalar(arg);
+  if (s) return s.type;
+  if (!Array.isArray(arg)) return null;
+  if (arg.length === 0) return "list<unknown>";
+  const inner = inferType(arg[0]);
+  if (!inner || inner.startsWith("list<") || inner.startsWith("map<")) return null;
+  return arg.every((item) => inferType(item) === inner) ? `list<${inner}>` : null;
 }
 
 function cartesian(lists, cap = 24) {
@@ -698,13 +732,13 @@ function cartesian(lists, cap = 24) {
 
 function homogeneousGroups(arity) {
   if (arity === 0) return [{ types: [], args: [[]] }];
-  return TYPES.map((type) => ({ types: Array(arity).fill(type), args: cartesian(Array(arity).fill(SAMPLES[type])) }));
+  return TYPES.concat(LIST_TYPES).map((type) => ({ types: Array(arity).fill(type), args: cartesian(Array(arity).fill(samplesFor(type))) }));
 }
 
 function typedGroups(arity, hints) {
   if (!Array.isArray(hints) || hints.length !== arity) return null;
-  if (!hints.every((type) => TYPES.includes(type))) return null;
-  return [{ types: hints.slice(), args: cartesian(hints.map((type) => SAMPLES[type])) }];
+  if (!hints.every((type) => typeof type === "string" && samplesFor(type))) return null;
+  return [{ types: hints.slice(), args: cartesian(hints.map((type) => samplesFor(type))) }];
 }
 
 function mixedGroups(arity) {
@@ -742,7 +776,7 @@ function runGroup(value, group, extraCases) {
       errors.push({ args, error: kind });
       continue;
     }
-    const s = scalar(result);
+    const s = classify(result);
     if (!s) {
       skipped++;
       continue;
@@ -775,8 +809,8 @@ for (const entry of config.entries) {
     };
     if (config.samples === false) {
       if (extra.length) {
-        const hints = entry.typeHints && entry.typeHints[name];
-        const types = Array.isArray(hints) && hints.length === arity ? hints.slice() : extra[0].map((arg) => (typeof arg === "boolean" ? "bool" : typeof arg === "number" ? (Number.isInteger(arg) ? "i64" : "f64") : "str"));
+        const hints = (entry.argTypes && entry.argTypes[name]) || (entry.typeHints && entry.typeHints[name]);
+        const types = Array.isArray(hints) && hints.length === arity ? hints.slice() : extra[0].map(inferType);
         const result = runGroup(value, { types, args: extra }, []);
         units[name] = { records: result.records, errors: result.errors, skipped: result.skipped, arity, arg_types: types };
       }
@@ -788,7 +822,7 @@ for (const entry of config.entries) {
     if (!best || !best.records.length) {
       for (const group of homogeneousGroups(arity)) {
         keepBest(runGroup(value, group, extra));
-        if (best && best.records.length) break;
+        if (best && best.records.length >= 2) break;
       }
     }
     if (!best || !best.records.length) {
@@ -802,7 +836,7 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def record_js_units(project, extra, timeout=60, only=None, samples=True):
+def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_types=None):
     files = discover_js_units(project)
     if not files:
         return {}, {}
@@ -818,7 +852,12 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
             if not names:
                 continue
             only_names = names
-        entries.append({"key": file_unit["key"], "path": str((project / file_unit["file"]).resolve()), "extra": extra, "only": only_names, "typeHints": ts_type_hints(project, file_unit)})
+        types_map = {}
+        prefix = file_unit["module"] + ":"
+        for key, types in (arg_types or {}).items():
+            if key.startswith(prefix):
+                types_map[key[len(prefix):]] = types
+        entries.append({"key": file_unit["key"], "path": str((project / file_unit["file"]).resolve()), "extra": extra, "only": only_names, "typeHints": ts_type_hints(project, file_unit), "argTypes": types_map})
     if not entries:
         return {}, {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -844,7 +883,7 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
                 continue
             arity = data.get("arity", len(data.get("arg_types") or []))
             raw_types = data.get("arg_types")
-            if not (isinstance(raw_types, list) and len(raw_types) == arity and all(t in ("i64", "f64", "str", "bool") for t in raw_types)):
+            if not (isinstance(raw_types, list) and len(raw_types) == arity and all(isinstance(t, str) and generic_type_supported(t) for t in raw_types)):
                 raw_types = None
             records = []
             errors = []
@@ -908,6 +947,15 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True):
                 reasons[key] = "no scalar results"
                 continue
             return_types = {record["result_type"] for record in records}
+            unknown_types = ("list<unknown>", "map<unknown>")
+            explicit_types = {rt for rt in return_types if rt not in unknown_types}
+            if len(explicit_types) == 1:
+                concrete = next(iter(explicit_types))
+                if all(rt in unknown_types or rt == concrete for rt in return_types):
+                    for record in records:
+                        if record["result_type"] in unknown_types:
+                            record["result_type"] = concrete
+                    return_types = {concrete}
             if return_types <= {"i64", "f64"} and "f64" in return_types:
                 for record in records:
                     if record["result_type"] == "i64":
@@ -1787,7 +1835,7 @@ def collect_heldout(project, state, extra, timeout):
         found, _reasons = record_python_units(project, py_units, sub_extra, timeout, samples=False)
         infos.update(found)
     if js_keys:
-        found, _reasons = record_js_units(project, {k: extra[k] for k in js_keys}, timeout, only=js_keys, samples=False)
+        found, _reasons = record_js_units(project, {k: extra[k] for k in js_keys}, timeout, only=js_keys, samples=False, arg_types={k: state["units"][k].get("arg_types") or [] for k in js_keys})
         for key, info in found.items():
             if key in js_keys:
                 infos[key] = info
