@@ -141,8 +141,8 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything context <project>` prints JSON with signatures, cases, coverage, stale units, and stubs remaining.
 - `blood-anything gate --json` returns failures, held-out count, and stale list for retry loops.
 - `blood-anything scan --json` lists candidates without executing the project.
-- `blood-anything mcp` serves `scan`, `context`, `gate`, `status`, `coverage`, `draft`, and `mutate` over MCP stdio with zero dependencies.
-- `blood-anything setup <project> --write` installs the skill under `.agents/skills/blood-anything/` and writes `.mcp.json`.
+- `blood-anything mcp` serves `scan`, `context`, `gate`, `status`, `coverage`, `draft`, `mutate`, `bridge`, `contracts` and `fuzz` over MCP stdio with zero dependencies.
+- `blood-anything setup <project> --write` installs the agent skill under `.agents/skills/blood-anything/` and writes `.mcp.json`.
 - Every generated project gets `blood/AGENTS.md` with the exact agent loop.
 - `docs/agents.md` explains the loop; `docs/adapters.md` explains how to add a language.
 - This repository ships `AGENTS.md` and an agent skill at `skills/blood-anything/SKILL.md`.
