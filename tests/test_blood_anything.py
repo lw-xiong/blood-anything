@@ -1652,6 +1652,20 @@ class FeatureTests(unittest.TestCase):
                 self.assertEqual(ba.main(["context", str(project)]), 0)
             self.assertEqual(json.loads(buf.getvalue()), payload)
 
+    def test_load_state_rejects_corrupt_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state_path = project / ".blood-anything/state.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text("{broken")
+            with self.assertRaises(SystemExit) as ctx:
+                ba.load_state(project)
+            self.assertIn("not valid JSON", str(ctx.exception))
+            state_path.write_text("[1, 2]")
+            with self.assertRaises(SystemExit) as ctx:
+                ba.load_state(project)
+            self.assertIn("JSON object", str(ctx.exception))
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
