@@ -78,8 +78,13 @@ _BLOOD_VERSION_CACHE = {}
 
 def blood_version():
     binary = blood_bin()
-    if binary in _BLOOD_VERSION_CACHE:
-        return _BLOOD_VERSION_CACHE[binary]
+    try:
+        stat = os.stat(binary)
+        cache_key = (binary, stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        cache_key = (binary, None, None)
+    if cache_key in _BLOOD_VERSION_CACHE:
+        return _BLOOD_VERSION_CACHE[cache_key]
     try:
         completed = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -88,7 +93,7 @@ def blood_version():
     if not match:
         raise RuntimeError("could not determine Blood compiler version from `blood --version`")
     version = ".".join(match.groups())
-    _BLOOD_VERSION_CACHE[binary] = version
+    _BLOOD_VERSION_CACHE[cache_key] = version
     return version
 
 
