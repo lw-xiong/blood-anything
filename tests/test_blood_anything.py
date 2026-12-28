@@ -201,11 +201,13 @@ else:
             adapter.parent.mkdir(parents=True)
             adapter.write_text(adapter_src)
             adapter.chmod(0o755)
-            infos, reasons = ba.record_generic(project, ba.adapter_command(project), {})
+            infos, reasons = ba.record_generic(project, ba.adapter_command(project), {"app:swap": [[[5, "x"]], ["bad", 1]]})
             self.assertIn("app:swap", infos, reasons)
             info = infos["app:swap"]
             self.assertEqual(info["return_type"], "tuple<i64, str>")
-            self.assertEqual(info["records"][0]["result"], (0, ""))
+            self.assertIn({"args": [(0, "")], "result": (0, ""), "result_type": "tuple<i64, str>"}, info["records"])
+            self.assertIn({"args": [(5, "x")], "result": (5, "x"), "result_type": "tuple<i64, str>"}, info["records"])
+            self.assertFalse(any(record["args"] == ["bad", 1] for record in info["records"]))
             state = {"mode": "transfuse", "units": {}}
             ba.prepare(project, state, info, info)
             (project / "blood/port.blood").write_text(
