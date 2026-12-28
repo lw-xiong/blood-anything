@@ -40,7 +40,7 @@ Write one JSON line per request to stdout, in any order:
 {"id": 1, "ok": false, "error": "ZeroDivisionError"}
 ```
 
-`ok: true` requires `value` to be a JSON value matching the declared `returns` type (scalar, list or map). `ok: false` with an `error` string is recorded as an exception case; generated Blood tests assert the port raises `PortError.Failed { kind: "<error>" }`. A missing response for a request is counted as skipped.
+`ok: true` requires `value` to be a JSON value matching the declared `returns` type (scalar, list, map or tuple). Arguments and extra `--inputs` cases whose JSON value does not match the declared parameter type are skipped before calling the adapter; tuple arguments arrive as JSON arrays. `ok: false` with an `error` string is recorded as an exception case; generated Blood tests assert the port raises `PortError.Failed { kind: "<error>" }`. A missing response for a request is counted as skipped.
 
 ## How Blood Anything uses it
 
