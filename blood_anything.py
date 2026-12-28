@@ -1222,6 +1222,19 @@ def record_unit(project, unit, extra, samples=True):
                 if len(combos) > 24:
                     step = max(1, len(combos) // 24)
                     combos = combos[::step][:24]
+                defaults = []
+                for index, param in enumerate(params):
+                    default = param.default
+                    if default is inspect.Parameter.empty or not safe_value(default):
+                        continue
+                    if index < len(choice) and type_name(default) == choice[index]:
+                        defaults.append((index, default))
+                if defaults and combos:
+                    extra_combos = []
+                    for base in combos[:4]:
+                        for index, default in defaults:
+                            extra_combos.append(base[:index] + (default,) + base[index + 1:])
+                    combos.extend(extra_combos)
             else:
                 combos = [()]
         else:
