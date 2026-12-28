@@ -15,7 +15,7 @@ Recording runs in a subprocess worker, so a hang or crash in the target project 
 | `str` | `str` | empty, short, with punctuation, padded |
 | `bool` | `bool` | true, false |
 
-If a function has no annotations, Blood Anything tries scalar, list and map argument type candidates, including mixed two-argument pairs, and keeps the highest-scoring signatures rather than stopping at a single accidental success.
+If a function has no annotations, Blood Anything tries scalar, list and map argument type candidates, including mixed two-argument pairs, and keeps the highest-scoring signatures rather than stopping at a single accidental success. Integers outside the signed 64-bit range and non-finite floats are not recorded, so generated Blood literals always fit their types.
 
 Successful scalar returns become recorded cases. Raised exceptions become error cases keyed by exception class name (`ZeroDivisionError`, `ValueError`, and so on). Non-scalar returns and unsupported strings with control characters are skipped and counted.
 
