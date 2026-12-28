@@ -183,6 +183,39 @@ else:
             (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_sum(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
             self.assertEqual(ba.run_gate(project, state), 0)
 
+    def test_generic_tuple_arguments_and_returns(self):
+        adapter_src = """#!/usr/bin/env python3
+import json
+import sys
+
+if sys.argv[1] == "list":
+    print(json.dumps({"units": [{"key": "app:swap", "module": "app", "func": "swap", "file": "app.rs", "params": [{"name": "pair", "type": "tuple<i64, str>"}], "returns": "tuple<i64, str>"}]}))
+else:
+    for line in sys.stdin:
+        req = json.loads(line)
+        print(json.dumps({"id": req["id"], "ok": True, "value": req["args"][0]}))
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            adapter = project / ".blood-anything/adapter"
+            adapter.parent.mkdir(parents=True)
+            adapter.write_text(adapter_src)
+            adapter.chmod(0o755)
+            infos, reasons = ba.record_generic(project, ba.adapter_command(project), {})
+            self.assertIn("app:swap", infos, reasons)
+            info = infos["app:swap"]
+            self.assertEqual(info["return_type"], "tuple<i64, str>")
+            self.assertEqual(info["records"][0]["result"], (0, ""))
+            state = {"mode": "transfuse", "units": {}}
+            ba.prepare(project, state, info, info)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_swap(pair: (i64, str)) -> (i64, str) {\n"
+                "    (pair.0, pair.1.clone())\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_generic_extra_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
