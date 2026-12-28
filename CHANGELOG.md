@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
+### feat: surpass combined migration features
+
+- Added auto-drafted Python-to-Blood translation (`draft`), mutation testing (`mutate`), seeded fuzzing through `fuzz`, coverage reporting (`coverage`), a dependency-free MCP stdio server (`mcp`), and agent setup (`setup`).
+- Added `.changes/` fragment workflow and release script so PRs never edit `CHANGELOG.md`.
+- Verified with the unit test suite, the built-in selftest, and the Python, JavaScript and Go demo gates.
+
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
@@ -41,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.1...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
+[0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
