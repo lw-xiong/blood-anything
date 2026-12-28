@@ -2582,6 +2582,30 @@ class PyTranslator:
             self.types = saved_types
             self.declared = saved_declared
 
+    def iter_expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
+            args = node.args
+            if len(args) == 1:
+                start_code = "0"
+                stop_code, stop_type = self.expr(args[0])
+            elif len(args) in (2, 3):
+                start_code, start_type = self.expr(args[0])
+                stop_code, stop_type = self.expr(args[1])
+                if start_type != "i64":
+                    raise UnsupportedDraft("range start must be i64")
+                if len(args) == 3:
+                    if not (isinstance(args[2], ast.Constant) and args[2].value == 1):
+                        raise UnsupportedDraft("only range step 1 is supported")
+            else:
+                raise UnsupportedDraft("unsupported range call")
+            if stop_type != "i64":
+                raise UnsupportedDraft("range bound must be i64")
+            return f"{start_code}..{stop_code}", "i64"
+        iter_code, iter_type = self.expr(node)
+        if not (isinstance(iter_type, str) and iter_type.startswith("list<") and iter_type.endswith(">")):
+            raise UnsupportedDraft("unsupported for iterable")
+        return iter_code, iter_type[5:-1]
+
     def for_text(self, stmt):
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
@@ -2589,32 +2613,46 @@ class PyTranslator:
         saved_types = dict(self.types)
         saved_declared = set(self.declared)
         try:
-            if isinstance(stmt.iter, ast.Call) and isinstance(stmt.iter.func, ast.Name) and stmt.iter.func.id == "range":
-                args = stmt.iter.args
-                if len(args) == 1:
-                    start_code = "0"
-                    stop_code, stop_type = self.expr(args[0])
-                elif len(args) in (2, 3):
-                    start_code, start_type = self.expr(args[0])
-                    stop_code, stop_type = self.expr(args[1])
-                    if start_type != "i64":
-                        raise UnsupportedDraft("range start must be i64")
-                    if len(args) == 3:
-                        if not (isinstance(args[2], ast.Constant) and args[2].value == 1):
-                            raise UnsupportedDraft("only range step 1 is supported")
-                else:
-                    raise UnsupportedDraft("unsupported range call")
-                if stop_type != "i64":
-                    raise UnsupportedDraft("range bound must be i64")
-                self.types[target] = "i64"
-                body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
-                return f"for {target} in {start_code}..{stop_code} {{\n{body}\n}}"
-            iter_code, iter_type = self.expr(stmt.iter)
-            if not (iter_type.startswith("list<") and iter_type.endswith(">")):
-                raise UnsupportedDraft("unsupported for iterable")
-            self.types[target] = iter_type[5:-1]
+            bounds, target_type = self.iter_expr(stmt.iter)
+            self.types[target] = target_type
             body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
-            return f"for {target} in {iter_code} {{\n{body}\n}}"
+            return f"for {target} in {bounds} {{\n{body}\n}}"
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+
+    def listcomp_return(self, node):
+        if len(node.generators) != 1:
+            raise UnsupportedDraft("only single-generator comprehensions are supported")
+        gen = node.generators[0]
+        if gen.is_async or not isinstance(gen.target, ast.Name):
+            raise UnsupportedDraft("unsupported comprehension target")
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            bounds, target_type = self.iter_expr(gen.iter)
+            self.types[gen.target.id] = target_type
+            conditions = []
+            for condition in gen.ifs:
+                cond_code, cond_type = self.expr(condition)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("comprehension condition is not bool")
+                conditions.append(f"({cond_code})")
+            code, btype = self.expr(node.elt)
+            if btype.startswith("map<"):
+                raise UnsupportedDraft("map comprehension is unsupported")
+            result_type = f"list<{btype}>"
+            if result_type != self.ret:
+                raise UnsupportedDraft("return type mismatch")
+            pushed = f"{code}.clone()" if isinstance(node.elt, ast.Name) and (btype == "str" or btype.startswith("list<")) else code
+            body = f"out.push({pushed})"
+            if conditions:
+                body = f"if {' && '.join(conditions)} {{\n    {body}\n}}"
+            return [
+                ("stmt", f"let out = Vec.new<{blood_type(btype)}>()"),
+                ("stmt", f"for {gen.target.id} in {bounds} {{\n    {body}\n}}"),
+                ("expr", "out"),
+            ]
         finally:
             self.types = saved_types
             self.declared = saved_declared
@@ -2629,6 +2667,9 @@ class PyTranslator:
             if isinstance(stmt, ast.Return):
                 if index != len(stmts) - 1 or stmt.value is None:
                     raise UnsupportedDraft("unsupported return placement")
+                if isinstance(stmt.value, ast.ListComp):
+                    lines.extend(self.listcomp_return(stmt.value))
+                    return lines
                 code, btype = self.expr(stmt.value)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")

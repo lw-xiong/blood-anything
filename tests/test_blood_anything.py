@@ -734,6 +734,27 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_list_comprehensions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def double_squares(xs: list[int]) -> list[int]:\n    return [x * x for x in xs]\n\n"
+                "def even_doubles(xs: list[int]) -> list[int]:\n    return [x * 2 for x in xs if x % 2 == 0]\n\n"
+                "def countdown_list(n: int) -> list[int]:\n    return [i + 1 for i in range(n)]\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:countdown_list", "app:double_squares", "app:even_doubles"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_while_loops(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
