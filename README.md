@@ -185,7 +185,7 @@ blood-anything gate examples/godemo
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter); `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
 - **MCP server**: `mcp` speaks JSON-RPC over stdio and exposes the main commands as tools.
 - `--inputs cases.json` adds your own argument lists: `{"module:func": [[arg1, arg2], ...]}`.
-- Python keyword-only parameters record and replay positionally in Blood; class methods record and gate but stay manual ports (not drafted). Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
+- Python keyword-only parameters record and replay positionally in Blood. Static and class methods draft like functions (the implicit first parameter is dropped); instance methods draft only when their body avoids instance state such as `self.base`. Variadic parameters, constructors with required arguments, and instance methods on classes without a no-argument constructor are skipped.
 
 Not yet: tuple arguments, constructors with required arguments, nested collections and non-string map keys, async functions, string APIs in drafts, bridges for maps or non-numeric lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
