@@ -519,6 +519,9 @@ def generic_type_supported(btype):
         return btype[5:-1] in ("i64", "f64", "str", "bool")
     if isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
         return btype[9:-1] in ("i64", "f64", "str", "bool")
+    parts = tuple_parts(btype)
+    if parts is not None:
+        return len(parts) >= 2 and all(part in ("i64", "f64", "str", "bool") for part in parts)
     return False
 
 
@@ -601,11 +604,13 @@ def record_generic(project, adapter, extra, only=None, keys=None, samples=True, 
                     skipped += 1
                 continue
             value = response.get("value")
+            expected = unit.get("return_type")
+            if isinstance(expected, str) and tuple_parts(expected) is not None and isinstance(value, list) and len(value) == len(tuple_parts(expected)):
+                value = tuple(value)
             rtype = type_name(value)
             if rtype is None or not safe_value(value):
                 skipped += 1
                 continue
-            expected = unit.get("return_type")
             if expected and rtype != expected:
                 if expected == "f64" and rtype == "i64":
                     value = float(value)
