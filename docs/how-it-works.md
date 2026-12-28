@@ -36,7 +36,7 @@ You can add your own cases with `--inputs cases.json`:
 }
 ```
 
-Passing `--inputs` also refreshes existing units with the new cases.
+Passing `--inputs` also refreshes existing units with the new cases. The file must be a JSON object mapping unit keys to lists of argument lists; malformed JSON or wrong shapes exit with a message naming the file.
 
 ## JavaScript
 
