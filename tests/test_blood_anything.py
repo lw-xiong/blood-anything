@@ -764,6 +764,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_string_maps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def get_name(m: dict[str, str], key: str, default: str) -> str:\n    return m.get(key, default)\n\n"
+                "def make_map() -> dict[str, str]:\n    return {\"a\": \"x\", \"b\": \"y\"}\n\n"
+                "def empty_map() -> dict[str, str]:\n    return {}\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:empty_map", "app:get_name", "app:make_map"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:empty_map", "app:get_name", "app:make_map"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_class_methods_record_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

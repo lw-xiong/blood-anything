@@ -2530,6 +2530,8 @@ class PyTranslator:
                     default_code, default_type = self.expr(node.args[1])
                     if default_type != inner:
                         raise UnsupportedDraft("map default type mismatch")
+                    if inner == "str" and not isinstance(node.args[1], ast.Constant):
+                        default_code = f"{default_code}.clone()"
                     return f"({node.func.value.id}.get({key_code}) ?? {default_code})", inner
                 raise UnsupportedDraft(f"unsupported map method {method}")
             if recv_type == "str":
@@ -2749,13 +2751,15 @@ class PyTranslator:
                         if key_type != "str":
                             raise UnsupportedDraft("map key must be str")
                         val_code, val_type = self.expr(value_node)
-                        if val_type not in ("i64", "f64", "bool"):
+                        if val_type not in ("i64", "f64", "bool", "str"):
                             raise UnsupportedDraft("unsupported map value type in draft")
                         if inner is None:
                             inner = val_type
                         elif inner != val_type:
                             raise UnsupportedDraft("map value type mismatch")
-                        entries.append((key_code, val_code))
+                        key_value = f"{key_code}.clone()" if key_type == "str" and not isinstance(key_node, ast.Constant) else key_code
+                        item_value = f"{val_code}.clone()" if val_type == "str" and not isinstance(value_node, ast.Constant) else val_code
+                        entries.append((key_value, item_value))
                     if inner is not None and inner != expected_inner:
                         raise UnsupportedDraft("return type mismatch")
                     if not entries:
@@ -3880,7 +3884,7 @@ def draft_unit(project, info):
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
     list_return = isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool")
-    map_return = isinstance(return_type, str) and return_type.startswith("map<str, ") and return_type.endswith(">") and return_type[9:-1] in ("i64", "f64", "bool")
+    map_return = isinstance(return_type, str) and return_type.startswith("map<str, ") and return_type.endswith(">") and return_type[9:-1] in ("i64", "f64", "bool", "str")
     if not (return_type in ("i64", "f64", "str", "bool") or list_return or map_return):
         return None, "unsupported return type"
     if backend == "python":
