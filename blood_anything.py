@@ -1106,13 +1106,55 @@ def prepare(project, state, unit, info):
     write_tests(project, state)
 
 
+def function_body_index(text, start):
+    i = start
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            i += 1
+            while i < len(text):
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    break
+                i += 1
+        elif ch == "/" and i + 1 < len(text) and text[i + 1] == "/":
+            newline = text.find("\n", i)
+            i = len(text) if newline < 0 else newline
+            continue
+        elif text.startswith("ensures", i) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) and (i + 7 >= len(text) or not (text[i + 7].isalnum() or text[i + 7] == "_")):
+            brace = text.find("{", i + 7)
+            if brace < 0:
+                return -1
+            depth = 0
+            j = brace
+            while j < len(text):
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        i = j + 1
+                        break
+                j += 1
+            else:
+                return -1
+            continue
+        elif ch == "{":
+            return i
+        i += 1
+    return -1
+
+
 def extract_function(text, name):
     match = re.search(rf"\bpub\s+fn\s+{re.escape(name)}\s*\(", text)
     if not match:
         return None
-    i = text.find("{", match.end())
-    if i < 0:
+    body_start = function_body_index(text, match.end())
+    if body_start < 0:
         return None
+    i = body_start
     depth = 0
     in_str = False
     in_char = False
@@ -1884,6 +1926,99 @@ def cmd_bridge(args):
         print(f"bridged {len(exported)} units: {', '.join(report['exported'])}")
         print(f"library {lib_path}")
         print(f"module {artifact_dir / 'bridge.py'}")
+        for key, reason in skipped.items():
+            print(f"skipped {key}: {reason}")
+    return 0
+
+
+def cmd_contracts(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    if state.get("schema") != SCHEMA:
+        print("contracts failed: state schema is old; run transfuse --refresh")
+        return 1
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("contracts failed: blood/port.blood missing")
+        return 1
+    spec_path = project / STATE_DIR / "contracts.json"
+    if not spec_path.exists():
+        print(f"contracts failed: {spec_path} missing")
+        print('example: {"app:clamp": {"requires": ["a1 <= a2"], "ensures": ["r >= a1 && r <= a2"]}}')
+        return 1
+    try:
+        spec = json.loads(spec_path.read_text())
+    except json.JSONDecodeError as error:
+        print(f"contracts failed: invalid JSON in {spec_path}: {error}")
+        return 1
+    if not isinstance(spec, dict):
+        print("contracts failed: contracts.json must map unit keys to contract objects")
+        return 1
+    port_text = port_path.read_text()
+    applied = []
+    skipped = {}
+
+    def clean_clauses(value):
+        if value is None:
+            return []
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, list):
+            raise UnsupportedDraft("contract clauses must be strings or lists of strings")
+        clauses = []
+        for item in items:
+            if not isinstance(item, str) or not item.strip():
+                raise UnsupportedDraft("empty contract clause")
+            clause = item.strip()
+            if "\n" in clause or "{" in clause or "}" in clause:
+                raise UnsupportedDraft("contract clause cannot contain newlines or braces")
+            clauses.append(clause)
+        return clauses
+
+    for key in sorted(spec):
+        if key not in state["units"]:
+            skipped[key] = "unknown unit"
+            continue
+        info = state["units"][key]
+        if info.get("errors"):
+            skipped[key] = "fails clauses are not supported by contracts"
+            continue
+        entry = spec[key]
+        if not isinstance(entry, dict):
+            skipped[key] = "contract entry must be an object"
+            continue
+        try:
+            requires = clean_clauses(entry.get("requires"))
+            ensures = clean_clauses(entry.get("ensures"))
+        except UnsupportedDraft as error:
+            skipped[key] = error.reason
+            continue
+        if not requires and not ensures:
+            skipped[key] = "no requires or ensures clauses"
+            continue
+        block = extract_function(port_text, info["blood_fn"])
+        if block is None:
+            skipped[key] = "function missing from port"
+            continue
+        body_start = function_body_index(block, 0)
+        if body_start < 0:
+            skipped[key] = "function body not found"
+            continue
+        args_text = ", ".join(f"{name}: {blood_type(btype)}" for name, btype in zip(info["params"], info["arg_types"]))
+        signature = f"pub fn {info['blood_fn']}({args_text}) -> {blood_type(info['return_type'])}"
+        lines = [signature]
+        for clause in requires:
+            lines.append(f"    requires {clause}")
+        if ensures:
+            expression = ensures[0] if len(ensures) == 1 else " && ".join(f"({clause})" for clause in ensures)
+            lines.append(f"    ensures {{ r => {expression} }}")
+        new_block = "\n".join(lines) + "\n" + block[body_start:]
+        port_text = port_text.replace(block, new_block, 1)
+        applied.append(key)
+    port_path.write_text(port_text)
+    if args.json:
+        print(json.dumps({"applied": applied, "skipped": skipped}, indent=2, sort_keys=True))
+    else:
+        print(f"applied contracts to {len(applied)} units: {', '.join(applied) if applied else 'none'}")
         for key, reason in skipped.items():
             print(f"skipped {key}: {reason}")
     return 0
@@ -3518,6 +3653,9 @@ def main(argv=None):
     bridge.add_argument("project")
     bridge.add_argument("--timeout", type=float, default=120)
     bridge.add_argument("--json", action="store_true")
+    contracts = sub.add_parser("contracts", help="apply Blood requires/ensures clauses from .blood-anything/contracts.json")
+    contracts.add_argument("project")
+    contracts.add_argument("--json", action="store_true")
     setup = sub.add_parser("setup", aliases=["setup-agent"], help="install the agent skill and print MCP config")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
@@ -3555,6 +3693,8 @@ def main(argv=None):
         return cmd_mcp(args)
     if args.command == "bridge":
         return cmd_bridge(args)
+    if args.command == "contracts":
+        return cmd_contracts(args)
     if args.command in ("setup", "setup-agent"):
         return cmd_setup(args)
     if args.command == "scan":
