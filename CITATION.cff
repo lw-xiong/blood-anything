@@ -6,7 +6,7 @@ type: software
 authors:
   - family-names: "Kristanto"
     given-names: "Alexander Davin"
-version: 0.2.3
+version: 0.2.4
 date-released: 2026-12-29
 license: MIT
 repository-code: "https://github.com/lw-xiong/blood-anything"
