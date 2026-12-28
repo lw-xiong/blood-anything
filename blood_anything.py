@@ -859,9 +859,16 @@ def record_unit(project, unit, extra, samples=True):
     for param in signature.parameters.values():
         if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
             return None, "variadic parameters"
-        if param.kind is param.KEYWORD_ONLY:
-            return None, "keyword-only parameters"
         params.append(param)
+    kwonly_indices = [index for index, param in enumerate(params) if param.kind is param.KEYWORD_ONLY]
+    positional_count = len(params) - len(kwonly_indices)
+
+    def call_fn(values):
+        if not kwonly_indices:
+            return fn(*values)
+        keywords = {params[index].name: values[index] for index in kwonly_indices}
+        return fn(*values[:positional_count], **keywords)
+
     param_types = [type_from_annotation(param.annotation) for param in params]
     extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
     if not samples:
@@ -874,10 +881,10 @@ def record_unit(project, unit, extra, samples=True):
         inferred = []
         for index, arg in enumerate(first):
             t = type_name(arg)
-            if t == "list<unknown>" and index < len(fallback_types) and str(fallback_types[index]).startswith("list<"):
+            if t in ("list<unknown>", "map<unknown>") and index < len(fallback_types) and str(fallback_types[index]).startswith(t.split("<")[0] + "<"):
                 t = fallback_types[index]
             inferred.append(t)
-        if any(t is None or t == "list<unknown>" for t in inferred):
+        if any(t is None or t in ("list<unknown>", "map<unknown>") for t in inferred):
             return None, "mixed argument types"
         choices = [inferred]
         param_types = inferred
@@ -915,7 +922,7 @@ def record_unit(project, unit, extra, samples=True):
                 continue
             seen.add(key)
             try:
-                result = fn(*args)
+                result = call_fn(args)
             except Exception as exc:
                 kind = type(exc).__name__
                 if safe_str(kind):

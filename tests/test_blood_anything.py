@@ -704,6 +704,21 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:collect", "app:echoes", "app:fixed"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=2), 0)
 
+    def test_python_records_keyword_only_parameters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def weighted(value: int, *, factor: int) -> int:\n    return value * factor\n")
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(infos["app:weighted"]["params"], ["value", "factor"])
+            self.assertEqual(infos["app:weighted"]["arg_types"], ["i64", "i64"])
+            ba.prepare(project, state, units[0], infos[units[0]["key"]])
+            self.assertEqual(infos["app:weighted"]["records"][0]["result"], infos["app:weighted"]["records"][0]["args"][0] * infos["app:weighted"]["records"][0]["args"][1])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_weighted(value: i64, factor: i64) -> i64 {\n    value * factor\n}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_maps_record_gate_and_draft_skip(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
