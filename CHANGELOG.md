@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-29
+
+### feat: draft Python static and class methods
+
+- Python drafts now resolve class methods from source; `@staticmethod` and `@classmethod` methods drop the implicit first parameter and translate supported bodies.
+- Instance methods draft when the body does not touch instance state; `self` attribute access reports a skip reason and remains manual.
+
+### feat: draft Python tuple returns
+
+- Python drafts translate scalar tuple literals on return (`tuple<i64, i64, bool>`, `tuple<i64, str>`, and similar), cloning string parameter elements when needed.
+
+
 ## [0.2.8] - 2026-12-29
 
 ### feat: benchmark map units
@@ -231,7 +243,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.9...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -242,3 +254,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.6]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.6
 [0.2.7]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.7
 [0.2.8]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.8
+[0.2.9]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.9
