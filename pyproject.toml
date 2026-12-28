@@ -17,9 +17,6 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Software Development :: Code Generators",
 ]
-homepage = "https://github.com/lw-xiong/blood-anything"
-repository = "https://github.com/lw-xiong/blood-anything"
-docs = "https://lw-xiong.github.io/blood-anything/"
 
 [project.urls]
 Homepage = "https://lw-xiong.github.io/blood-anything/"
