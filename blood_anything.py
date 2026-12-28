@@ -2070,10 +2070,10 @@ def cmd_bridge(args):
         if info.get("errors"):
             skipped[key] = "recorded exceptions need manual error handling"
             continue
-        bridge_lists = {"list<i64>": "i64", "list<f64>": "f64"}
+        bridge_lists = {"list<i64>": "i64", "list<f64>": "f64", "list<bool>": "bool"}
         types = [info.get("return_type", "")] + list(info.get("arg_types") or [])
         if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists for btype in types):
-            skipped[key] = "C ABI bridge supports i64, f64, bool, str, list<i64> and list<f64> only"
+            skipped[key] = "C ABI bridge supports i64, f64, bool, str, list<i64>, list<f64> and list<bool> only"
             continue
         exported.append(info)
     artifact_dir = project / ".blood-anything"
@@ -2099,7 +2099,7 @@ def cmd_bridge(args):
         '        raise BloodTrapError(f"blood trap {code} in {name}")',
         "",
     ]
-    bridge_lists = {"list<i64>": ("i64", "c_int64"), "list<f64>": ("f64", "c_double")}
+    bridge_lists = {"list<i64>": ("i64", "c_int64"), "list<f64>": ("f64", "c_double"), "list<bool>": ("bool", "c_bool")}
     symbols = []
     for info in exported:
         stub = f"ba_{info['blood_fn']}"

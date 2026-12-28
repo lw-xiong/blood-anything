@@ -1268,6 +1268,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(module.app_scale_all([2.0, 4.0, 6.0]), [1.0, 2.0, 3.0])
             self.assertEqual(len(module.app_double_all(list(range(300)))), 300)
 
+    def test_bridge_exports_bool_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def invert(values: list[bool]) -> list[bool]:\n    return [not v for v in values]\n")
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            ba.prepare(project, state, units[0], infos[units[0]["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_invert(values: Vec<bool>) -> Vec<bool> {\n"
+                "    let out = Vec.new<bool>()\n"
+                "    for v in values {\n        out.push(!v)\n    }\n    out\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            spec = importlib.util.spec_from_file_location("bridge_bool_lists", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_invert([True, False, True]), [False, True, False])
+            self.assertEqual(module.app_invert([]), [])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
