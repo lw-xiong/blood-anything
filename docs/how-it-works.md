@@ -69,6 +69,8 @@ pub enum PortError {
 
 Raise `PortError.Failed { kind: "<kind>" }` with the recorded kind string. Generated success tests use `?`; error tests fail when the port returns normally or raises a different kind.
 
+Generated test titles, arguments and expected strings are embedded as Blood string literals with quotes, backslashes, control characters and `$` escaped (`$` becomes `$$`), so recorded dollar signs stay literal instead of triggering interpolation.
+
 `blood/package.blood` is created with the package name `blood_port`.
 
 ## Gate
