@@ -805,6 +805,45 @@ class FeatureTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.cmd_coverage(argparse.Namespace(project=str(project), json=True)), 0)
 
+    def test_bridge_exports_f64_bool_and_unit_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def scale(x: float) -> float:\n    return x * 2.0\n\n"
+                "def negate(x: bool) -> bool:\n    return not x\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\n"
+                "pub fn app_scale(a0: f64) -> f64 {\n    a0 * 2.0\n}\n\n"
+                "pub fn app_negate(a0: bool) -> bool {\n    !a0\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit="app:add"))
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(buf.getvalue())["exported"], ["app_add"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["exported"]), ["app_add", "app_negate", "app_scale"])
+            spec = importlib.util.spec_from_file_location("bridge_multi", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_add(2, 3), 5)
+            self.assertAlmostEqual(module.app_scale(1.25), 2.5)
+            self.assertFalse(module.app_negate(True))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

@@ -1852,9 +1852,15 @@ def cmd_bridge(args):
         print("bridge failed: blood/port.blood missing")
         return 1
     port_text = port_path.read_text()
+    selected = getattr(args, "unit", None)
+    if selected and selected not in state["units"]:
+        print(f"bridge failed: unknown unit {selected}")
+        return 1
     exported = []
     skipped = {}
     for key in sorted(state["units"]):
+        if selected and key != selected:
+            continue
         info = state["units"][key]
         block = extract_function(port_text, info["blood_fn"])
         if block is None or normalize_block(block) == normalize_block(info["stub"]):
@@ -3959,6 +3965,7 @@ def main(argv=None):
     mcp.set_defaults(command="mcp")
     bridge = sub.add_parser("bridge", help="build a C ABI shared library and Python wrapper for ported functions")
     bridge.add_argument("project")
+    bridge.add_argument("--unit")
     bridge.add_argument("--timeout", type=float, default=120)
     bridge.add_argument("--json", action="store_true")
     contracts = sub.add_parser("contracts", help="apply Blood requires/ensures clauses from .blood-anything/contracts.json")
