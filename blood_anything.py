@@ -2336,42 +2336,7 @@ def cmd_transfuse(args):
 
 def cmd_context(args):
     project = Path(args.project).resolve()
-    state = load_state(project)
-    port_path = project / "blood/port.blood"
-    port_text = port_path.read_text() if port_path.exists() else ""
-    unported = dict(unported_units(port_text, state)) if port_path.exists() else {key: "missing port" for key in state["units"]}
-    stale = stale_units(project, state) if state.get("schema") == SCHEMA else []
-    units = {}
-    for key, info in sorted(state["units"].items()):
-        args_text = ", ".join(f"{name}: {btype}" for name, btype in zip(info.get("params", []), info.get("arg_types", [])))
-        fails = " fails { PortError }" if info.get("errors") else ""
-        units[key] = {
-            "blood_fn": info.get("blood_fn"),
-            "file": info.get("file"),
-            "signature": f"{info.get('blood_fn')}({args_text}) -> {info.get('return_type')}{fails}",
-            "cases": len(info.get("records", [])),
-            "errors": len(info.get("errors", [])),
-            "skipped": info.get("skipped", 0),
-            "ported": key not in unported,
-            "stale": key in stale,
-        }
-    payload = {
-        "project": str(project),
-        "schema": state.get("schema"),
-        "tool_version": state.get("tool_version"),
-        "mode": state.get("mode"),
-        "adapter": state.get("adapter"),
-        "stubs_remaining": len(unported),
-        "stale": stale,
-        "coverage": {
-            "recorded_units": len(state["units"]),
-            "skipped_units": len(state.get("skipped") or {}),
-            "ported_units": sum(1 for u in units.values() if u["ported"]),
-        },
-        "skipped": state.get("skipped") or {},
-        "units": units,
-    }
-    print(json.dumps(payload, indent=2, sort_keys=True))
+    print(json.dumps(context_payload(project), indent=2, sort_keys=True))
     return 0
 
 
@@ -2451,6 +2416,7 @@ def context_payload(project):
         units[key] = {
             "blood_fn": info.get("blood_fn"),
             "file": info.get("file"),
+            "backend": info.get("backend", "python"),
             "signature": f"{info.get('blood_fn')}({args_text}) -> {info.get('return_type')}{fails}",
             "cases": len(info.get("records", [])),
             "errors": len(info.get("errors", [])),
