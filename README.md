@@ -123,7 +123,7 @@ Add Blood `requires`/`ensures` clauses to ported functions from `.blood-anything
 blood-anything contracts examples/demo --json
 ```
 
-`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported numeric and boolean functions from Python with ctypes; it raises `BloodTrapError` on a Blood trap. `bridge` is also available as an MCP tool.
+`bridge` builds `.blood-anything/libbridge.so` (or `.dylib`) and `.blood-anything/bridge.py`. Import the module to call ported `i64`/`f64`/`bool` functions from Python with ctypes; it raises `BloodTrapError` on a Blood trap. Pass `--unit module:func` to export one unit. `bridge` is also available as an MCP tool.
 
 ## How it works
 
