@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-29
+
+### feat: migration IR, stdlib change reporting and wider semantic checks
+
+- State writes `.blood-anything/ir.json` with normalized unit source metadata, signatures, cases, errors and backend/stdlib profile; `blood-anything ir <project>` prints it.
+- `upgrade` reports versioned stdlib mapping changes between recorded and current compilers; docs describe compiler compatibility, IR and provenance.
+- Semantic tests now cover string list transformation and string map lookup/swap round trips in addition to numeric boundaries and floats.
+
+
 ## [0.2.11] - 2026-12-29
 
 ### test/ci: regression corpus, semantic edges and compiler diagnostics
@@ -267,7 +276,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.12...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -281,3 +290,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.9]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.9
 [0.2.10]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.10
 [0.2.11]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.11
+[0.2.12]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.12
