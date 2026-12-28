@@ -1,0 +1,13 @@
+@derive(Discard)
+pub enum PortError {
+    Failed { kind: str }
+}
+
+namespace blood_port
+
+pub fn app_check_positive(value: i64) -> i64 fails { PortError } {
+    if value < 0 {
+        fail PortError.Failed { kind: "ValueError" }
+    }
+    value * 2
+}

@@ -1,0 +1,23 @@
+namespace blood_port
+
+pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {
+    if value < low {
+        low
+    } else if value > high {
+        high
+    } else {
+        value
+    }
+}
+
+pub fn app_label(flag: bool, text: str) -> (bool, str) {
+    (flag, text.trim().clone())
+}
+
+pub fn app_stats(xs: Vec<i64>) -> (i64, i64) {
+    let total = 0
+    for x in xs {
+        total = total + x
+    }
+    (total, xs.len().to_i64())
+}
