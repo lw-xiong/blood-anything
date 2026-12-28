@@ -1,0 +1,20 @@
+[project]
+name = "blood-anything"
+version = "0.1.0"
+description = "Move code into Blood, verified against the original."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "lw-xiong" }]
+homepage = "https://github.com/lw-xiong/blood-anything"
+repository = "https://github.com/lw-xiong/blood-anything"
+
+[project.scripts]
+blood-anything = "blood_anything:main"
+
+[tool.setuptools]
+py-modules = ["blood_anything"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

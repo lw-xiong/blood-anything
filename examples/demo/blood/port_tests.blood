@@ -1,0 +1,213 @@
+namespace blood_port
+
+test "app:slugify case 1" {
+    assert app_slugify("") == ""
+}
+
+test "app:slugify case 2" {
+    assert app_slugify("a") == "a"
+}
+
+test "app:slugify case 3" {
+    assert app_slugify("hello") == "hello"
+}
+
+test "app:slugify case 4" {
+    assert app_slugify("a@b") == "a-b"
+}
+
+test "app:slugify case 5" {
+    assert app_slugify("  padded  ") == "padded"
+}
+
+test "app:repeat case 1" {
+    assert app_repeat("", 0) == ""
+}
+
+test "app:repeat case 2" {
+    assert app_repeat("", 1) == ""
+}
+
+test "app:repeat case 3" {
+    assert app_repeat("", -1) == ""
+}
+
+test "app:repeat case 4" {
+    assert app_repeat("", 2) == ""
+}
+
+test "app:repeat case 5" {
+    assert app_repeat("", 10) == ""
+}
+
+test "app:repeat case 6" {
+    assert app_repeat("", 100) == ""
+}
+
+test "app:repeat case 7" {
+    assert app_repeat("a", 0) == ""
+}
+
+test "app:repeat case 8" {
+    assert app_repeat("a", 1) == "a"
+}
+
+test "app:repeat case 9" {
+    assert app_repeat("a", -1) == ""
+}
+
+test "app:repeat case 10" {
+    assert app_repeat("a", 2) == "aa"
+}
+
+test "app:repeat case 11" {
+    assert app_repeat("a", 10) == "aaaaaaaaaa"
+}
+
+test "app:repeat case 12" {
+    assert app_repeat("a", 100) == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+
+test "app:repeat case 13" {
+    assert app_repeat("hello", 0) == ""
+}
+
+test "app:repeat case 14" {
+    assert app_repeat("hello", 1) == "hello"
+}
+
+test "app:repeat case 15" {
+    assert app_repeat("hello", -1) == ""
+}
+
+test "app:repeat case 16" {
+    assert app_repeat("hello", 2) == "hellohello"
+}
+
+test "app:repeat case 17" {
+    assert app_repeat("hello", 10) == "hellohellohellohellohellohellohellohellohellohello"
+}
+
+test "app:repeat case 18" {
+    assert app_repeat("hello", 100) == "hellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohellohello"
+}
+
+test "app:repeat case 19" {
+    assert app_repeat("a@b", 0) == ""
+}
+
+test "app:repeat case 20" {
+    assert app_repeat("a@b", 1) == "a@b"
+}
+
+test "app:repeat case 21" {
+    assert app_repeat("a@b", -1) == ""
+}
+
+test "app:repeat case 22" {
+    assert app_repeat("a@b", 2) == "a@ba@b"
+}
+
+test "app:repeat case 23" {
+    assert app_repeat("a@b", 10) == "a@ba@ba@ba@ba@ba@ba@ba@ba@ba@b"
+}
+
+test "app:repeat case 24" {
+    assert app_repeat("a@b", 100) == "a@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@ba@b"
+}
+
+test "app:clamp case 1" {
+    assert app_clamp(0, 0, 0) == 0
+}
+
+test "app:clamp case 2" {
+    assert app_clamp(0, 1, 2) == 1
+}
+
+test "app:clamp case 3" {
+    assert app_clamp(0, 2, 0) == 2
+}
+
+test "app:clamp case 4" {
+    assert app_clamp(0, 10, 2) == 10
+}
+
+test "app:clamp case 5" {
+    assert app_clamp(1, 0, 0) == 0
+}
+
+test "app:clamp case 6" {
+    assert app_clamp(1, 1, 2) == 1
+}
+
+test "app:clamp case 7" {
+    assert app_clamp(1, 2, 0) == 2
+}
+
+test "app:clamp case 8" {
+    assert app_clamp(1, 10, 2) == 10
+}
+
+test "app:clamp case 9" {
+    assert app_clamp(-1, 0, 0) == 0
+}
+
+test "app:clamp case 10" {
+    assert app_clamp(-1, 1, 2) == 1
+}
+
+test "app:clamp case 11" {
+    assert app_clamp(-1, 2, 0) == 2
+}
+
+test "app:clamp case 12" {
+    assert app_clamp(-1, 10, 2) == 10
+}
+
+test "app:clamp case 13" {
+    assert app_clamp(2, 0, 0) == 0
+}
+
+test "app:clamp case 14" {
+    assert app_clamp(2, 1, 2) == 2
+}
+
+test "app:clamp case 15" {
+    assert app_clamp(2, 2, 0) == 0
+}
+
+test "app:clamp case 16" {
+    assert app_clamp(2, 10, 2) == 10
+}
+
+test "app:clamp case 17" {
+    assert app_clamp(10, 0, 0) == 0
+}
+
+test "app:clamp case 18" {
+    assert app_clamp(10, 1, 2) == 2
+}
+
+test "app:clamp case 19" {
+    assert app_clamp(10, 2, 0) == 0
+}
+
+test "app:clamp case 20" {
+    assert app_clamp(10, 10, 2) == 2
+}
+
+test "app:clamp case 21" {
+    assert app_clamp(100, 0, 0) == 0
+}
+
+test "app:clamp case 22" {
+    assert app_clamp(100, 1, 2) == 2
+}
+
+test "app:clamp case 23" {
+    assert app_clamp(100, 2, 0) == 0
+}
+
+test "app:clamp case 24" {
+    assert app_clamp(100, 10, 2) == 2
+}

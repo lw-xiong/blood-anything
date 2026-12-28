@@ -1,0 +1,40 @@
+namespace blood_port
+
+pub fn app_slugify(text: str) -> str {
+    let s = text.trim()
+    let out = ""
+    let pending = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let lower = if std.text.is_ascii_upper(b) { b + 32 } else { b }
+        let alnum = (lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)
+        if alnum {
+            if pending && out.len() > 0 {
+                out.push("-")
+            }
+            pending = false
+            out.push_byte(lower)
+        } else if out.len() > 0 {
+            pending = true
+        }
+    }
+    out
+}
+
+pub fn app_repeat(text: str, times: i64) -> str {
+    if times <= 0 {
+        ""
+    } else {
+        text.repeat(times.to_u64())
+    }
+}
+
+pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {
+    if value < low {
+        low
+    } else if value > high {
+        high
+    } else {
+        value
+    }
+}
