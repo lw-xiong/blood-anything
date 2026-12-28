@@ -646,6 +646,24 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_c_draft_translates_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.c").write_text(
+                "long sum_to(long n) {\n    long total = 0;\n    for (long i = 0; i < n; i++) {\n        total = total + i;\n    }\n    return total;\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = {"key": "app:sum_to", "module": "app", "func": "sum_to", "file": "app.c", "line": 0}
+            info = {"params": ["n"], "arg_types": ["i64"], "return_type": "i64", "records": [{"args": [0], "result": 0, "result_type": "i64"}, {"args": [4], "result": 6, "result_type": "i64"}], "errors": [], "backend": "adapter"}
+            ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["drafted"], ["app:sum_to"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_python_lists_record_draft_skip_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
