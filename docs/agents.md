@@ -26,7 +26,8 @@ The generated `blood/AGENTS.md` carries the same loop inside every project. `blo
 - `blood-anything bridge <project> --json` prints `{built, library, module, exported, skipped}`.
 - `blood-anything contracts <project> --json` prints `{applied, skipped}` after applying `.blood-anything/contracts.json`.
 - `blood-anything bench <project> --json` prints `{unit, backend, runs, original_ms, blood_ms, build_ms, speedup}`; `bench <project> --all --json` prints an array for every ported success-only unit.
-- `blood-anything mcp` serves `scan`, `context`, `gate`, `status`, `coverage`, `draft`, and `mutate` as MCP tools over stdio.
+- `blood-anything status <project>` lists each unit as ported, stale, stub, or missing; `--json` prints `{schema, stale, units}` with per-unit case and error counts.
+- `blood-anything mcp` serves `scan`, `context`, `gate`, `status`, `coverage`, `draft`, `mutate` and `bridge` as MCP tools over stdio.
 - `blood-anything setup <project> --write` installs the skill and `.mcp.json`.
 - `blood-anything doctor` prints the compiler version and available runtimes.
 - Errors are plain text on stderr and never wait for input. External commands time out via `--timeout`.
