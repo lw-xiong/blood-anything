@@ -1193,7 +1193,11 @@ def record_unit(project, unit, extra, samples=True):
         choices = [inferred]
         param_types = inferred
     elif any(t is None for t in param_types):
-        choices = [[t] * len(params) for t in ("i64", "str", "bool", "f64", "list<i64>", "list<str>", "list<bool>", "list<f64>")]
+        fallback_types = ("i64", "str", "bool", "f64", "list<i64>", "list<str>", "list<bool>", "list<f64>", "map<str, i64>", "map<str, str>", "map<str, bool>", "map<str, f64>")
+        if len(params) == 2:
+            choices = [[first, second] for first in fallback_types for second in fallback_types]
+        else:
+            choices = [[t] * len(params) for t in fallback_types]
     else:
         choices = [param_types]
     best = None
@@ -1242,7 +1246,7 @@ def record_unit(project, unit, extra, samples=True):
         score = len(records)
         if (records or errors) and (best is None or score > best[0]):
             best = (score, choice, records, errors, skipped)
-        if records:
+        if score >= 2:
             break
     if best is None:
         return None, "no JSON-serializable calls"
