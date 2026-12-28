@@ -3137,7 +3137,11 @@ class PyTranslator:
             index_code, index_type = self.expr(node.slice)
             if index_type != "i64":
                 raise UnsupportedDraft("list index must be i64")
-            return f"({base_code}[{index_code}.to_u64()])", base_type[5:-1]
+            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool):
+                index_code = f"{node.slice.value}u64"
+            else:
+                index_code = f"{index_code}.to_u64()"
+            return f"({base_code}[{index_code}])", base_type[5:-1]
         raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
 
     def string_chunks(self, node, chunks):
@@ -3522,7 +3526,7 @@ def find_py_function(project, info):
 
 
 JS_TOKEN_RE = re.compile(
-    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<tpl>`(?:\\.|[^`\\])*`)|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|\+\+|--|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}&|]))"
+    r"\s*(?:(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')|(?P<tpl>`(?:\\.|[^`\\])*`)|(?P<id>[A-Za-z_$][\w$]*)|(?P<op>===|!==|==|!=|<=|>=|&&|\|\||=>|\+\+|--|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}&|[\]]))"
 )
 
 
@@ -3692,6 +3696,15 @@ class JsParser:
                     if token == "/=":
                         raise UnsupportedDraft("unsupported JS augmented division")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
+            if self.accept("."):
+                kind2, method = self.next()
+                if kind2 != "id" or method != "push":
+                    raise UnsupportedDraft("unsupported JS method statement")
+                self.expect("(")
+                value = self.expression()
+                self.expect(")")
+                self.accept(";")
+                return ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=self.param_map.get(name, name), ctx=ast.Load()), attr="append", ctx=ast.Load()), args=[value], keywords=[]))
             raise UnsupportedDraft("unsupported JS statement")
         raise UnsupportedDraft("unsupported JS statement")
 
@@ -3837,19 +3850,30 @@ class JsParser:
 
     def postfix(self):
         node = self.primary()
-        while self.accept("."):
-            kind, name = self.next()
-            if kind != "id":
-                raise UnsupportedDraft("bad JS member access")
-            if name == "length":
-                node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
+        while True:
+            if self.accept("."):
+                kind, name = self.next()
+                if kind != "id":
+                    raise UnsupportedDraft("bad JS member access")
+                if name == "length":
+                    node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase"):
+                    mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower"}[name]
+                    values = self.args()
+                    node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
+                    continue
+                if name == "push":
+                    values = self.args()
+                    node = ast.Call(func=ast.Attribute(value=node, attr="append", ctx=ast.Load()), args=values, keywords=[])
+                    continue
+                raise UnsupportedDraft(f"unsupported JS method {name}")
+            if self.accept("["):
+                index = self.expression()
+                self.expect("]")
+                node = ast.Subscript(value=node, slice=index, ctx=ast.Load())
                 continue
-            if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase"):
-                mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower"}[name]
-                values = self.args()
-                node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
-                continue
-            raise UnsupportedDraft(f"unsupported JS method {name}")
+            break
         if self.accept("("):
             values = []
             if not self.accept(")"):
@@ -3891,6 +3915,15 @@ class JsParser:
             expr = self.expression()
             self.expect(")")
             return expr
+        if tok == "[":
+            values = []
+            if not self.accept("]"):
+                while True:
+                    values.append(self.expression())
+                    if self.accept("]"):
+                        break
+                    self.expect(",")
+            return ast.List(elts=values, ctx=ast.Load())
         raise UnsupportedDraft("unsupported JS expression")
 
 
