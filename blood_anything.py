@@ -1023,7 +1023,7 @@ def type_name(value):
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):
-        return "i64"
+        return "i64" if -(2 ** 63) <= value < 2 ** 63 else None
     if isinstance(value, float):
         return "f64" if math.isfinite(value) else None
     if isinstance(value, str):
