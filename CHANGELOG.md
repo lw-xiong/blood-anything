@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-29
+
+### feat: record Python keyword-only parameters
+
+- Python recorder now accepts keyword-only parameters, calling originals with keyword arguments while storing positional cases for Blood replay.
+- Held-out type inference reuses stored list/map argument types when a generated case contains an empty collection.
+
+### feat: draft Python keyword-only parameters
+
+- `draft` translates Python functions with required keyword-only parameters, emitting ordinary Blood positional parameters and matching the recorded parameter order.
+
+### feat: bridge string arguments and string returns
+
+- `bridge` exports ported `str` arguments as C `[u8]` slices decoded via `std.text.from_utf8_slice` and returns strings through a caller-supplied `mut out: [u8]` buffer with length-or-negative-needed protocol.
+- Generated Python ctypes wrappers encode UTF-8 inputs, grow the output buffer when needed and decode returned bytes.
+- Covered mixed `str` plus `i64` parameters, empty strings and long returns in tests.
+
+### feat: bridge numeric list arguments and returns
+
+- `bridge` exports ported `list<i64>` and `list<f64>` signatures: inputs cross as C pointer/size slices copied into `Vec`, returns use the caller-buffer length-or-negative-needed protocol.
+- Generated Python wrappers convert Python lists to typed ctypes arrays, retry small return buffers and return Python lists.
+- Covered empty lists, scalar plus list signatures and long list returns that trigger buffer retry.
+
+### feat: draft Python while loops
+
+- Python drafts translate `while` loops with scalar or boolean conditions, assignments, augmented assignments, nested statements and `break`/`continue`; loop-local declarations stay scoped to the loop.
+- `while ... else` is rejected and reported as unsupported.
+
+### feat: draft Python list comprehensions
+
+- Python drafts translate `return` of single-generator list comprehensions over scalar lists or `range`, including optional `if` filters, into a typed `Vec` loop.
+- Multiple generators, async comprehensions and map comprehensions stay unsupported and are reported.
+
+
 ## [0.2.6] - 2026-12-29
 
 ### feat: Python loop drafts
@@ -157,7 +191,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.7...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -166,3 +200,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.4]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.4
 [0.2.5]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.5
 [0.2.6]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.6
+[0.2.7]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.7
