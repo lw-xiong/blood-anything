@@ -28,7 +28,7 @@ NAMESPACE = "blood_port"
 STATE_DIR = ".blood-anything"
 STATE_FILE = "state.json"
 SCHEMA = 2
-BLOOD_BACKEND_VERSION = "0.0.25"
+BLOOD_BACKEND_VERSION = "0.0.26"
 MIN_BLOOD_VERSION = (0, 0, 24)
 SUPPORTED_BLOOD_SERIES = (0, 0)
 STDLIB_PROFILES = {
@@ -38,6 +38,11 @@ STDLIB_PROFILES = {
         "text_from_utf8": "std.text.from_utf8_slice",
     },
     "0.0.25": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.26": {
         "text_push_i64": "std.text.push_i64",
         "text_push_str": "std.bytes.push_str",
         "text_from_utf8": "std.text.from_utf8_slice",
@@ -102,7 +107,7 @@ def check_compiler():
     parts = tuple(int(part) for part in version.split("."))
     if parts[:2] != SUPPORTED_BLOOD_SERIES or parts < MIN_BLOOD_VERSION:
         raise RuntimeError(
-            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24 and 0.0.25)"
+            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24, 0.0.25 and 0.0.26)"
         )
     return version
 
