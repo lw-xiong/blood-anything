@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  BLOOD_TOOLCHAIN: local
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -15,10 +18,16 @@ jobs:
         include:
           - os: ubuntu-latest
             python: "3.10"
+            blood: "0.0.25"
           - os: ubuntu-latest
             python: "3.14"
+            blood: "0.0.25"
+          - os: ubuntu-latest
+            python: "3.14"
+            blood: "0.0.24"
           - os: macos-latest
             python: "3.13"
+            blood: "0.0.25"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -31,9 +40,9 @@ jobs:
         with:
           go-version: "1.22"
           cache: false
-      - name: Install Blood 0.0.25
+      - name: Install Blood ${{ matrix.blood }}
         run: |
-          ver=0.0.25
+          ver="${{ matrix.blood }}"
           case "$(uname -sm)" in
             "Linux x86_64") host=linux-x86_64 ;;
             "Darwin arm64") host=macos-arm64 ;;

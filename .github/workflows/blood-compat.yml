@@ -1,0 +1,56 @@
+name: Blood compatibility
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [blood-release]
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_TOOLCHAIN: local
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        blood: ["0.0.25", "0.0.24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.22"
+          cache: false
+      - name: Install Blood ${{ matrix.blood }}
+        run: |
+          ver="${{ matrix.blood }}"
+          host=linux-x86_64
+          archive="blood-$ver-$host.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v$ver"
+          curl -fsSL "$base/$archive" -o "$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          grep "  $archive$" SHA256SUMS.txt > archive.sha256
+          sha256sum -c archive.sha256
+          mkdir -p "$HOME/.local/blood"
+          tar -xzf "$archive" -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+      - name: Unit tests and migration corpus
+        run: python -m unittest discover -s tests -v
+      - name: Example migration gates
+        run: |
+          for project in examples/demo examples/jsdemo examples/tsdemo examples/godemo; do
+            python blood_anything.py gate "$project"
+          done
+      - name: Existing migration upgrade check
+        run: python blood_anything.py upgrade examples/demo --json

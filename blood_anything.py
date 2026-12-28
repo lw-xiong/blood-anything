@@ -28,6 +28,27 @@ NAMESPACE = "blood_port"
 STATE_DIR = ".blood-anything"
 STATE_FILE = "state.json"
 SCHEMA = 2
+BLOOD_BACKEND_VERSION = "0.0.25"
+MIN_BLOOD_VERSION = (0, 0, 24)
+SUPPORTED_BLOOD_SERIES = (0, 0)
+STDLIB_PROFILES = {
+    "0.0.24": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.25": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+}
+KNOWN_LIMITATIONS = [
+    "Blood compiler is pre-alpha; generated C ABI and FFI behavior are tested only for documented scalar, string and supported list signatures.",
+    "Python recording covers scalar values, one-level lists/maps, scalar tuple returns, keyword-only parameters and selected class methods.",
+    "Held-out tests exercise recorded types with seeded safe values; they do not prove equivalence for arbitrary inputs or side effects.",
+    "Bridge wrappers cover Python ctypes and C/C++ header consumers only; other host bindings are not generated.",
+]
 SAFE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_@./"
 PORT_ERROR = """@derive(Discard)
 pub enum PortError {
@@ -52,6 +73,118 @@ def blood_bin():
     raise SystemExit("blood not found. Install it from https://github.com/anomalyco/blood, then run blood --version")
 
 
+_BLOOD_VERSION_CACHE = {}
+
+
+def blood_version():
+    binary = blood_bin()
+    if binary in _BLOOD_VERSION_CACHE:
+        return _BLOOD_VERSION_CACHE[binary]
+    try:
+        completed = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"could not run Blood version check: {error}") from error
+    match = re.search(r"\bblood\s+(\d+)\.(\d+)\.(\d+)\b", completed.stdout + completed.stderr)
+    if not match:
+        raise RuntimeError("could not determine Blood compiler version from `blood --version`")
+    version = ".".join(match.groups())
+    _BLOOD_VERSION_CACHE[binary] = version
+    return version
+
+
+def check_compiler():
+    version = blood_version()
+    parts = tuple(int(part) for part in version.split("."))
+    if parts[:2] != SUPPORTED_BLOOD_SERIES or parts < MIN_BLOOD_VERSION:
+        raise RuntimeError(
+            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24 and 0.0.25)"
+        )
+    return version
+
+
+def stdlib_profile(version=None):
+    if version is None:
+        try:
+            version = blood_version()
+        except Exception:
+            version = BLOOD_BACKEND_VERSION
+    return STDLIB_PROFILES.get(version, STDLIB_PROFILES[BLOOD_BACKEND_VERSION])
+
+
+def compiler_metadata():
+    try:
+        version = blood_version()
+    except Exception:
+        version = None
+    return {
+        "name": "blood",
+        "version": version,
+        "backend_version": BLOOD_BACKEND_VERSION,
+        "stdlib_profile": version if version in STDLIB_PROFILES else BLOOD_BACKEND_VERSION,
+    }
+
+
+def _classify_diagnostic(message):
+    lower = message.lower()
+    if "old_syntax" in lower or "syntax" in lower or "unexpected token" in lower or "parse" in lower:
+        return "syntax"
+    if "ownership" in lower or "borrow" in lower or "convention" in lower or "moved" in lower or "write `mut`" in lower or "view" in lower:
+        return "ownership"
+    if "std." in lower or "no method" in lower or "method" in lower or "unresolved" in lower:
+        return "stdlib"
+    if "type" in lower or "mismatch" in lower or "expected" in lower and "found" in lower:
+        return "types"
+    return "other"
+
+
+def parse_diagnostics(output, port_text, state):
+    line_map = {}
+    for key, info in state.get("units", {}).items():
+        block = extract_function(port_text, info.get("blood_fn", ""))
+        if not block:
+            continue
+        start = port_text[: port_text.find(block)].count("\n") + 1
+        for offset in range(block.count("\n") + 1):
+            line_map[start + offset] = (key, info.get("blood_fn"))
+    diagnostics = []
+    seen = set()
+    for raw in output.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("-->", "|", "hint:", "note:", "error:", "warning:")) or line.lower().startswith("blood:"):
+            continue
+        matches = list(re.finditer(r"([\w./-]+\.(?:blood|rs|py)):(\d+):(\d+)", line))
+        if not matches:
+            continue
+        match = matches[-1]
+        filename, line_no, column = match.group(1), int(match.group(2)), int(match.group(3))
+        message = line[: match.start()].strip(" -[]") or line[match.end():].strip(" -")
+        if message.startswith("rejected "):
+            message = message[len("rejected "):]
+        key, blood_fn = line_map.get(line_no, (None, None))
+        category = _classify_diagnostic(message)
+        signature = (filename, line_no, column, message)
+        if signature in seen:
+            continue
+        seen.add(signature)
+        diagnostics.append({
+            "file": filename,
+            "line": line_no,
+            "column": column,
+            "message": message,
+            "category": category,
+            "unit": key,
+            "blood_fn": blood_fn,
+        })
+    return diagnostics
+
+
+def diagnostics_by_category(diagnostics):
+    grouped = {"syntax": [], "types": [], "ownership": [], "stdlib": [], "other": []}
+    for item in diagnostics:
+        grouped.setdefault(item.get("category", "other"), []).append(item)
+    return grouped
+
+
 def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -71,12 +204,24 @@ def file_sha(project, rel):
 
 
 def new_state(mode):
-    return {"schema": SCHEMA, "tool_version": __version__, "mode": mode, "adapter": None, "units": {}, "skipped": {}}
+    return {
+        "schema": SCHEMA,
+        "tool_version": __version__,
+        "backend_version": BLOOD_BACKEND_VERSION,
+        "compiler": compiler_metadata(),
+        "mode": mode,
+        "adapter": None,
+        "units": {},
+        "skipped": {},
+    }
 
 
 def ensure_state(state):
     state.setdefault("schema", SCHEMA)
     state.setdefault("tool_version", __version__)
+    state.setdefault("backend_version", BLOOD_BACKEND_VERSION)
+    if "compiler" not in state:
+        state["compiler"] = compiler_metadata()
     state.setdefault("units", {})
     state.setdefault("skipped", {})
     state.setdefault("adapter", None)
@@ -1569,6 +1714,14 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
             print(message)
         return code
 
+    try:
+        compiler = check_compiler()
+    except BaseException as error:
+        report["error"] = str(error)
+        return emit(1, f"gate failed: {error}", "unsupported_compiler")
+    report["compiler"] = compiler
+    report["tool_version"] = __version__
+    report["backend_version"] = BLOOD_BACKEND_VERSION
     if state.get("schema") != SCHEMA:
         return emit(1, f"gate failed: state schema {state.get('schema')} is old; run `blood-anything transfuse {project} --refresh`", "legacy_state")
     port_path = project / "blood/port.blood"
@@ -1626,12 +1779,202 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
         "failures": extract_failures(output),
     }
     if completed.returncode != 0:
+        diagnostics = parse_diagnostics(output, port_text, state)
+        report["diagnostics"] = diagnostics
+        report["categories"] = diagnostics_by_category(diagnostics)
         if not as_json and output:
             print("\n".join(output.splitlines()[-40:]))
         return emit(1, "gate failed: blood test did not pass", "tests_failed")
     report["units"] = len(state["units"])
     report["cases"] = sum(len(info.get("records", [])) + len(info.get("errors", [])) for info in tests_state["units"].values())
+    state["compiler"] = compiler_metadata()
+    state["last_gate"] = {
+        "seed": seed,
+        "held_out": held_out,
+        "compiler": compiler,
+        "tool_version": __version__,
+        "backend_version": BLOOD_BACKEND_VERSION,
+        "tests": summary,
+    }
+    save_state(project, state)
+    save_last_good(project, state)
+    report["seed"] = seed
+    report["held_out"] = held_out
     return emit(0, f"gate passed: {report['units']} units, {report['cases']} cases match recorded and held-out behavior (seed {seed})")
+
+
+def save_last_good(project, state):
+    good = project / STATE_DIR / "last-good"
+    good.mkdir(parents=True, exist_ok=True)
+    for rel in ("blood/port.blood", "blood/port_tests.blood", f"{STATE_DIR}/{STATE_FILE}"):
+        source = project / rel
+        if source.is_file():
+            target = good / source.name
+            shutil.copy2(source, target)
+    (good / "report.json").write_text(json.dumps({
+        "compiler": state.get("compiler"),
+        "last_gate": state.get("last_gate"),
+        "tool_version": __version__,
+    }, indent=2, sort_keys=True) + "\n")
+
+
+def cmd_upgrade(args):
+    project = Path(args.project).resolve()
+    state_path = project / STATE_DIR / STATE_FILE
+    port_path = project / "blood/port.blood"
+    tests_path = project / "blood/port_tests.blood"
+    report = {
+        "project": str(project),
+        "tool_version": __version__,
+        "backend_version": BLOOD_BACKEND_VERSION,
+        "compiler": {"current": None, "recorded": None, "supported": False},
+        "compile": {"ok": False, "diagnostics": [], "categories": diagnostics_by_category([]), "repaired": False},
+        "behavior": {"run": False, "passed": False},
+        "stale": [],
+        "unported": [],
+        "unsupported_constructs": {},
+        "known_limitations": list(KNOWN_LIMITATIONS),
+        "preserved_previous": False,
+        "passed": False,
+    }
+
+    def finish():
+        report_dir = project / STATE_DIR
+        if report_dir.exists():
+            (report_dir / "compatibility-report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if getattr(args, "json", False):
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(f"compiler: current {report['compiler']['current'] or 'unknown'}, recorded {report['compiler']['recorded'] or 'unknown'}")
+            print(f"compile: {'ok' if report['compile']['ok'] else 'failed'}" + (" (repaired)" if report["compile"]["repaired"] else ""))
+            for item in report["compile"]["diagnostics"]:
+                print(f"  {item['category']}: {item['file']}:{item['line']}:{item['column']} {item['message']}")
+            if report["behavior"].get("run"):
+                print(f"behavioral tests: {'passed' if report['behavior']['passed'] else 'failed'}")
+            elif report["behavior"].get("reason"):
+                print(f"behavioral tests: skipped ({report['behavior']['reason']})")
+            if report["preserved_previous"]:
+                print("previous migration preserved")
+        return 0 if report["passed"] else 1
+
+    try:
+        state = load_state(project)
+    except SystemExit as error:
+        print(f"upgrade failed: {error}")
+        return 1
+    if state.get("schema") != SCHEMA:
+        print(f"upgrade failed: state schema {state.get('schema')} is old; run transfuse --refresh")
+        return 1
+    report["compiler"]["recorded"] = (state.get("compiler") or {}).get("version")
+    report["stale"] = stale_units(project, state)
+    report["unsupported_constructs"] = state.get("skipped", {})
+    if not port_path.exists():
+        print("upgrade failed: blood/port.blood missing")
+        report["compile"]["diagnostics"] = []
+        return finish()
+    try:
+        compiler = check_compiler()
+    except BaseException as error:
+        report["compile"]["diagnostics"] = []
+        report["behavior"] = {"run": False, "passed": False, "reason": "unsupported_compiler"}
+        if getattr(args, "json", False):
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(f"upgrade failed: {error}")
+        return 1
+    report["compiler"]["current"] = compiler
+    report["compiler"]["supported"] = True
+    originals = {}
+    for path in (port_path, tests_path, state_path):
+        originals[path] = path.read_text() if path.exists() else None
+
+    def restore():
+        changed = False
+        for path, content in originals.items():
+            current = path.read_text() if path.exists() else None
+            if content is None:
+                if path.exists():
+                    path.unlink()
+                    changed = True
+            elif current != content:
+                path.write_text(content)
+                changed = True
+        return changed
+
+    port_text = port_path.read_text()
+    state_before = copy.deepcopy(state)
+
+    def run_check():
+        try:
+            completed = subprocess.run([blood_bin(), "check"], cwd=project / "blood", capture_output=True, text=True, timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            return 1, "blood check timed out"
+        return completed.returncode, (completed.stdout + completed.stderr).strip()
+
+    code, output = run_check()
+    diagnostics = parse_diagnostics(output, port_text, state) if code != 0 else []
+    compile_ok = code == 0
+    repaired = False
+    if not compile_ok and getattr(args, "repair", False):
+        for _ in range(3):
+            fixed = re.sub(r"\blet\s+mut\s+", "let ", port_text)
+            if fixed == port_text:
+                break
+            port_path.write_text(fixed)
+            port_text = fixed
+            repaired = True
+            code, output = run_check()
+            diagnostics = parse_diagnostics(output, port_text, state) if code != 0 else []
+            compile_ok = code == 0
+            if compile_ok:
+                break
+    report["compile"] = {
+        "ok": compile_ok,
+        "diagnostics": diagnostics,
+        "categories": diagnostics_by_category(diagnostics),
+        "repaired": repaired,
+    }
+    unported = unported_units(port_text, state)
+    report["unported"] = [key for key, _reason in unported]
+    if compile_ok and unported:
+        report["behavior"] = {"run": False, "passed": False, "reason": "unported_units"}
+    elif compile_ok:
+        import contextlib
+        import io
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            gate_code = run_gate(project, state, timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=True)
+        try:
+            gate_report = json.loads(buffer.getvalue())
+        except json.JSONDecodeError:
+            gate_report = {"passed": False, "reason": "invalid_gate_output"}
+        behavior = {
+            "run": True,
+            "passed": gate_code == 0 and bool(gate_report.get("passed")),
+            "seed": args.seed,
+            "held_out": args.held_out,
+            "tests": gate_report.get("tests"),
+            "reason": gate_report.get("reason"),
+        }
+        report["behavior"] = behavior
+        if not behavior["passed"]:
+            restore()
+            report["preserved_previous"] = True
+    else:
+        restore()
+        report["preserved_previous"] = True
+        report["compile"]["repaired"] = False
+    if compile_ok and report["behavior"]["passed"]:
+        # run_gate saved state/last-good; keep repaired port/tests, save updated compiler provenance
+        current_state = load_state(project)
+        ensure_state(current_state)
+        current_state["compiler"] = compiler_metadata()
+        save_state(project, current_state)
+        report["passed"] = True
+    elif repaired and not report["passed"] and not report["preserved_previous"]:
+        restore()
+        report["preserved_previous"] = True
+    return finish()
 
 
 def cmd_doctor(_args):
@@ -1651,6 +1994,8 @@ def cmd_doctor(_args):
         print(f"typescript: {'native type stripping available' if supported else 'needs Node 22.18+'}")
     else:
         print("node: not found (needed for JavaScript projects)")
+    cc = shutil.which("cc") or shutil.which("gcc")
+    print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
     return 0
 
 
@@ -4343,7 +4688,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="blood-anything", description="Move code into Blood, verified against the original.")
     parser.add_argument("--version", action="version", version=f"blood-anything {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor", help="check blood, python and node")
+    sub.add_parser("doctor", help="check blood, python, node and C compiler")
+    upgrade = sub.add_parser("upgrade", help="check an existing migration against the current Blood compiler and report compatibility")
+    upgrade.add_argument("project")
+    upgrade.add_argument("--repair", action="store_true", help="apply safe syntax repairs and keep them only after behavioral tests pass")
+    upgrade.add_argument("--json", action="store_true")
+    upgrade.add_argument("--timeout", type=int, default=120)
+    upgrade.add_argument("--held-out", type=int, default=4)
+    upgrade.add_argument("--seed", type=int, default=0)
     bleed = sub.add_parser("bleed", help="port the hottest function to Blood")
     bleed.add_argument("project")
     bleed.add_argument("--unit")

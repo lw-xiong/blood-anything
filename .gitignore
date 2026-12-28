@@ -11,3 +11,5 @@ build/
 **/.blood-anything/bridge.h
 **/.blood-anything/bridge.py
 **/.blood-anything/libbridge.*
+
+**/.blood-anything/last-good/

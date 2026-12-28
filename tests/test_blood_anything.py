@@ -843,6 +843,83 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:empty_map", "app:get_name", "app:make_map"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_compiler_version_check_state_provenance_and_upgrade_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            fake = project / "oldblood"
+            fake.write_text("#!/bin/sh\necho 'blood 0.0.23'\n")
+            fake.chmod(0o755)
+            original_bin = ba.blood_bin
+            ba.blood_bin = lambda: str(fake)
+            ba._BLOOD_VERSION_CACHE.clear()
+            try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = ba.run_gate(project, {"schema": ba.SCHEMA, "units": {}}, as_json=True)
+                self.assertEqual(code, 1)
+                report = json.loads(buf.getvalue())
+                self.assertEqual(report["reason"], "unsupported_compiler")
+                self.assertIn("unsupported Blood compiler 0.0.23", report["error"])
+                with self.assertRaisesRegex(RuntimeError, "unsupported Blood compiler 0.0.23"):
+                    ba.check_compiler()
+            finally:
+                ba.blood_bin = original_bin
+                ba._BLOOD_VERSION_CACHE.clear()
+            (project / "app.py").write_text("def double(x: int) -> int:\n    return x * 2\n")
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            ba.prepare(project, state, units[0], infos[units[0]["key"]])
+            self.assertEqual(state["compiler"]["version"], ba.blood_version())
+            fn_name = state["units"]["app:double"]["blood_fn"]
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                f"pub fn {fn_name}(x: i64) -> i64 {{\n"
+                "    let mut out = x\n"
+                "    out = out + x\n"
+                "    out\n"
+                "}\n"
+            )
+            ba.save_state(project, state)
+            diag = ba.parse_diagnostics(
+                f"[check] rejected old_syntax: `let mut` was removed at port.blood:4:5",
+                (project / "blood/port.blood").read_text(), state,
+            )
+            self.assertEqual(diag[0]["category"], "syntax")
+            self.assertEqual(diag[0]["unit"], "app:double")
+            self.assertEqual(diag[0]["blood_fn"], fn_name)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_upgrade(argparse.Namespace(project=str(project), repair=True, json=True, timeout=120, held_out=4, seed=1))
+            self.assertEqual(code, 0, buf.getvalue())
+            upgrade_report = json.loads(buf.getvalue())
+            self.assertTrue(upgrade_report["passed"])
+            self.assertTrue(upgrade_report["compile"]["repaired"])
+            self.assertTrue(upgrade_report["behavior"]["passed"])
+            self.assertNotIn("let mut", (project / "blood/port.blood").read_text())
+            self.assertTrue((project / ".blood-anything/compatibility-report.json").exists())
+            self.assertTrue((project / ".blood-anything/last-good/port.blood").exists())
+            saved = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(saved["last_gate"]["seed"], 1)
+            self.assertEqual(saved["last_gate"]["compiler"], ba.blood_version())
+            broken = (
+                "namespace blood_port\n\n"
+                f"pub fn {fn_name}(x: i64) -> i64 {{\n"
+                "    let mut out = x\n"
+                "    out = out + x + 1\n"
+                "    out\n"
+                "}\n"
+            )
+            (project / "blood/port.blood").write_text(broken)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_upgrade(argparse.Namespace(project=str(project), repair=True, json=True, timeout=120, held_out=4, seed=1))
+            self.assertEqual(code, 1)
+            failed = json.loads(buf.getvalue())
+            self.assertTrue(failed["preserved_previous"])
+            self.assertFalse(failed["behavior"]["passed"])
+            self.assertEqual((project / "blood/port.blood").read_text(), broken)
+
     def test_python_class_methods_record_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
