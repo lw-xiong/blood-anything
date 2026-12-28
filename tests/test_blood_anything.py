@@ -999,6 +999,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:shout", "app:whisper"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_list_membership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def has(xs: list[int], target: int) -> bool:\n"
+                "    return target in xs\n\n"
+                "def missing(xs: list[str], needle: str) -> bool:\n"
+                "    return needle not in xs\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:has", "app:missing"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:has", "app:missing"])
+            port = (project / "blood/port.blood").read_text()
+            self.assertIn("xs.contains(target)", port)
+            self.assertIn("(!xs.contains(needle.clone()))", port)
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_map_membership(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
