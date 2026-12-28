@@ -1625,6 +1625,33 @@ class FeatureTests(unittest.TestCase):
             config = json.loads((project / ".mcp.json").read_text())
             self.assertEqual(config["mcpServers"]["blood-anything"]["args"], ["mcp"])
 
+    def test_mutate_candidates_include_arithmetic_operators(self):
+        labels = [label for label, _ in ba.mutation_candidates("let x = a * b % c / d")]
+        self.assertEqual(len(labels), 3)
+        self.assertTrue(any("-> /" in label for label in labels))
+        self.assertTrue(any("-> *" in label for label in labels))
+
+    def test_mutate_kills_arithmetic_mutants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def mul(a: int, b: int) -> int:\n    return a * b\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\npub fn app_mul(a: i64, b: i64) -> i64 {\n    a * b\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_mutate(argparse.Namespace(project=str(project), limit=2, timeout=60, json=True))
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["mutants"], 1)
+            self.assertEqual(report["killed"], 1)
+            self.assertEqual(report["survived"], 0)
+            self.assertEqual(code, 0)
+
     def test_mutate_and_fuzz_commands(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
