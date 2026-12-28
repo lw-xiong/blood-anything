@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-29
+
+### feat: benchmark map units
+
+- `bench` now builds map arguments with `Map.new` + `insert` in its temporary `main` instead of rejecting `Map` signatures; `--all` includes map units.
+
+### feat: draft JavaScript and TypeScript while loops
+
+- JavaScript and TypeScript drafts translate `while` loops plus `break` and `continue` statements through the shared parser.
+- Covered a while loop with augmented assignments, an inner if and a break.
+
+### feat: draft Python map operations
+
+- Python drafts now translate `dict[str, int|float|bool]` literals on return into `Map.new<str, T>()` plus `insert` statements, including empty map returns from the recorded type.
+- Python drafts translate `m.get(key, default)` on map arguments into Blood `Map.get` with `?? default`.
+- Drafted map lookups, builders and empty-map units gate against recordings and held-out cases.
+
+### feat: record Python class methods
+
+- Python discovery now includes non-private class methods: `@staticmethod`, `@classmethod`, and instance methods on classes with a no-argument constructor. Each instance call runs on a fresh instance.
+- Class method metadata flows through state, provenance, held-out recording, benchmark previews and static scan output; drafting skips class methods with an explicit reason.
+- Unconstructible classes are reported as skipped with `constructor failed`.
+
+### feat: draft string-valued Python maps
+
+- Python drafts now handle `dict[str, str]` returns, including empty maps and string keys/values cloned when needed, plus `m.get(key, default)` with string defaults.
+- Covered string map lookups, builders and empty returns through draft and gate.
+
+### feat: verified C host bridge example
+
+- Added a C host compile-and-run test using the generated `bridge.h` and `libbridge.so` for scalar and string exports.
+- Added `examples/cbridge` with `app.py`, hand-written `blood/port.blood`, `host.c` and `build.sh` that prints `c-host-ok`.
+- Ignored generated bridge artifacts in examples and documented C/C++ host usage.
+
+### feat: record and gate Python tuple returns
+
+- Python functions returning tuples of scalar values (`int`, `float`, `str`, `bool`) record as Blood tuple return types and gate by tuple equality.
+- Tuple metadata flows through stubs, annotations, generic inference and generated replay tests; tuple arguments remain unsupported and are skipped.
+
+
 ## [0.2.7] - 2026-12-29
 
 ### feat: record Python keyword-only parameters
@@ -191,7 +231,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.8...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -201,3 +241,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.5]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.5
 [0.2.6]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.6
 [0.2.7]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.7
+[0.2.8]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.8
