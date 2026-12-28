@@ -23,7 +23,7 @@ Print one JSON object to stdout:
 }
 ```
 
-Supported types: `i64`, `f64`, `str`, `bool`, one-level scalar lists (`list<i64>`, `list<f64>`, `list<str>`, `list<bool>`) and string-keyed scalar maps (`map<str, i64>`, `map<str, f64>`, `map<str, str>`, `map<str, bool>`). `file`, `line`, `module`, and `func` are optional. `key` must be a non-empty string and unique. Blood Anything sanitizes generated Blood names and escapes test titles, so arbitrary keys are safe.
+Supported types: `i64`, `f64`, `str`, `bool`, one-level scalar lists (`list<i64>`, `list<f64>`, `list<str>`, `list<bool>`), string-keyed scalar maps (`map<str, i64>`, `map<str, f64>`, `map<str, str>`, `map<str, bool>`) and scalar tuples (`tuple<i64, str>`, `tuple<i64, i64, bool>` and similar). In JSON payloads a tuple is a plain array, e.g. `[1, "a"]`. `file`, `line`, `module`, and `func` are optional. `key` must be a non-empty string and unique. Blood Anything sanitizes generated Blood names and escapes test titles, so arbitrary keys are safe.
 
 ## `adapter call`
 

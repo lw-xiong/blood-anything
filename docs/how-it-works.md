@@ -46,7 +46,7 @@ Because JavaScript has no type annotations, a function that accepts several type
 
 ## Any other language
 
-A project can provide an adapter executable at `.blood-anything/adapter`. Blood Anything calls it with `list` to get units and types, then with `call` to record a batch of inputs. `ok: false` responses with an `error` string are recorded as error cases. The protocol is small JSON: see [adapters.md](adapters.md) and the Go example in `examples/godemo`.
+A project can provide an adapter executable at `.blood-anything/adapter`. Blood Anything calls it with `list` to get units and types, then with `call` to record a batch of inputs. `ok: false` responses with an `error` string are recorded as error cases. Scalar tuples travel as JSON arrays and gate as Blood tuple values. The protocol is small JSON: see [adapters.md](adapters.md) and the Go example in `examples/godemo`.
 
 ## Port
 
