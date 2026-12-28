@@ -36,7 +36,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything fuzz <project> --cases N --seed S` | Runs seeded held-out cases from the live original through the gate. |
 | `blood-anything coverage <project>` | Reports discovered, recorded, skipped and missing units. `--json` supported. |
 | `blood-anything bench <project> --unit KEY` | Compiles a temporary Blood binary and compares process time against the original. `--json` supported. |
-| `blood-anything bridge <project>` | Builds a C ABI shared library and Python ctypes wrapper for ported i64/f64/bool/str/list<i64>/list<f64> functions. `--json` supported. |
+| `blood-anything bridge <project>` | Builds a C ABI shared library and Python ctypes wrapper for ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions. `--json` supported. |
 | `blood-anything contracts <project>` | Applies Blood requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
 | `blood-anything mcp` | Serves scan, context, gate, status, coverage, draft, mutate and bridge over MCP stdio. |
 | `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
@@ -95,7 +95,7 @@ No. `blood/port_tests.blood` is regenerated from state before every gate run, an
 Any language. Python, JavaScript and TypeScript work out of the box; other languages use an adapter at .blood-anything/adapter. The generated port and tests are Blood.
 
 ### Can my app call the Blood port?
-Yes for Python and ported i64/f64/bool/str/list<i64>/list<f64> functions: `blood-anything bridge <project>` builds `.blood-anything/libbridge.so` and `.blood-anything/bridge.py`; load the module and call the port directly.
+Yes for Python and ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions: `blood-anything bridge <project>` builds `.blood-anything/libbridge.so` and `.blood-anything/bridge.py`; load the module and call the port directly.
 
 ### How does Blood Anything compare with other blood-anything projects?
 Blood Anything is a zero-dependency harness that combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python/JavaScript/TypeScript drafts, contracts, C ABI bridging, an MCP server, and agent setup. Other independent projects include vincentkoc/blood-anything, QromaDigital/blood-anything, nazeeh111/blood-anything, cmdr-chara/blood-anything, haalp/paint2blood, and srsjony/blood-anything.
