@@ -1,8 +1,10 @@
 import argparse
 import contextlib
+import importlib.util
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import blood_anything as ba
+
+
+def node_supports_ts():
+    node = shutil.which("node")
+    if not node:
+        return False
+    version = subprocess.check_output([node, "--version"], text=True).strip().lstrip("v")
+    parts = version.split(".")
+    try:
+        return (int(parts[0]), int(parts[1])) >= (22, 18)
+    except (IndexError, ValueError):
+        return False
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -97,7 +111,9 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(ba.type_name(1), "i64")
         self.assertEqual(ba.type_name(1.0), "f64")
         self.assertEqual(ba.type_name("x"), "str")
-        self.assertIsNone(ba.type_name([1]))
+        self.assertEqual(ba.type_name([1, 2]), "list<i64>")
+        self.assertEqual(ba.type_name([]), "list<unknown>")
+        self.assertIsNone(ba.type_name([1, "x"]))
         self.assertIsNone(ba.type_name(float("inf")))
 
     def test_discover_units_skips_hidden_dirs(self):
@@ -204,7 +220,7 @@ class ProvenanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             state = self.setup_add(project)
-            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n  0\n}\n")
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n  // stub\n  0\n}\n")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.run_gate(project, state, held_out=0, as_json=True), 1)
@@ -407,6 +423,117 @@ class FeatureTests(unittest.TestCase):
                 self.assertEqual(ba.main(["setup-agent", str(project)]), 0)
             self.assertIn("wrote", buf.getvalue())
 
+    @unittest.skipUnless(node_supports_ts(), "node with native TypeScript support not installed")
+    def test_typescript_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function sum(a: number, b: number): number {\n  return a + b;\n}\n\n"
+                "export function clamp(value: number, low: number, high: number): number {\n  if (value < low) return low;\n  if (value > high) return high;\n  return value;\n}\n\n"
+                "export const pick = (a: number, b: number): number => a > b ? a : b;\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, _ = ba.record_js_units(project, {})
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:pick", "app:sum"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_bridge_builds_and_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def greet(x: str) -> str:\n    return x\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertTrue(report["built"])
+            self.assertEqual(report["exported"], ["app_add"])
+            spec = importlib.util.spec_from_file_location("bridge_probe", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_add(19, 23), 42)
+            self.assertEqual(module.app_add(-5, 2), -3)
+
+    def test_go_draft_translates_simple_adapter_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func Sum(a, b int64) int64 {\n\treturn a + b\n}\n\n"
+                "func Clamp(value, low, high int64) int64 {\n\tif value < low {\n\t\treturn low\n\t}\n\tif value > high {\n\t\treturn high\n\t}\n\treturn value\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            units = [
+                {"key": "app:sum", "module": "app", "func": "sum", "file": "app.go", "line": 0},
+                {"key": "app:clamp", "module": "app", "func": "clamp", "file": "app.go", "line": 0},
+            ]
+            infos = {
+                "app:sum": {"params": ["a0", "a1"], "arg_types": ["i64", "i64"], "return_type": "i64", "records": [{"args": [1, 2], "result": 3, "result_type": "i64"}, {"args": [-1, 1], "result": 0, "result_type": "i64"}], "errors": [], "backend": "adapter"},
+                "app:clamp": {"params": ["a0", "a1", "a2"], "arg_types": ["i64", "i64", "i64"], "return_type": "i64", "records": [{"args": [5, 0, 3], "result": 3, "result_type": "i64"}, {"args": [-1, 0, 3], "result": 0, "result_type": "i64"}, {"args": [2, 0, 3], "result": 2, "result_type": "i64"}], "errors": [], "backend": "adapter"},
+            }
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:sum"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_python_lists_record_draft_skip_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def total(xs: list[int]) -> int:\n    return sum(xs)\n\n"
+                "def positives(xs: list[int]) -> list[int]:\n    return [x for x in xs if x > 0]\n\n"
+                "def count(items: list[str], needle: str) -> int:\n    return sum(1 for x in items if x == needle)\n\n"
+                "def zero() -> int:\n    return 0\n\n"
+                "def nothing() -> list[int]:\n    return []\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            self.assertEqual(infos["app:total"]["arg_types"], ["list<i64>"])
+            self.assertEqual(infos["app:positives"]["return_type"], "list<i64>")
+            self.assertIn("pub fn app_total(xs: Vec<i64>) -> i64", (project / "blood/port.blood").read_text())
+            self.assertIn("// stub", (project / "blood/port.blood").read_text())
+            ba.save_state(project, state)
+            port = (
+                "namespace blood_port\n\n"
+                "pub fn app_total(xs: Vec<i64>) -> i64 {\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    total\n}\n\n"
+                "pub fn app_positives(xs: Vec<i64>) -> Vec<i64> {\n    let out = Vec.new<i64>()\n    for x in xs {\n        if x > 0 {\n            out.push(x)\n        }\n    }\n    out\n}\n\n"
+                "pub fn app_count(items: Vec<str>, needle: str) -> i64 {\n    let total = 0\n    for item in items {\n        if item == needle {\n            total = total + 1\n        }\n    }\n    total\n}\n\n"
+                "pub fn app_zero() -> i64 {\n    0\n}\n\n"
+                "pub fn app_nothing() -> Vec<i64> {\n    Vec.new<i64>()\n}\n"
+            )
+            (project / "blood/port.blood").write_text(port)
+            self.assertEqual(ba.run_gate(project, state, held_out=6, seed=2), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -433,7 +560,7 @@ class FeatureTests(unittest.TestCase):
             tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, project)
             assert tools is not None
             names = {tool["name"] for tool in tools["result"]["tools"]}
-            self.assertTrue({"scan", "context", "gate", "draft", "mutate", "coverage"} <= names)
+            self.assertTrue({"scan", "context", "gate", "draft", "mutate", "coverage", "bridge"} <= names)
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "scan", "arguments": {"project": str(project)}}}, project)
             assert result is not None
             payload = json.loads(result["result"]["content"][0]["text"])

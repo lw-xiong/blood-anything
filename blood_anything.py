@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import typing
 from pathlib import Path
 
 __version__ = "0.2.2"
@@ -132,7 +133,7 @@ def discover_units(project):
 
 def discover_js_units(project):
     units = []
-    for pattern in ("*.js", "*.mjs"):
+    for pattern in ("*.js", "*.mjs", "*.ts", "*.mts"):
         for path in sorted(project.rglob(pattern)):
             rel = path.relative_to(project)
             if any(part in SKIP_DIRS for part in rel.parts):
@@ -148,7 +149,7 @@ JS_ARROW_RE = re.compile(r"(?m)^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]
 
 def scan_js_units(project):
     units = []
-    for pattern in ("*.js", "*.mjs"):
+    for pattern in ("*.js", "*.mjs", "*.ts", "*.mts"):
         for path in sorted(project.rglob(pattern)):
             rel = path.relative_to(project)
             if any(part in SKIP_DIRS for part in rel.parts):
@@ -572,7 +573,22 @@ def type_name(value):
         return "f64" if math.isfinite(value) else None
     if isinstance(value, str):
         return "str"
+    if isinstance(value, list):
+        if not value:
+            return "list<unknown>"
+        inner = type_name(value[0])
+        if inner is None or inner.startswith("list<"):
+            return None
+        if any(type_name(item) != inner for item in value[1:]):
+            return None
+        return f"list<{inner}>"
     return None
+
+
+def blood_type(btype):
+    if btype.startswith("list<") and btype.endswith(">"):
+        return f"Vec<{blood_type(btype[5:-1])}>"
+    return btype
 
 
 def safe_str(value):
@@ -582,6 +598,8 @@ def safe_str(value):
 def safe_value(value):
     if isinstance(value, str):
         return safe_str(value)
+    if isinstance(value, list):
+        return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
     return type_name(value) is not None
 
 
@@ -598,10 +616,27 @@ def type_from_annotation(annotation):
         return "f64"
     if annotation is str:
         return "str"
+    if typing.get_origin(annotation) in (list, typing.List):
+        args = typing.get_args(annotation)
+        if len(args) == 1:
+            inner = type_from_annotation(args[0])
+            if inner and not inner.startswith("list<"):
+                return f"list<{inner}>"
     return None
 
 
 def samples_for(btype):
+    if btype.startswith("list<") and btype.endswith(">"):
+        inner = btype[5:-1]
+        if inner == "unknown":
+            return [[]]
+        base = samples_for(inner)
+        values = [[], [base[0]]]
+        if len(base) > 1:
+            values.append([base[1], base[0]])
+        if len(base) > 2:
+            values.append([base[2], base[1], base[0]])
+        return values
     return {
         "i64": [0, 1, -1, 2, 10, 100],
         "f64": [0.0, 1.5, -2.5, 10.25],
@@ -617,6 +652,8 @@ def blood_literal(value):
         return str(value)
     if isinstance(value, float):
         return repr(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(blood_literal(item) for item in value) + "]"
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
     return f'"{escaped}"'
 
@@ -652,15 +689,21 @@ def record_unit(project, unit, extra, samples=True):
         if not extra_cases:
             return None, "no cases"
         first = extra_cases[0]
-        if len(first) != len(params) or not scalar_args(first):
+        if len(first) != len(params) or not safe_args(first):
             return None, "unsupported values"
-        inferred = [type_name(arg) for arg in first]
-        if any(t is None for t in inferred):
+        fallback_types = unit.get("arg_types") or []
+        inferred = []
+        for index, arg in enumerate(first):
+            t = type_name(arg)
+            if t == "list<unknown>" and index < len(fallback_types) and str(fallback_types[index]).startswith("list<"):
+                t = fallback_types[index]
+            inferred.append(t)
+        if any(t is None or t == "list<unknown>" for t in inferred):
             return None, "mixed argument types"
         choices = [inferred]
         param_types = inferred
     elif any(t is None for t in param_types):
-        choices = [[t] * len(params) for t in ("i64", "str", "bool", "f64")]
+        choices = [[t] * len(params) for t in ("i64", "str", "bool", "f64", "list<i64>", "list<str>", "list<bool>", "list<f64>")]
     else:
         choices = [param_types]
     best = None
@@ -709,6 +752,8 @@ def record_unit(project, unit, extra, samples=True):
         score = len(records)
         if (records or errors) and (best is None or score > best[0]):
             best = (score, choice, records, errors, skipped)
+        if records:
+            break
     if best is None:
         return None, "no JSON-serializable calls"
     _score, arg_types, records, errors, skipped = best
@@ -720,15 +765,28 @@ def record_unit(project, unit, extra, samples=True):
             if actual != arg_types[index]:
                 if arg_types[index] == "f64" and actual == "i64":
                     record["args"][index] = float(record["args"][index])
+                elif str(arg_types[index]).startswith("list<") and actual == "list<unknown>":
+                    continue
                 else:
                     return None, "mixed argument types"
-    result_types = {record["result_type"] for record in records}
-    if len(result_types) != 1:
+    explicit_types = {record["result_type"] for record in records if record["result_type"] != "list<unknown>"}
+    if len(explicit_types) > 1:
         return None, "mixed return types"
+    annotated_return = type_from_annotation(signature.return_annotation)
+    if explicit_types:
+        return_type = explicit_types.pop()
+        if any(record["result_type"] == "list<unknown>" for record in records) and not return_type.startswith("list<"):
+            return None, "mixed return types"
+    elif annotated_return and annotated_return.startswith("list<"):
+        return_type = annotated_return
+    else:
+        return None, "no typed results"
+    for record in records:
+        record["result_type"] = return_type
     return {
         "params": [param.name for param in params],
         "arg_types": arg_types,
-        "return_type": result_types.pop(),
+        "return_type": return_type,
         "records": records,
         "errors": errors,
         "skipped": skipped,
@@ -809,10 +867,14 @@ def allocate_blood_fn(unit, state):
 
 
 def stub_for(info):
-    args = ", ".join(f"{name}: {btype}" for name, btype in zip(info["params"], info["arg_types"]))
-    zero = {"i64": "0", "f64": "0.0", "str": '""', "bool": "false"}[info["return_type"]]
+    args = ", ".join(f"{name}: {blood_type(btype)}" for name, btype in zip(info["params"], info["arg_types"]))
+    ret = info["return_type"]
+    if ret.startswith("list<") and ret.endswith(">"):
+        zero = f"Vec.new<{blood_type(ret[5:-1])}>()"
+    else:
+        zero = {"i64": "0", "f64": "0.0", "str": '""', "bool": "false"}[ret]
     fails = " fails { PortError }" if info.get("errors") else ""
-    return f"pub fn {info['blood_fn']}({args}) -> {info['return_type']}{fails} {{\n    {zero}\n}}"
+    return f"pub fn {info['blood_fn']}({args}) -> {blood_type(ret)}{fails} {{\n    // stub\n    {zero}\n}}"
 
 
 def tests_for_entry(key, info):
@@ -1016,6 +1078,9 @@ def profile_hot(project, workload, timeout=60):
 
 
 def heldout_value(btype, rng):
+    if btype.startswith("list<") and btype.endswith(">"):
+        inner = btype[5:-1]
+        return [heldout_value(inner, rng) for _ in range(rng.randint(0, 4))]
     if btype == "i64":
         return rng.randint(-1000, 1000)
     if btype == "f64":
@@ -1059,7 +1124,7 @@ def collect_heldout(project, state, extra, timeout):
     for key, info in state["units"].items():
         if key not in extra:
             continue
-        backend = info.get("backend") or ("js" if str(info.get("file", "")).endswith((".js", ".mjs")) else "python")
+        backend = info.get("backend") or ("js" if str(info.get("file", "")).endswith((".js", ".mjs", ".ts", ".mts")) else "python")
         if backend == "python":
             py_units.append({
                 "key": key,
@@ -1067,6 +1132,8 @@ def collect_heldout(project, state, extra, timeout):
                 "func": info.get("func", ""),
                 "file": info.get("file", ""),
                 "line": info.get("line", 0),
+                "arg_types": info.get("arg_types") or [],
+                "return_type": info.get("return_type"),
             })
         elif backend == "js":
             js_keys.add(key)
@@ -1560,6 +1627,128 @@ def cmd_setup(args):
     return 0
 
 
+BRIDGE_CTYPES = {"i64": "ctypes.c_int64", "f64": "ctypes.c_double", "bool": "ctypes.c_bool"}
+
+
+def bridge_manifest(path, symbols):
+    text = path.read_text() if path.exists() else 'Package {\n    name: "blood_port"\n    version: "0.1.0"\n}\n'
+    listing = ", ".join(f'"{name}"' for name in symbols)
+    if re.search(r"ffi\s*:\s*Ffi\s*\{", text):
+        if re.search(r"symbols\s*:\s*\[[^\]]*\]", text):
+            text = re.sub(r"symbols\s*:\s*\[[^\]]*\]", f"symbols: [{listing}]", text, count=1)
+        else:
+            text = re.sub(r"(ffi\s*:\s*Ffi\s*\{)", f"\\1 symbols: [{listing}]", text, count=1)
+    else:
+        text = re.sub(r"(?s)^(Package\s*\{.*?)\n\}\s*$", f"\\1\n    ffi: Ffi {{ symbols: [{listing}] }}\n}}\n", text)
+    write_text(path, text)
+
+
+def cmd_bridge(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    if state.get("schema") != SCHEMA:
+        print("bridge failed: state schema is old; run transfuse --refresh")
+        return 1
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("bridge failed: blood/port.blood missing")
+        return 1
+    port_text = port_path.read_text()
+    exported = []
+    skipped = {}
+    for key in sorted(state["units"]):
+        info = state["units"][key]
+        block = extract_function(port_text, info["blood_fn"])
+        if block is None or normalize_block(block) == normalize_block(info["stub"]):
+            skipped[key] = "stub not ported"
+            continue
+        if info.get("errors"):
+            skipped[key] = "recorded exceptions need manual error handling"
+            continue
+        types = [info.get("return_type", "")] + list(info.get("arg_types") or [])
+        if any(btype not in BRIDGE_CTYPES for btype in types):
+            skipped[key] = "C ABI bridge supports i64, f64 and bool only"
+            continue
+        exported.append(info)
+    artifact_dir = project / ".blood-anything"
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    bridge_source = [f"namespace {NAMESPACE}", ""]
+    wrapper = [
+        "import ctypes",
+        "import pathlib",
+        "",
+        'LIB_PATH = pathlib.Path(__file__).with_name("' + ("libbridge.dylib" if sys.platform == "darwin" else "libbridge.so") + '")',
+        "_lib = ctypes.CDLL(str(LIB_PATH))",
+        "",
+        "class BloodTrapError(RuntimeError):",
+        "    pass",
+        "",
+        "def _check_trap(name):",
+        '    trap = getattr(_lib, "blood_last_trap_code", None)',
+        "    if trap is None:",
+        "        return",
+        "    trap.restype = ctypes.c_int32",
+        "    code = trap()",
+        "    if code:",
+        '        raise BloodTrapError(f"blood trap {code} in {name}")',
+        "",
+    ]
+    symbols = []
+    for info in exported:
+        stub = f"ba_{info['blood_fn']}"
+        params = ", ".join(f"{name}: {btype}" for name, btype in zip(info["params"], info["arg_types"]))
+        ret = info["return_type"]
+        arg_names = ", ".join(info["params"])
+        bridge_source.append(f'@export("{stub}")')
+        bridge_source.append(f"pub fn {stub}({params}) -> {ret} {{")
+        bridge_source.append(f"    {info['blood_fn']}({arg_names})")
+        bridge_source.append("}")
+        bridge_source.append("")
+        symbols.append(stub)
+        c_types = ", ".join(BRIDGE_CTYPES[btype] for btype in info["arg_types"])
+        wrapper.extend([
+            f"_lib.{stub}.argtypes = [{c_types}]",
+            f"_lib.{stub}.restype = {BRIDGE_CTYPES[ret]}",
+            "",
+            f"def {info['blood_fn']}({arg_names}):",
+            f"    result = _lib.{stub}({arg_names})",
+            f'    _check_trap("{stub}")',
+            "    return result",
+            "",
+        ])
+    if not exported:
+        report = {"built": False, "exported": [], "skipped": skipped}
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print("bridge failed: no exportable units")
+            for key, reason in skipped.items():
+                print(f"skipped {key}: {reason}")
+        return 1
+    write_text(project / "blood/bridge.blood", "\n".join(bridge_source).rstrip() + "\n")
+    bridge_manifest(project / "blood/package.blood", symbols)
+    lib_name = "libbridge.dylib" if sys.platform == "darwin" else "libbridge.so"
+    lib_path = artifact_dir / lib_name
+    header_path = artifact_dir / "bridge.h"
+    command = [blood_bin(), "build", ".", "--emit", "cdylib", "--emit-header", str(header_path), "-o", str(lib_path)]
+    completed = subprocess.run(command, cwd=project / "blood", capture_output=True, text=True, timeout=args.timeout)
+    if completed.returncode != 0:
+        print("bridge failed: blood build rejected the bridge")
+        print((completed.stderr or completed.stdout).strip())
+        return 1
+    write_text(artifact_dir / "bridge.py", "\n".join(wrapper).rstrip() + "\n")
+    report = {"built": True, "library": str(lib_path), "module": str(artifact_dir / "bridge.py"), "exported": [info["blood_fn"] for info in exported], "skipped": skipped}
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(f"bridged {len(exported)} units: {', '.join(report['exported'])}")
+        print(f"library {lib_path}")
+        print(f"module {artifact_dir / 'bridge.py'}")
+        for key, reason in skipped.items():
+            print(f"skipped {key}: {reason}")
+    return 0
+
+
 MCP_TOOLS = [
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -1568,6 +1757,7 @@ MCP_TOOLS = [
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
 ]
 
 
@@ -1605,6 +1795,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False))
     if name == "mutate":
         return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), json=True))
+    if name == "bridge":
+        return capture_call(cmd_bridge, argparse.Namespace(project=str(project), json=True, timeout=120))
     if name == "gate":
         state = load_state(project)
         buffer = io.StringIO()
@@ -2148,9 +2340,9 @@ class JsParser:
 def find_js_function(project, info):
     source = (project / info["file"]).read_text(errors="replace")
     name = re.escape(info["func"])
-    func_match = re.search(rf"export\s+(?:async\s+)?function\s+{name}\s*\(([^)]*)\)\s*\{{", source)
+    func_match = re.search(rf"export\s+(?:async\s+)?function\s+{name}\s*\(([^)]*)\)\s*(?::\s*[^{{]+)?\s*\{{", source)
     if func_match:
-        params = [p.strip().split("=")[0].strip() for p in func_match.group(1).split(",") if p.strip()]
+        params = [p.strip().split("=")[0].split(":")[0].strip() for p in func_match.group(1).split(",") if p.strip()]
         start = func_match.end() - 1
         depth = 0
         for index in range(start, len(source)):
@@ -2162,9 +2354,9 @@ def find_js_function(project, info):
                 if depth == 0:
                     return params, source[start + 1:index]
         raise UnsupportedDraft("unterminated JS function")
-    arrow_match = re.search(rf"export\s+(?:const|let|var)\s+{name}\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>\s*", source)
+    arrow_match = re.search(rf"export\s+(?:const|let|var)\s+{name}\s*=\s*(?:async\s*)?\(([^)]*)\)\s*(?::\s*[^=]+?)?=>\s*", source)
     if arrow_match:
-        params = [p.strip().split("=")[0].strip() for p in arrow_match.group(1).split(",") if p.strip()]
+        params = [p.strip().split("=")[0].split(":")[0].strip() for p in arrow_match.group(1).split(",") if p.strip()]
         rest = source[arrow_match.end():].lstrip()
         if rest.startswith("{"):
             start = source.find("{", arrow_match.end())
@@ -2183,6 +2375,294 @@ def find_js_function(project, info):
             end = len(source)
         return params, "return " + source[arrow_match.end():end].strip()
     raise UnsupportedDraft("JS function not found")
+
+
+def parse_go_param_names(raw):
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    names = []
+    pending = None
+    for part in reversed(parts):
+        bits = part.split(None, 1)
+        if len(bits) == 2:
+            name, pending = bits[0].strip(), bits[1].strip()
+            names.append(name)
+        else:
+            name = bits[0]
+            if pending is None:
+                raise UnsupportedDraft("unsupported Go parameter list")
+            names.append(name)
+    names.reverse()
+    return names
+
+
+def find_go_function(project, info):
+    source = (project / info["file"]).read_text(errors="replace")
+    for match in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*([^{]*)\{", source):
+        if match.group(1).lower() != str(info["func"]).lower():
+            continue
+        returns = match.group(3).strip()
+        if returns.startswith("("):
+            raise UnsupportedDraft("Go multiple returns are unsupported")
+        params = parse_go_param_names(match.group(2))
+        start = match.end() - 1
+        depth = 0
+        quote = None
+        i = start
+        while i < len(source):
+            ch = source[i]
+            if quote:
+                if ch == "\\" and quote != "`":
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "`", "'"):
+                quote = ch
+            elif ch == "/" and i + 1 < len(source) and source[i + 1] == "/":
+                newline = source.find("\n", i)
+                i = len(source) if newline < 0 else newline
+                continue
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return params, source[start + 1:i]
+            i += 1
+        raise UnsupportedDraft("unterminated Go function")
+    raise UnsupportedDraft("Go function not found")
+
+
+GO_TOKEN_RE = re.compile(
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>:=|==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.\[\]{}]))"
+)
+
+
+def tokenize_go(source):
+    tokens = []
+    index = 0
+    while index < len(source):
+        match = GO_TOKEN_RE.match(source, index)
+        if not match:
+            raise UnsupportedDraft(f"unsupported Go token near {source[index:index + 12]!r}")
+        kind = match.lastgroup
+        text = match.group(kind)
+        if kind == "skip":
+            pass
+        elif kind == "nl":
+            if tokens and tokens[-1][1] != ";":
+                tokens.append(("op", ";"))
+        elif kind == "rune":
+            inner = text[1:-1]
+            if inner.startswith("\\") and len(inner) == 2 and inner[1] in "nrt\\'":
+                inner = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'"}[inner[1]]
+            if len(inner) != 1:
+                raise UnsupportedDraft("unsupported Go rune literal")
+            tokens.append(("num", str(ord(inner))))
+        else:
+            tokens.append((kind, text))
+        index = match.end()
+    return tokens
+
+
+class GoParser:
+    def __init__(self, source, param_map):
+        self.tokens = tokenize_go(source)
+        self.i = 0
+        self.param_map = param_map
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def next(self):
+        token = self.peek()
+        self.i += 1
+        return token
+
+    def accept(self, value):
+        kind, text = self.peek()
+        if text == value and kind in ("op", "id"):
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, value):
+        if not self.accept(value):
+            raise UnsupportedDraft(f"expected {value} in Go body")
+
+    def skip_seps(self):
+        while self.accept(";"):
+            pass
+
+    def program(self):
+        stmts = []
+        while True:
+            self.skip_seps()
+            if self.i >= len(self.tokens):
+                return stmts
+            stmts.append(self.statement())
+
+    def block(self):
+        self.expect("{")
+        stmts = []
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                return stmts
+            if self.i >= len(self.tokens):
+                raise UnsupportedDraft("unterminated Go block")
+            stmts.append(self.statement())
+
+    def if_statement(self):
+        cond = self.expression()
+        body = self.block()
+        orelse = []
+        self.skip_seps()
+        if self.accept("else"):
+            self.skip_seps()
+            if self.accept("if"):
+                orelse = [self.if_statement()]
+            else:
+                orelse = self.block()
+        return ast.If(test=cond, body=body, orelse=orelse)
+
+    def statement(self):
+        if self.accept("if"):
+            return self.if_statement()
+        if self.accept("return"):
+            if self.peek()[1] in (";", "}", None):
+                self.accept(";")
+                return ast.Return(value=None)
+            expr = self.expression()
+            self.accept(";")
+            return ast.Return(value=expr)
+        if self.accept("var"):
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad Go var declaration")
+            if not self.accept("="):
+                while self.peek()[1] not in ("=", ";", None):
+                    self.next()
+                self.expect("=")
+            expr = self.expression()
+            self.accept(";")
+            target = self.param_map.get(name, name)
+            return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+        kind, name = self.peek()
+        if kind == "id":
+            self.next()
+            if self.accept(":=") or self.accept("="):
+                target = self.param_map.get(name, name)
+                expr = self.expression()
+                self.accept(";")
+                return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+            raise UnsupportedDraft("unsupported Go statement")
+        raise UnsupportedDraft("unsupported Go statement")
+
+    def expression(self):
+        return self.logical_or()
+
+    def logical_or(self):
+        left = self.logical_and()
+        while self.accept("||"):
+            left = ast.BoolOp(op=ast.Or(), values=[left, self.logical_and()])
+        return left
+
+    def logical_and(self):
+        left = self.equality()
+        while self.accept("&&"):
+            left = ast.BoolOp(op=ast.And(), values=[left, self.equality()])
+        return left
+
+    def equality(self):
+        left = self.comparison()
+        while True:
+            if self.accept("=="):
+                left = ast.Compare(left=left, ops=[ast.Eq()], comparators=[self.comparison()])
+            elif self.accept("!="):
+                left = ast.Compare(left=left, ops=[ast.NotEq()], comparators=[self.comparison()])
+            else:
+                return left
+
+    def comparison(self):
+        left = self.additive()
+        while True:
+            if self.accept("<"):
+                left = ast.Compare(left=left, ops=[ast.Lt()], comparators=[self.additive()])
+            elif self.accept("<="):
+                left = ast.Compare(left=left, ops=[ast.LtE()], comparators=[self.additive()])
+            elif self.accept(">"):
+                left = ast.Compare(left=left, ops=[ast.Gt()], comparators=[self.additive()])
+            elif self.accept(">="):
+                left = ast.Compare(left=left, ops=[ast.GtE()], comparators=[self.additive()])
+            else:
+                return left
+
+    def additive(self):
+        left = self.multiplicative()
+        while True:
+            if self.accept("+"):
+                left = ast.BinOp(left=left, op=ast.Add(), right=self.multiplicative())
+            elif self.accept("-"):
+                left = ast.BinOp(left=left, op=ast.Sub(), right=self.multiplicative())
+            else:
+                return left
+
+    def multiplicative(self):
+        left = self.unary()
+        while True:
+            if self.accept("*"):
+                left = ast.BinOp(left=left, op=ast.Mult(), right=self.unary())
+            elif self.accept("/"):
+                left = ast.BinOp(left=left, op=ast.Div(), right=self.unary())
+            elif self.accept("%"):
+                left = ast.BinOp(left=left, op=ast.Mod(), right=self.unary())
+            else:
+                return left
+
+    def unary(self):
+        if self.accept("!"):
+            return ast.UnaryOp(op=ast.Not(), operand=self.unary())
+        if self.accept("-"):
+            return ast.UnaryOp(op=ast.USub(), operand=self.unary())
+        if self.accept("+"):
+            return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
+        return self.primary()
+
+    def args(self):
+        self.expect("(")
+        values = []
+        if not self.accept(")"):
+            while True:
+                values.append(self.expression())
+                if self.accept(")"):
+                    break
+                self.expect(",")
+        return values
+
+    def primary(self):
+        kind, tok = self.next()
+        if kind == "num":
+            if "." in tok:
+                return ast.Constant(value=float(tok))
+            return ast.Constant(value=int(tok))
+        if kind == "str":
+            if tok.startswith("`"):
+                return ast.Constant(value=tok[1:-1])
+            return ast.Constant(value=unescape_js_string(tok))
+        if kind == "id":
+            if tok == "true":
+                return ast.Constant(value=True)
+            if tok == "false":
+                return ast.Constant(value=False)
+            if tok in ("min", "max") and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
+            return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
+        if tok == "(":
+            expr = self.expression()
+            self.expect(")")
+            return expr
+        raise UnsupportedDraft("unsupported Go expression")
 
 
 def draft_unit(project, info):
@@ -2223,7 +2703,23 @@ def draft_unit(project, info):
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
-    return None, "draft supports Python and JavaScript only"
+    if backend == "adapter" and str(info.get("file", "")).endswith(".go"):
+        source_params, body = find_go_function(project, info)
+        if len(source_params) != len(info["params"]):
+            return None, "parameter count mismatch"
+        param_map = dict(zip(source_params, info["params"]))
+        try:
+            parser = GoParser(body, param_map)
+            stmts = parser.program()
+            template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
+            template.body = stmts
+            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+            type_map["__fn_name__"] = info["blood_fn"]
+            code = PyTranslator(type_map, info["return_type"]).translate(template)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
+    return None, "draft supports Python, JavaScript, TypeScript and Go adapter functions"
 
 
 def cmd_draft(args):
@@ -2515,7 +3011,7 @@ def main(argv=None):
     fuzz.add_argument("--seed", type=int, default=0)
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--json", action="store_true")
-    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python and JavaScript functions")
+    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript and Go functions")
     draft.add_argument("project")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
@@ -2531,6 +3027,10 @@ def main(argv=None):
     bench.add_argument("--json", action="store_true")
     mcp = sub.add_parser("mcp", help="run the MCP stdio server")
     mcp.set_defaults(command="mcp")
+    bridge = sub.add_parser("bridge", help="build a C ABI shared library and Python wrapper for ported functions")
+    bridge.add_argument("project")
+    bridge.add_argument("--timeout", type=float, default=120)
+    bridge.add_argument("--json", action="store_true")
     setup = sub.add_parser("setup", aliases=["setup-agent"], help="install the agent skill and print MCP config")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
@@ -2566,6 +3066,8 @@ def main(argv=None):
         return cmd_bench(args)
     if args.command == "mcp":
         return cmd_mcp(args)
+    if args.command == "bridge":
+        return cmd_bridge(args)
     if args.command in ("setup", "setup-agent"):
         return cmd_setup(args)
     if args.command == "scan":
