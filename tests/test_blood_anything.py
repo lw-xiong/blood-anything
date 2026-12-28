@@ -897,6 +897,18 @@ class FeatureTests(unittest.TestCase):
             self.assertTrue(upgrade_report["compile"]["repaired"])
             self.assertTrue(upgrade_report["behavior"]["passed"])
             self.assertNotIn("let mut", (project / "blood/port.blood").read_text())
+            ir = json.loads((project / ".blood-anything/ir.json").read_text())
+            self.assertEqual(ir["ir_version"], 1)
+            self.assertEqual(ir["units"][0]["key"], "app:double")
+            self.assertEqual(ir["units"][0]["signature"]["return_type"], "i64")
+            self.assertEqual(upgrade_report["stdlib"]["changes"], [])
+            saved_push = ba.STDLIB_PROFILES["0.0.24"]["text_push_i64"]
+            ba.STDLIB_PROFILES["0.0.24"]["text_push_i64"] = "std.text.old_push"
+            try:
+                changes = ba.stdlib_changes("0.0.24", "0.0.25")
+                self.assertEqual(changes, [{"api": "text_push_i64", "recorded": "std.text.old_push", "current": "std.text.push_i64"}])
+            finally:
+                ba.STDLIB_PROFILES["0.0.24"]["text_push_i64"] = saved_push
             self.assertTrue((project / ".blood-anything/compatibility-report.json").exists())
             self.assertTrue((project / ".blood-anything/last-good/port.blood").exists())
             saved = json.loads((project / ".blood-anything/state.json").read_text())

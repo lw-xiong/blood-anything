@@ -13,3 +13,4 @@ build/
 **/.blood-anything/libbridge.*
 
 **/.blood-anything/last-good/
+**/.blood-anything/ir.json

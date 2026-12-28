@@ -185,6 +185,58 @@ def diagnostics_by_category(diagnostics):
     return grouped
 
 
+def build_ir(state):
+    units = []
+    for key in sorted(state.get("units", {})):
+        info = state["units"][key]
+        units.append({
+            "key": key,
+            "source": {
+                "backend": info.get("backend", "python"),
+                "file": info.get("file"),
+                "module": info.get("module"),
+                "func": info.get("func"),
+                "class": info.get("class"),
+                "method": info.get("method"),
+                "kind": info.get("kind"),
+                "sha256": info.get("source_sha256"),
+            },
+            "signature": {
+                "params": info.get("params") or [],
+                "arg_types": info.get("arg_types") or [],
+                "return_type": info.get("return_type"),
+            },
+            "cases": [{"args": r.get("args", []), "result": r.get("result"), "result_type": r.get("result_type")} for r in info.get("records", [])],
+            "errors": [{"args": e.get("args", []), "error": e.get("error")} for e in info.get("errors", [])],
+            "skipped": info.get("skipped", 0),
+            "blood_fn": info.get("blood_fn"),
+        })
+    return {
+        "ir_version": 1,
+        "tool_version": __version__,
+        "backend": {"name": "blood", "version": BLOOD_BACKEND_VERSION, "stdlib_profile": compiler_metadata()["stdlib_profile"]},
+        "units": units,
+    }
+
+
+def write_ir(project, state):
+    path = project / STATE_DIR / "ir.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(build_ir(state), indent=2, sort_keys=True) + "\n")
+
+
+def stdlib_changes(recorded_version, current_version):
+    if not recorded_version or not current_version:
+        return []
+    old = STDLIB_PROFILES.get(recorded_version, {})
+    new = STDLIB_PROFILES.get(current_version, {})
+    changes = []
+    for api in sorted(set(old) | set(new)):
+        if old.get(api) != new.get(api):
+            changes.append({"api": api, "recorded": old.get(api), "current": new.get(api)})
+    return changes
+
+
 def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -237,6 +289,7 @@ def load_state(project):
 
 def save_state(project, state):
     write_text(project / STATE_DIR / STATE_FILE, json.dumps(state, indent=2, sort_keys=True) + "\n")
+    write_ir(project, state)
 
 
 def load_extra(project, inputs):
@@ -1833,6 +1886,8 @@ def cmd_upgrade(args):
         "stale": [],
         "unported": [],
         "unsupported_constructs": {},
+        "stdlib": {"recorded_profile": None, "current_profile": None, "changes": []},
+        "ir_version": 1,
         "known_limitations": list(KNOWN_LIMITATIONS),
         "preserved_previous": False,
         "passed": False,
@@ -1884,6 +1939,12 @@ def cmd_upgrade(args):
         return 1
     report["compiler"]["current"] = compiler
     report["compiler"]["supported"] = True
+    recorded_version = report["compiler"]["recorded"]
+    report["stdlib"] = {
+        "recorded_profile": (state.get("compiler") or {}).get("stdlib_profile"),
+        "current_profile": compiler_metadata()["stdlib_profile"],
+        "changes": stdlib_changes(recorded_version, compiler),
+    }
     originals = {}
     for path in (port_path, tests_path, state_path):
         originals[path] = path.read_text() if path.exists() else None
