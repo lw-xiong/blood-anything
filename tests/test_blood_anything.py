@@ -764,6 +764,37 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_default_argument_values_are_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def bonus(a: int, extra: int = 10) -> int:\n"
+                "    return a + extra\n\n"
+                "def doubled(a: int, extra: int = None) -> int:\n"
+                "    return a * 2\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:bonus", "app:doubled"], reasons)
+            self.assertIn([0, 10], [record["args"] for record in infos["app:bonus"]["records"]])
+            self.assertNotIn(None, [record["args"][1] for record in infos["app:doubled"]["records"]])
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            self.assertIn('assert app_bonus(0, 10) == 10', (project / "blood/port_tests.blood").read_text())
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_bonus(a: i64, extra: i64) -> i64 {\n"
+                "    a + extra\n"
+                "}\n\n"
+                "pub fn app_doubled(a: i64, extra: i64) -> i64 {\n"
+                "    a * 2\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_tuple_argument_indexing(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
