@@ -764,6 +764,38 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:weighted"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_tuple_returns_record_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def stats(a: int, b: int) -> tuple[int, int, bool]:\n"
+                "    return (a + b, a - b, a > b)\n\n"
+                "def mix(a: int) -> tuple[int, str]:\n"
+                "    return (a, \"even\" if a % 2 == 0 else \"odd\")\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:mix", "app:stats"], reasons)
+            self.assertEqual(infos["app:stats"]["return_type"], "tuple<i64, i64, bool>")
+            self.assertEqual(infos["app:mix"]["return_type"], "tuple<i64, str>")
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            self.assertIn("-> (i64, i64, bool)", (project / "blood/port.blood").read_text())
+            self.assertIn("(0, 0, false)", (project / "blood/port.blood").read_text())
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_stats(a: i64, b: i64) -> (i64, i64, bool) {\n"
+                "    (a + b, a - b, a > b)\n"
+                "}\n\n"
+                "pub fn app_mix(a: i64) -> (i64, str) {\n"
+                "    (a, if a % 2 == 0 { \"even\" } else { \"odd\" })\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

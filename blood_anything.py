@@ -748,6 +748,23 @@ def type_name(value):
             elif itype != inner:
                 return None
         return f"map<str, {inner}>"
+    if isinstance(value, tuple):
+        if len(value) < 2:
+            return None
+        parts = []
+        for item in value:
+            itype = type_name(item)
+            if itype not in ("i64", "f64", "str", "bool"):
+                return None
+            parts.append(itype)
+        return "tuple<" + ", ".join(parts) + ">"
+    return None
+
+
+def tuple_parts(btype):
+    if isinstance(btype, str) and btype.startswith("tuple<") and btype.endswith(">"):
+        inner = btype[6:-1]
+        return inner.split(", ") if inner else []
     return None
 
 
@@ -765,6 +782,9 @@ def blood_type(btype):
         return f"Vec<{blood_type(btype[5:-1])}>"
     if btype.startswith("map<"):
         return f"Map<str, {blood_type(map_inner(btype))}>"
+    parts = tuple_parts(btype)
+    if parts is not None:
+        return "(" + ", ".join(blood_type(part) for part in parts) + ")"
     return btype
 
 
@@ -779,6 +799,8 @@ def safe_value(value):
         return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
     if isinstance(value, dict):
         return all(isinstance(key, str) and safe_str(key) and not isinstance(item, (list, dict, tuple)) and safe_value(item) for key, item in value.items())
+    if isinstance(value, tuple):
+        return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
     return type_name(value) is not None
 
 
@@ -807,6 +829,12 @@ def type_from_annotation(annotation):
             inner = type_from_annotation(args[1])
             if inner and not inner.startswith(("list<", "map<")):
                 return f"map<str, {inner}>"
+    if typing.get_origin(annotation) is tuple:
+        args = typing.get_args(annotation)
+        if len(args) >= 2:
+            parts = [type_from_annotation(arg) for arg in args]
+            if all(part in ("i64", "f64", "str", "bool") for part in parts):
+                return "tuple<" + ", ".join(parts) + ">"
     return None
 
 
@@ -915,6 +943,8 @@ def record_unit(project, unit, extra, samples=True):
         return call_target(list(values[:positional_count]), keywords)
 
     param_types = [type_from_annotation(param.annotation) for param in params]
+    if any(tuple_parts(t) is not None for t in param_types if isinstance(t, str)):
+        return None, "tuple arguments are not supported"
     extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
     if not samples:
         if not extra_cases:
@@ -1011,7 +1041,7 @@ def record_unit(project, unit, extra, samples=True):
         return_type = explicit_types.pop()
         if any(record["result_type"] in unknown_results for record in records) and not return_type.startswith(("list<", "map<")):
             return None, "mixed return types"
-    elif annotated_return and annotated_return.startswith(("list<", "map<")):
+    elif annotated_return and (annotated_return.startswith(("list<", "map<")) or tuple_parts(annotated_return) is not None):
         return_type = annotated_return
     else:
         return None, "no typed results"
@@ -1103,15 +1133,21 @@ def allocate_blood_fn(unit, state):
     return f"{base}_{hashlib.sha1(unit['key'].encode()).hexdigest()[:6]}"
 
 
+def blood_zero(btype):
+    if btype.startswith("list<") and btype.endswith(">"):
+        return f"Vec.new<{blood_type(btype[5:-1])}>()"
+    if btype.startswith("map<") and btype.endswith(">"):
+        return f"Map.new<str, {blood_type(map_inner(btype))}>()"
+    parts = tuple_parts(btype)
+    if parts is not None:
+        return "(" + ", ".join(blood_zero(part) for part in parts) + ")"
+    return {"i64": "0", "f64": "0.0", "str": '""', "bool": "false"}[btype]
+
+
 def stub_for(info):
     args = ", ".join(f"{name}: {blood_type(btype)}" for name, btype in zip(info["params"], info["arg_types"]))
     ret = info["return_type"]
-    if ret.startswith("list<") and ret.endswith(">"):
-        zero = f"Vec.new<{blood_type(ret[5:-1])}>()"
-    elif ret.startswith("map<") and ret.endswith(">"):
-        zero = f"Map.new<str, {blood_type(map_inner(ret))}>()"
-    else:
-        zero = {"i64": "0", "f64": "0.0", "str": '""', "bool": "false"}[ret]
+    zero = blood_zero(ret)
     fails = " fails { PortError }" if info.get("errors") else ""
     return f"pub fn {info['blood_fn']}({args}) -> {blood_type(ret)}{fails} {{\n    // stub\n    {zero}\n}}"
 
@@ -1157,7 +1193,11 @@ def tests_for_entry(key, info):
             lines.append("}")
             blocks.append("\n".join(lines))
         else:
-            expected = blood_literal(record["result"])
+            parts = tuple_parts(return_type)
+            if parts is not None:
+                expected = "(" + ", ".join(blood_literal(item) for item in record["result"]) + ")"
+            else:
+                expected = blood_literal(record["result"])
             lines = [f"test {title} {{"] + setup + [f"    assert {call} == {expected}", "}"]
             blocks.append("\n".join(lines))
     for index, error in enumerate(info.get("errors", []), start=1):
