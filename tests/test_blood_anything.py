@@ -2731,6 +2731,20 @@ class FeatureTests(unittest.TestCase):
                 ba.load_state(project)
             self.assertIn("JSON object", str(ctx.exception))
 
+    def test_transfuse_json_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None, json=True))
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["prepared"], 1)
+            self.assertEqual(payload["recorded"], 1)
+            self.assertEqual(payload["skipped"], {})
+            self.assertTrue(payload["port"].endswith("blood/port.blood"))
+
     def test_bleed_json_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
