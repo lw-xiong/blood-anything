@@ -4359,6 +4359,7 @@ EXPLAIN_TOPICS = {
     "snippet": ("Pasted snippets", "`snippet --language <lang> [--gate] [--json]` reads a function from stdin, records it in a temporary project and prints the drafted Blood; `translate - --language <lang>` is the same entry point and MCP exposes `snippet`."),
     "convert": ("One-shot conversion", "`convert <project>` runs transfuse, draft and gate in sequence; add `--json` for combined output and MCP exposes the same as the `convert` tool."),
     "agent_status": ("Compact agent status", "`status <project> --agent` prints one-line JSON with summary counts, paths, unported keys, skipped reasons and the suggested next command."),
+    "languages": ("Supported languages", "Built-in discovery, recording, drafting and gated checks cover Python, JavaScript/TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl. `scan --summary` or `languages --check` lists what this machine can execute."),
 }
 
 

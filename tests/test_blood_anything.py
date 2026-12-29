@@ -8138,6 +8138,13 @@ else:
             self.assertEqual(payload["files"], {"calc.py": 1})
             self.assertNotIn("units", payload)
 
+    def test_explain_languages_topic(self):
+        self.assertIn("languages", ba.EXPLAIN_TOPICS)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "languages"]), 0)
+        self.assertIn("Supported languages", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
