@@ -61,7 +61,7 @@ A pass covers recorded cases and held-out inputs for that seed. It is not a proo
 ## Supported today
 
 - Python 3.10+ top-level functions and class methods with scalar arguments and scalar return values: `int` (`i64`), `float` (`f64`), `str`, `bool`; static and class methods draft in the supported subset.
-- JavaScript and TypeScript ES module exports (`.js`, `.mjs`, `.ts`, `.mts`) with scalar arguments and scalar return values plus one-level scalar lists (`Vec<T>`), including mixed types per argument; TypeScript annotations supply sampling hints.
+- JavaScript and TypeScript ES module exports (`.js`, `.mjs`, `.ts`, `.mts`) with scalar arguments and scalar return values plus one-level scalar lists (`Vec<T>`) and flat string-keyed scalar objects (`Map<str, T>`), including mixed types per argument; TypeScript annotations supply sampling hints.
 - Python one-level homogeneous lists of scalars as Blood `Vec<T>` (including empty lists), string-keyed homogeneous dicts of scalars as `Map<str, T>`, and scalar tuple arguments and returns as Blood tuples.
 - Any other language through an adapter at `.blood-anything/adapter` (see docs/adapters.md). A Go example is in examples/godemo.
 - Exception cases recorded by exception class name and replayed as Blood tests.
