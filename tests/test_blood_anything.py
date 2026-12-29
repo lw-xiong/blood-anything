@@ -1622,6 +1622,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(empty[0]["result"], 0.0)
             self.assertEqual(empty[0]["result_type"], "f64")
 
+    def test_python_draft_skips_negative_list_indexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def last(xs: list[int]) -> int:\n"
+                "    if len(xs) == 0:\n"
+                "        return 0\n"
+                "    return xs[-1]\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:last", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:last"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["drafted"], [])
+            self.assertEqual(payload["skipped"], {"app:last": "negative list index"})
+
     def test_python_draft_annotates_new_local_types(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
