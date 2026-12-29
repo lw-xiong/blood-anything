@@ -1866,6 +1866,26 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(empty[0]["result"], 0.0)
             self.assertEqual(empty[0]["result_type"], "f64")
 
+    def test_python_draft_translates_math_trunc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "import math\n\n"
+                "def cut(x: float) -> int:\n"
+                "    return math.trunc(x)\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:cut", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:cut"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:cut"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_bool_of_strings(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
