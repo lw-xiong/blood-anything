@@ -3755,6 +3755,15 @@ class PyTranslator:
                 if not entries:
                     raise UnsupportedDraft("empty map update")
                 return "\n".join(entries)
+            if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
+                other_code, other_type = self.expr(call.args[0])
+                if other_type == map_type:
+                    inner = map_type[9:-1]
+                    entry_var = "update_entry"
+                    while entry_var in self.types or entry_var in self.params:
+                        entry_var += "_"
+                    val_expr = f"{entry_var}.1.clone()" if inner == "str" else f"{entry_var}.1"
+                    return f"for {entry_var} in {other_code}.entries() {{\n    {name}.insert({entry_var}.0.clone(), {val_expr})\n}}"
             return None
         if not isinstance(call.func.value, ast.Name) or method not in ("append", "extend", "clear", "reverse", "sort"):
             return None
