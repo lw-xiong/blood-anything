@@ -7940,8 +7940,16 @@ class PyTranslator:
                 return expr, args[0][1]
             if name == "str" and len(args) == 1 and args[0][1] == "i64":
                 return blood_interp([("expr", args[0][0])]), "str"
+            if name == "str" and len(args) == 1 and args[0][1] == "str":
+                return args[0]
             if name == "int" and len(args) == 1 and args[0][1] == "f64":
                 return f"({args[0][0]}.to_i64())", "i64"
+            if name == "int" and len(args) == 1 and args[0][1] == "i64":
+                return args[0]
+            if name == "float" and len(args) == 1 and args[0][1] == "f64":
+                return args[0]
+            if name == "bool" and len(args) == 1 and args[0][1] == "bool":
+                return args[0]
             if name == "float" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "f64" else f"({args[0][0]}.to_f64())"
                 return code, "f64"
@@ -9889,6 +9897,10 @@ class GoParser:
                     expr = self.expression()
                     self.accept(";")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
+            for token, op in (("++", ast.Add), ("--", ast.Sub)):
+                if self.accept(token):
+                    self.accept(";")
+                    return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=ast.Constant(value=1))
             raise UnsupportedDraft("unsupported Go statement")
         raise UnsupportedDraft("unsupported Go statement")
 
@@ -9990,6 +10002,12 @@ class GoParser:
                 return ast.Constant(value=False)
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
+            conversions = {"int": "int", "int8": "int", "int16": "int", "int32": "int", "int64": "int", "uint": "int", "uint8": "int", "uint16": "int", "uint32": "int", "uint64": "int", "uintptr": "int", "float32": "float", "float64": "float", "string": "str", "bool": "bool"}
+            if tok in conversions and self.peek()[1] == "(":
+                args = self.args()
+                if len(args) != 1:
+                    raise UnsupportedDraft("unsupported Go conversion")
+                return ast.Call(func=ast.Name(id=conversions[tok], ctx=ast.Load()), args=args, keywords=[])
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
         if tok == "(":
             expr = self.expression()
