@@ -6,6 +6,122 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.22] - 2026-12-29
+
+### fix: check string ports against non-ASCII text
+
+- Default `str` samples now include `Hello World` and `Café`, and held-out and fuzz strings include a few non-ASCII letters. Previously every generated string was ASCII, so an ASCII-only port could pass `gate` and `fuzz` while disagreeing with the original.
+- Drafted Python `len(text)`, `text.count("")`, `text.find(needle)` and `text.index(needle)`, and JavaScript/TypeScript `text.length`, now count characters with `std.text.char_count` instead of UTF-8 bytes.
+- `examples/demo` had this problem: its `slugify` port turned `Café Crème` into `caf-cr-me` where Python returns `café-crème`. The port now handles Unicode letters.
+- Covered by drafted and gated `size`, `gaps`, `where` and `at` functions, and a gate test that rejects an ASCII-only `upper` port.
+
+### fix: show process startup in bench results
+
+- `bench` compares whole processes, so for small functions the speedup mostly reflects interpreter startup. Only the JSON output said so. The text output now says the speedup includes startup.
+- Python and Node benchmarks also time a run that loads the module without calling the function, reported as `original_startup_ms` (`null` for adapters). `speedup` is calculated as before.
+- Covered by tests for the text output and the new JSON field.
+
+### feat: filter analyze units by include and exclude
+
+- `analyze --include TEXT` keeps only units whose key or file contains TEXT, and `--exclude TEXT` drops matching units; JSON output adds `filtered` with the kept count.
+
+### feat: add analyze limit flag
+
+- `analyze --limit N` keeps at most N ranked units in the returned plan and human output.
+
+### feat: filter scan units by include and exclude
+
+- `scan --include TEXT` and `--exclude TEXT` filter static candidates by key or file, and the JSON summary counts only matching units.
+
+### feat: add scan summary output flag
+
+- `scan --summary` prints per-language unit counts and the total instead of listing each candidate line.
+
+### feat: filter map rows by status
+
+- `map --status STATUS` keeps only units with that status in human and JSON output.
+
+### feat: filter map rows by readiness
+
+- `map --ready` keeps only units whose readiness is `ready`.
+
+### feat: remove rules with rules --remove
+
+- `rules --remove TEXT` deletes a matching rule from `.blood-anything/rules.json` and includes `removed` in JSON output.
+
+### feat: clear rules with rules --clear
+
+- `rules --clear` resets `.blood-anything/rules.json` to an empty list and reports how many rules were cleared.
+
+### feat: filter cases to units with errors
+
+- `cases --errors` keeps only units with recorded exception cases and reports the filtered summary counts.
+
+### feat: limit cases rows with --limit
+
+- `cases --limit N` caps the records and errors returned per unit while keeping the original counts.
+
+### feat: write contract manifest with --out
+
+- `contract --out PATH` writes the JSON manifest (digest and file hashes) to PATH.
+
+### feat: verify contract manifest with --check
+
+- `contract --check PATH` compares the current digest against a saved manifest, adds `{expected, matches}` to JSON output, and exits 1 on mismatch.
+
+### feat: enforce minimum confidence with --min
+
+- `confidence --min unverified|partial|gated` adds `required_level`/`meets_minimum` to JSON output and exits 1 when the project is below the requirement.
+
+### feat: include full ranked plan with next --all
+
+- `next --all` adds every ranked unit to the JSON payload and lists them in human output.
+
+### feat: search explain topics with --search
+
+- `explain --search TEXT` filters the topic list by topic name, title or body; JSON output includes the search term.
+
+### feat: add strict status exit code
+
+- `status --strict` exits 1 when any recorded unit is a stub, missing or stale, and 0 when all units are ported.
+
+### feat: filter projects by name or path
+
+- `projects --filter TEXT` keeps only rows whose project name or path contains TEXT.
+
+### feat: sort projects rows with --sort
+
+- `projects --sort name|units|recorded|confidence` orders the JSON and human rows; numeric counts sort descending with name tie-breaking.
+
+### feat: add limit flag to gate history
+
+- `gate <project> --history --limit N` returns at most N history entries.
+
+### feat: list stale units with coverage --stale
+
+- `coverage --stale` prints stale unit keys, or emits `{project, tool_version, stale}` JSON with `--json`.
+
+### feat: save diff failures with --failures-out
+
+- `diff --failures-out PATH` writes the failed cases and diagnostics as JSON even when differences are found.
+
+### feat: append fuzz runs with --journal
+
+- `fuzz --journal PATH` appends one JSON line with project, tool version, cases, seed, pass status and report; output stays JSON with `--json`.
+
+### feat: filter analyze to ready units with --ready
+
+- `analyze --ready` keeps only units whose readiness is `ready`.
+
+### feat: show one unit in context with --unit
+
+- `context --unit KEY` limits the JSON payload's `units` object to that unit and errors on an unknown key.
+
+### feat: filter languages with --language
+
+- `languages --language NAME` shows only the matching built-in backend (or `adapter`) and errors on an unknown name.
+
+
 ## [0.2.21] - 2026-12-29
 
 ### feat: add drift command to detect changed original behavior
@@ -1380,7 +1496,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.21...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.22...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1404,3 +1520,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.19]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.19
 [0.2.20]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.20
 [0.2.21]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.21
+[0.2.22]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.22
