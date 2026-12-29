@@ -8552,6 +8552,8 @@ class PyTranslator:
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "__rust_is_empty" and len(args) == 1:
                 return f"({args[0][0]}.len() == 0u64)", "bool"
+            if name == "__rust_words" and len(args) == 1 and args[0][1] == "str":
+                return f"std.text.split_whitespace({args[0][0]})", "list<str>"
             if name == "len" and len(args) == 1:
                 parts = tuple_parts(args[0][1])
                 if parts is not None:
@@ -11020,6 +11022,18 @@ class RustParser:
                     values = self.args()
                     mapped = {"starts_with": "startswith", "ends_with": "endswith", "contains": "contains", "replace": "replace"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
+                    continue
+                if name == "split_whitespace" and self.peek()[1] == "(":
+                    values = self.args()
+                    if values:
+                        raise UnsupportedDraft("unsupported Rust split_whitespace arguments")
+                    node = ast.Call(func=ast.Name(id="__rust_words", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name == "count" and self.peek()[1] == "(":
+                    values = self.args()
+                    if values:
+                        raise UnsupportedDraft("unsupported Rust count arguments")
+                    node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
                 raise UnsupportedDraft("unsupported Rust method")
             if self.accept("as"):
