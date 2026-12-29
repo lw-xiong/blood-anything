@@ -1079,6 +1079,24 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_translates_inclusive_for_loop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func SumTo(n int64) int64 {\n\ttotal := 0\n\tfor i := 1; i <= n; i++ {\n\t\ttotal = total + i\n\t}\n\treturn total\n}\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = {"key": "app:sum_to", "module": "app", "func": "sum_to", "file": "app.go", "line": 0}
+            info = {"params": ["n"], "arg_types": ["i64"], "return_type": "i64", "records": [{"args": [0], "result": 0, "result_type": "i64"}, {"args": [4], "result": 10, "result_type": "i64"}], "errors": [], "backend": "adapter"}
+            ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_to"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_c_draft_translates_loops(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
