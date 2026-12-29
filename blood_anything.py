@@ -3607,6 +3607,9 @@ class PyTranslator:
             if name == "float" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "f64" else f"({args[0][0]}.to_f64())"
                 return code, "f64"
+            if name == "trunc" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code = args[0][0] if args[0][1] == "i64" else f"({args[0][0]}.to_i64())"
+                return code, "i64"
             raise UnsupportedDraft(f"unsupported call {name}")
         if isinstance(node.func, ast.Attribute):
             recv_code, recv_type = self.expr(node.func.value)
@@ -4733,7 +4736,7 @@ class JsParser:
             if tok == "Math":
                 self.expect(".")
                 kind2, op = self.next()
-                if kind2 != "id" or op not in ("abs", "min", "max", "floor", "ceil", "sqrt"):
+                if kind2 != "id" or op not in ("abs", "min", "max", "floor", "ceil", "sqrt", "trunc"):
                     raise UnsupportedDraft(f"unsupported Math.{op}")
                 values = self.args()
                 return ast.Call(func=ast.Name(id=op, ctx=ast.Load()), args=values, keywords=[])
