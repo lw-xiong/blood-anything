@@ -1020,10 +1020,18 @@ EXPLAIN_TOPICS = {
 def cmd_explain(args):
     topic = getattr(args, "topic", None)
     if not topic:
+        topics = sorted(EXPLAIN_TOPICS)
+        search = getattr(args, "search", None)
+        if search:
+            needle = search.lower()
+            topics = [name for name in topics if needle in name.lower() or needle in EXPLAIN_TOPICS[name][0].lower() or needle in EXPLAIN_TOPICS[name][1].lower()]
         if getattr(args, "json", False):
-            print(json.dumps({"tool_version": __version__, "topics": sorted(EXPLAIN_TOPICS)}, indent=2, sort_keys=True))
+            payload = {"tool_version": __version__, "topics": topics}
+            if search:
+                payload["search"] = search
+            print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
-        print("topics: " + ", ".join(sorted(EXPLAIN_TOPICS)))
+        print("topics: " + (", ".join(topics) if topics else "none"))
         return 0
     if topic not in EXPLAIN_TOPICS:
         print(f"explain failed: unknown topic {topic}; topics: {', '.join(sorted(EXPLAIN_TOPICS))}")
@@ -7694,6 +7702,7 @@ def main(argv=None):
     contract.add_argument("--json", action="store_true")
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
+    explain.add_argument("--search", help="filter the topic list by title, text or name")
     explain.add_argument("--json", action="store_true")
     next_cmd = sub.add_parser("next", help="print the next command to run for a project")
     next_cmd.add_argument("project")
