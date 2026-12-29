@@ -3539,18 +3539,26 @@ def cmd_doctor(args):
         code = 0
     except BaseException as error:
         compiler = {"supported": False, "error": str(error)}
+    report = {
+        "tool_version": __version__,
+        "blood": blood,
+        "version": version,
+        "python": sys.version.split()[0],
+        "platform": sys.platform,
+        "node": {"path": node, "version": node_version, "typescript": typescript} if node else None,
+        "git": {"path": git, "version": git_version} if git else None,
+        "cc": cc,
+        "compiler": compiler,
+    }
+    out = getattr(args, "out", None)
+    if out:
+        out_path = Path(out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if not getattr(args, "json", False):
+            print(f"wrote doctor: {out_path}")
     if getattr(args, "json", False):
-        print(json.dumps({
-            "tool_version": __version__,
-            "blood": blood,
-            "version": version,
-            "python": sys.version.split()[0],
-            "platform": sys.platform,
-            "node": {"path": node, "version": node_version, "typescript": typescript} if node else None,
-            "git": {"path": git, "version": git_version} if git else None,
-            "cc": cc,
-            "compiler": compiler,
-        }, indent=2, sort_keys=True))
+        print(json.dumps(report, indent=2, sort_keys=True))
         return code
     print(f"blood: {blood}")
     print(version)
@@ -8263,6 +8271,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     doctor = sub.add_parser("doctor", help="check blood, python, node and C compiler")
     doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--out", help="write the JSON doctor report to this path")
     ir = sub.add_parser("ir", help="print the language-independent migration IR as JSON")
     ir.add_argument("project")
     upgrade = sub.add_parser("upgrade", help="check an existing migration against the current Blood compiler and report compatibility")
