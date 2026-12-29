@@ -6004,6 +6004,21 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--files"]), 0)
             self.assertIn("1/1", buf.getvalue())
 
+    def test_projects_language_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            child = folder / "alpha"
+            child.mkdir()
+            (child / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--language", "python", "--json"]), 0)
+            self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["projects"]], ["alpha"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--language", "ruby", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["projects"], [])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
