@@ -6143,6 +6143,20 @@ else:
             self.assertFalse(failed)
             self.assertTrue((project / ".blood-anything/state.json").exists())
 
+    def test_diff_write_known_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            known = project / "known.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["diff", str(project), "--write-known-failures", str(known), "--json"]), 1)
+            data = json.loads(known.read_text())
+            self.assertIsInstance(data, list)
+            self.assertTrue(data)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
