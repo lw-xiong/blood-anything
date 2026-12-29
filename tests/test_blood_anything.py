@@ -6046,6 +6046,17 @@ else:
             self.assertEqual(rows[0]["key"], "app:risky")
             self.assertGreaterEqual(rows[0]["errors"], rows[1]["errors"])
 
+    def test_history_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            target = project / "history.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["history", str(project), "--out", str(target)]), 0)
+            self.assertIn("history", json.loads(target.read_text()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
