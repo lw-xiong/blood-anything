@@ -1,6 +1,6 @@
 # Adapters: make Blood Anything work for any language
 
-Blood Anything has built-in backends for Python, JavaScript/TypeScript, Go, and C, plus a generic **adapter** protocol. Any language can use the adapter protocol without changing Blood Anything.
+Blood Anything has built-in backends for Python, JavaScript/TypeScript, Go, C, and Rust, plus a generic **adapter** protocol. Any language can use the adapter protocol without changing Blood Anything.
 
 An adapter is an executable at `.blood-anything/adapter` in the project (or any command passed with `--adapter "<command>"`). Blood Anything runs it from the project directory with one argument: `list` or `call`. Every adapter call has a `--timeout` (default 60 seconds).
 
