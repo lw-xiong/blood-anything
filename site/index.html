@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blood Anything: move any code into Blood, verified</title>
-<meta name="description" content="Blood Anything is an open source CLI that moves code from any language into Blood, the systems language from Anomaly. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash and Lua work out of the box; any language plugs in with a JSON adapter. Bleed one hot function or transfuse a whole project, with replay tests and a gate.">
+<meta name="description" content="Blood Anything is an open source CLI that moves code from any language into Blood, the systems language from Anomaly. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box; any language plugs in with a JSON adapter. Bleed one hot function or transfuse a whole project, with replay tests and a gate.">
 <link rel="canonical" href="https://lw-xiong.github.io/blood-anything/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Blood Anything: move any code into Blood, verified">
@@ -122,7 +122,7 @@ footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
       <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4C32 4 12 28 12 42a20 20 0 0 0 40 0C52 28 32 4 32 4Z" fill="#c1121f"/><path d="M22 43a10 10 0 0 0 10 10" fill="none" stroke="#ff8fa3" stroke-width="3" stroke-linecap="round"/></svg>
       <h1>blood <span>anything</span></h1>
     </div>
-    <p class="lead">Move any code into <a href="https://github.com/anomalyco/blood">Blood</a>, verified against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash and Lua work out of the box; any other language plugs in with a small JSON adapter. Record behavior and exceptions, regenerate replay tests from state, add held-out inputs, and gate the port until every case matches.</p>
+    <p class="lead">Move any code into <a href="https://github.com/anomalyco/blood">Blood</a>, verified against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box; any other language plugs in with a small JSON adapter. Record behavior and exceptions, regenerate replay tests from state, add held-out inputs, and gate the port until every case matches.</p>
     <div class="pills">
       <span class="pill">MIT licensed</span>
       <span class="pill">Python 3.10+</span>
@@ -307,7 +307,7 @@ blood-anything confidence .</code></pre>
     <details><summary>Can my app call the Blood port?</summary><p>Yes for Python and ported <code>i64</code>/<code>f64</code>/<code>bool</code> functions: run <code>blood-anything bridge &lt;project&gt;</code>, then import <code>.blood-anything/bridge.py</code> and call the ported functions directly through ctypes.</p></details>
     <details><summary>Does Blood Anything need an AI agent?</summary><p>No. The tool records cases, generates stubs and tests, and runs the gate by itself. A person or a coding agent writes the Blood port.</p></details>
     <details><summary>Is Blood Anything affiliated with Anomaly?</summary><p>No. Blood Anything is an independent open source project inspired by rust-anything, go-anything and fast-anything, and targets Blood by Anomaly.</p></details>
-    <details><summary>Which languages are supported?</summary><p>Any language. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash and Lua work out of the box. Other languages use an adapter at <code>.blood-anything/adapter</code> (see docs/adapters.md). A Go example ships in the repository. The generated port and tests are Blood.</p></details>
+    <details><summary>Which languages are supported?</summary><p>Any language. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box. Other languages use an adapter at <code>.blood-anything/adapter</code> (see docs/adapters.md). A Go example ships in the repository. The generated port and tests are Blood.</p></details>
   </section>
 
   <section>
