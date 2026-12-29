@@ -11374,10 +11374,20 @@ SNIPPET_FILES = {
     "lua": "app.lua",
     "perl": "app.pl",
 }
+SNIPPET_ALIASES = {
+    "py": "python",
+    "js": "javascript",
+    "ts": "typescript",
+    "rb": "ruby",
+    "pl": "perl",
+    "rs": "rust",
+    "sh": "bash",
+}
+SNIPPET_LANGUAGES = sorted(set(SNIPPET_FILES) | set(SNIPPET_ALIASES))
 
 
 def snippet_payload(language, source, timeout=60, gate=False, only=None):
-    language = language.lower()
+    language = SNIPPET_ALIASES.get(language.lower(), language.lower())
     if language not in SNIPPET_FILES:
         raise SystemExit(f"snippet failed: unsupported language {language}")
     if not source.strip():
@@ -12227,7 +12237,7 @@ def main(argv=None):
     fuzz.add_argument("--journal", help="append a JSON line describing this run to the journal file")
     fuzz.add_argument("--json", action="store_true")
     snippet = sub.add_parser("snippet", help="record and draft a function pasted on stdin")
-    snippet.add_argument("--language", required=True, choices=sorted(SNIPPET_FILES), help="source language")
+    snippet.add_argument("--language", required=True, choices=SNIPPET_LANGUAGES, help="source language")
     snippet.add_argument("--timeout", type=float, default=60)
     snippet.add_argument("--only", help="draft only this unit key (module:func)")
     snippet.add_argument("--out", help="write drafted Blood to this path")
@@ -12235,7 +12245,7 @@ def main(argv=None):
     snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
-    draft.add_argument("--language", choices=sorted(SNIPPET_FILES), help="source language when project is - (read source from stdin)")
+    draft.add_argument("--language", choices=SNIPPET_LANGUAGES, help="source language when project is - (read source from stdin)")
     draft.add_argument("--gate", action="store_true", help="verify a pasted stdin snippet with the gate")
     draft.add_argument("--out", help="write drafted Blood to this path when project is -")
     draft.add_argument("--dry-run", action="store_true")
