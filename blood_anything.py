@@ -1981,6 +1981,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.upcase\b(?!\s*\()", ".toUpperCase()", expr)
     expr = re.sub(r"\.downcase\b(?!\s*\()", ".toLowerCase()", expr)
     expr = re.sub(r"\.strip\b(?!\s*\()", ".trim()", expr)
+    expr = re.sub(r"\.lstrip\b(?!\s*\()", ".trimStart()", expr)
+    expr = re.sub(r"\.rstrip\b(?!\s*\()", ".trimEnd()", expr)
     expr = re.sub(r"\.start_with\?", ".startsWith", expr)
     expr = re.sub(r"\.end_with\?", ".endsWith", expr)
     expr = re.sub(r"\.include\?", ".includes", expr)
@@ -1991,6 +1993,7 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.gsub\s*\(", ".replace(", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_s\b(?!\s*\()", r"String(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_i\b(?!\s*\()", r"Math.trunc(\1)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.to_f\b(?!\s*\()", r"float(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.zero\?", r"(\1 == 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.positive\?", r"(\1 > 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.negative\?", r"(\1 < 0)", expr)
@@ -3441,6 +3444,7 @@ def perl_body_to_js(body, param_map=None):
         line = re.sub(r"\blength\s*\(\s*\$(\w+)\s*\)", r"String($\1).length", line)
         line = re.sub(r"\bint\s*\(\s*\$(\w+)\s*\)", r"Math.trunc($\1)", line)
         line = re.sub(r"\bsqrt\s*\(\s*\$(\w+)\s*\)", r"Math.sqrt($\1)", line)
+        line = re.sub(r"\babs\s*\(\s*\$(\w+)\s*\)", r"Math.abs($\1)", line)
         line = re.sub(r"\bmy\s+\$", "let ", line)
         line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
         line = re.sub(r"^unless\s*\((.*)\)\s*\{$", r"if (!(\1)) {", line)
@@ -8131,7 +8135,7 @@ MCP_TOOLS = [
     {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "convert", "description": "Run transfuse, draft and gate on a project in one call and return combined JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "only": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}}, "required": ["project"]}},
-    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8253,6 +8257,9 @@ def mcp_tool_call(name, arguments, cwd):
         exclude = arguments.get("exclude")
         if include or exclude:
             units = [unit for unit in units if (not include or include in f"{unit['key']} {unit.get('file') or ''}") and not (exclude and exclude in f"{unit['key']} {unit.get('file') or ''}")]
+        sort_by = arguments.get("sort")
+        if sort_by in ("key", "file", "language"):
+            units = sorted(units, key=lambda unit: (str(unit.get(sort_by) or ""), unit.get("key") or ""))
         limit = arguments.get("limit")
         if isinstance(limit, int) and limit >= 0:
             units = units[:limit]
@@ -10358,7 +10365,7 @@ class JsParser:
                     if self.accept(")"):
                         break
                     self.expect(",")
-            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max", "__lua_len", "__cpp_len"):
+            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max", "__lua_len", "__cpp_len", "float"):
                 node = ast.Call(func=ast.Name(id=node.id, ctx=ast.Load()), args=values, keywords=[])
             else:
                 raise UnsupportedDraft("unsupported JS call")
@@ -10917,7 +10924,7 @@ class GoParser:
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
-                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix"}
+                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix", "Trim": "strip"}
                 if name in binary and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "ReplaceAll" and len(args) == 3:
