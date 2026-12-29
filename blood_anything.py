@@ -912,6 +912,15 @@ def cases_payload(project, unit=None):
 def cmd_cases(args):
     project = Path(args.project).resolve()
     payload = cases_payload(project, getattr(args, "unit", None))
+    if getattr(args, "errors", False):
+        units = {key: info for key, info in payload["units"].items() if info["counts"]["errors"] > 0}
+        payload = dict(payload)
+        payload["units"] = units
+        payload["summary"] = {
+            "units": len(units),
+            "records": sum(info["counts"]["records"] for info in units.values()),
+            "errors": sum(info["counts"]["errors"] for info in units.values()),
+        }
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7637,6 +7646,7 @@ def main(argv=None):
     cases = sub.add_parser("cases", help="list recorded cases and errors from state")
     cases.add_argument("project")
     cases.add_argument("--unit")
+    cases.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
