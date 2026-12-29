@@ -516,7 +516,8 @@ def cmd_analyze(args):
     include = getattr(args, "include", None)
     exclude = getattr(args, "exclude", None)
     ready_only = getattr(args, "ready", False)
-    if include or exclude or ready_only:
+    status_filter = getattr(args, "status", None)
+    if include or exclude or ready_only or status_filter:
         rows = []
         for row in payload["units"]:
             hay = f"{row['key']} {row.get('file') or ''}"
@@ -525,6 +526,8 @@ def cmd_analyze(args):
             if exclude and exclude in hay:
                 continue
             if ready_only and row["readiness"] != "ready":
+                continue
+            if status_filter and row["status"] != status_filter:
                 continue
             rows.append(row)
         payload = dict(payload)
@@ -7966,6 +7969,7 @@ def main(argv=None):
     analyze.add_argument("--exclude", help="drop units whose key or file contains this text")
     analyze.add_argument("--limit", type=int, help="keep at most this many ranked units")
     analyze.add_argument("--ready", action="store_true", help="keep only units ready to port")
+    analyze.add_argument("--status", help="keep only units with this status")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
