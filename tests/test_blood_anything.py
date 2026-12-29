@@ -7585,6 +7585,20 @@ else:
         self.assertEqual(payload["drafted"], ["app:double"])
         self.assertIn("pub fn app_double", payload["blood"])
 
+    def test_snippet_only_selects_unit(self):
+        source = "def double(x: int) -> int:\n    return x * 2\n\ndef triple(x: int) -> int:\n    return x * 3\n"
+        old_stdin = sys.stdin
+        sys.stdin = io.StringIO(source)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["snippet", "--language", "python", "--only", "app:double", "--json"]), 0)
+        finally:
+            sys.stdin = old_stdin
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["drafted"], ["app:double"])
+        self.assertNotIn("triple", payload["blood"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
