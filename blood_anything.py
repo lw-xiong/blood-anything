@@ -3605,8 +3605,9 @@ def cmd_analyze(args):
     exclude = getattr(args, "exclude", None)
     ready_only = getattr(args, "ready", False)
     status_filter = getattr(args, "status", None)
+    language_filter = getattr(args, "language", None)
     blocked_only = getattr(args, "blocked", False)
-    if include or exclude or ready_only or status_filter or blocked_only:
+    if include or exclude or ready_only or status_filter or language_filter or blocked_only:
         rows = []
         for row in payload["units"]:
             hay = f"{row['key']} {row.get('file') or ''}"
@@ -3617,6 +3618,8 @@ def cmd_analyze(args):
             if ready_only and row["readiness"] != "ready":
                 continue
             if status_filter and row["status"] != status_filter:
+                continue
+            if language_filter and row.get("language") != language_filter:
                 continue
             if blocked_only and row["readiness"] != "blocked":
                 continue
@@ -4437,6 +4440,10 @@ def cmd_explain(args):
 def cmd_next(args):
     project = Path(args.project).resolve()
     analyze = analyze_payload(project)
+    language = getattr(args, "language", None)
+    if language:
+        analyze = dict(analyze)
+        analyze["units"] = [row for row in analyze["units"] if row.get("language") == language]
     top = analyze["units"][0] if analyze["units"] else None
     payload = {
         "project": str(project),
@@ -8178,7 +8185,7 @@ def cmd_contracts(args):
 
 MCP_TOOLS = [
     {"name": "snippet", "description": "Record a pasted function from source text and return drafted Blood as JSON.", "inputSchema": {"type": "object", "properties": {"source": {"type": "string"}, "language": {"type": "string"}, "only": {"type": "string"}, "gate": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["source", "language"]}},
-    {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
+    {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "limit": {"type": "integer"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "no_units": {"type": "boolean"}}, "required": ["project"]}},
@@ -8191,7 +8198,7 @@ MCP_TOOLS = [
     {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
-    {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
@@ -8265,7 +8272,7 @@ def mcp_tool_call(name, arguments, cwd):
         project = cwd / project
     project = project.resolve()
     if name == "analyze":
-        return capture_call(cmd_analyze, argparse.Namespace(project=str(project), adapter=arguments.get("adapter"), json=True))
+        return capture_call(cmd_analyze, argparse.Namespace(project=str(project), adapter=arguments.get("adapter"), language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), limit=arguments.get("limit"), summary_only=bool(arguments.get("summary_only", False)), json=True))
     if name == "profile":
         workload = list(arguments.get("workload") or [])
         if workload and workload[0] == "--":
@@ -8291,7 +8298,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "contract":
         return capture_call(cmd_contract, argparse.Namespace(project=str(project), json=True))
     if name == "next":
-        return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True))
+        return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), all=bool(arguments.get("all", False)), limit=arguments.get("limit")))
     if name == "map":
         return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), open=bool(arguments.get("open", False)), search=arguments.get("search"), limit=arguments.get("limit")))
     if name == "diff":
@@ -12631,6 +12638,7 @@ def main(argv=None):
     analyze.add_argument("--limit", type=int, help="keep at most this many ranked units")
     analyze.add_argument("--ready", action="store_true", help="keep only units ready to port")
     analyze.add_argument("--status", help="keep only units with this status")
+    analyze.add_argument("--language", help="keep only units in this language")
     analyze.add_argument("--blocked", action="store_true", help="keep only units blocked from porting")
     analyze.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="unit sort order")
     analyze.add_argument("--summary-only", action="store_true", help="omit unit rows")
@@ -12750,6 +12758,7 @@ def main(argv=None):
     next_cmd.add_argument("--all", action="store_true", help="include all ranked units")
     next_cmd.add_argument("--limit", type=int, help="include at most this many ranked units")
     next_cmd.add_argument("--quiet", action="store_true", help="print only the next step line")
+    next_cmd.add_argument("--language", help="keep only units in this language")
     next_cmd.add_argument("--out", help="write next JSON to this path")
     next_cmd.add_argument("--json", action="store_true")
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
