@@ -3657,8 +3657,17 @@ def cmd_status(args):
             "errors": len(info.get("errors", [])),
             "return_type": info.get("return_type"),
         })
-        if not getattr(args, "json", False):
-            print(f"{mark:7} {key} ({len(info.get('records', []))} cases, {len(info.get('errors', []))} errors, {info.get('return_type')})")
+    order = getattr(args, "sort", None)
+    if order:
+        if order == "key":
+            rows.sort(key=lambda row: row["key"])
+        elif order == "status":
+            rows.sort(key=lambda row: (row["status"], row["key"]))
+        else:
+            rows.sort(key=lambda row: (-row[order], row["key"]))
+    if not getattr(args, "json", False):
+        for row in rows:
+            print(f"{row['status']:7} {row['key']} ({row['cases']} cases, {row['errors']} errors, {row['return_type']})")
     if getattr(args, "json", False):
         summary = {
             "total": len(rows),
@@ -8042,6 +8051,7 @@ def main(argv=None):
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
     status.add_argument("--unit", help="show only this unit key")
+    status.add_argument("--sort", choices=["key", "status", "cases", "errors"], help="row sort order")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
