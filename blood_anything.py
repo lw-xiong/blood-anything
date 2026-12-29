@@ -3035,12 +3035,13 @@ class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
-    def __init__(self, param_types, return_type, drop_first=0):
+    def __init__(self, param_types, return_type, drop_first=0, fails=False):
         self.types = dict(param_types)
         self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
         self.declared = set()
         self.drop_first = drop_first
+        self.fails = fails
 
     def return_value(self, node, code, btype):
         if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith(("list<", "map<"))):
@@ -3372,6 +3373,9 @@ class PyTranslator:
             if isinstance(stmt, ast.Continue):
                 lines.append("continue")
                 continue
+            if isinstance(stmt, ast.Raise):
+                lines.append(self.raise_text(stmt))
+                continue
             raise UnsupportedDraft("unsupported loop statement")
         return lines
 
@@ -3544,11 +3548,24 @@ class PyTranslator:
             if append is not None:
                 lines.append(("stmt", append))
                 continue
+            if isinstance(stmt, ast.Raise):
+                lines.append(("stmt", self.raise_text(stmt)))
+                continue
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 raise UnsupportedDraft("unsupported call statement")
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
 
+    def raise_text(self, stmt):
+        exc = stmt.exc
+        if isinstance(exc, ast.Call):
+            exc = exc.func
+        if not isinstance(exc, ast.Name) or not safe_str(exc.id):
+            raise UnsupportedDraft("unsupported raise target")
+        return f"fail PortError.Failed {{ kind: {blood_literal(exc.id)} }}"
+
     def branch(self, stmts):
+        if len(stmts) == 1 and isinstance(stmts[0], ast.Raise):
+            return self.raise_text(stmts[0])
         if len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse:
             return self.branch([ast.If(test=stmts[0].test, body=stmts[0].body, orelse=stmts[1:])])
         if len(stmts) == 1 and isinstance(stmts[0], ast.Return) and stmts[0].value is not None:
@@ -3578,7 +3595,8 @@ class PyTranslator:
                 lines.append("    " + text)
             else:
                 lines.append("    " + text)
-        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)} {{"
+        fails = " fails { PortError }" if self.fails else ""
+        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)}{fails} {{"
         return header + "\n" + "\n".join(lines) + "\n}"
 
 
@@ -4710,7 +4728,7 @@ def find_c_function(project, info):
 
 def draft_unit(project, info):
     backend = info.get("backend", "python")
-    if info.get("errors"):
+    if info.get("errors") and backend != "python":
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
     list_return = isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool")
@@ -4727,9 +4745,18 @@ def draft_unit(project, info):
             return None, "unsupported parameter shape"
         if len(node.args.args) + len(node.args.kwonlyargs) - drop_first != len(info["params"]):
             return None, "parameter count mismatch"
+        if info.get("errors"):
+            raised = set()
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Raise) and sub.exc is not None:
+                    target = sub.exc.func if isinstance(sub.exc, ast.Call) else sub.exc
+                    if isinstance(target, ast.Name):
+                        raised.add(target.id)
+            if any(error.get("error") not in raised for error in info["errors"]):
+                return None, "functions with recorded exceptions need manual fails"
         type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
         type_map["__fn_name__"] = info["blood_fn"]
-        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first)
+        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first, fails=bool(info.get("errors")))
         try:
             code = translator.translate(node)
         except UnsupportedDraft as error:
