@@ -206,3 +206,5 @@ Java drafts `Math.floor`/`ceil`; MCP `map` accepts sort/errors/cases_min/summary
 Lua drafts `string.rep`; Rust drafts `x.powi(literal)`; MCP adds `bundle`, `selftest`, and `setup` check.
 
 MCP parity: diff known-failure options, history/cases/analyze/coverage out and filters, and bleed tool. Math drafts: Rust recip/trunc/fract/trig, Java signum/hypot, Ruby trig/hypot, C++ trig/trunc/hypot/fmin/fmax, Lua trig, Python math trig.
+
+Math drafts additionally cover f64 exp, natural log, log2 and atan2 across Python/Rust/Ruby/C++/Go, Lua exp, Python pow/hypot; MCP adds snippet file, convert inputs and projects/next out.
