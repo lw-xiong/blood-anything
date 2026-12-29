@@ -4234,6 +4234,7 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(payload["prepared"], 1)
             self.assertEqual(payload["recorded"], 1)
             self.assertEqual(payload["skipped"], {})
+            self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertTrue(payload["port"].endswith("blood/port.blood"))
 
     def test_doctor_json_output(self):
