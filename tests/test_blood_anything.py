@@ -7506,6 +7506,12 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:llen", "app:slen"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_doctor_human_toolchain_line(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ba.main(["doctor"])
+        self.assertTrue(any(line.startswith("toolchains: ") and " available" in line for line in buf.getvalue().splitlines()))
+
     def test_doctor_reports_toolchain_summary(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
