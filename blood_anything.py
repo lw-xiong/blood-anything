@@ -7960,6 +7960,14 @@ def log_payload(project, limit=20):
 def cmd_log(args):
     project = Path(args.project).resolve()
     payload = log_payload(project, getattr(args, "limit", 20))
+    out = getattr(args, "out", None)
+    if out:
+        out_path = Path(out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        if not getattr(args, "json", False):
+            print(f"wrote log: {out_path}")
+            return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8156,6 +8164,7 @@ def main(argv=None):
     log = sub.add_parser("log", help="print recent migration events from state")
     log.add_argument("project")
     log.add_argument("--limit", type=int, default=20)
+    log.add_argument("--out", help="write events JSON to this path")
     log.add_argument("--json", action="store_true")
     report = sub.add_parser("report", help="print a Markdown or JSON migration report")
     report.add_argument("project")
