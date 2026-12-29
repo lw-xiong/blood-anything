@@ -4354,6 +4354,9 @@ EXPLAIN_TOPICS = {
     "confidence": ("Confidence levels", "`confidence` reports `unverified` before any passing gate, `partial` when stubs, stale or unrecorded units remain, and `gated` when all discovered units are ported and a passing gate exists. It is evidence, not a proof of equivalence."),
     "rules": ("Project rules", "`rules <project> --add \"<rule>\"` stores corrected behavior notes in `.blood-anything/rules.json`; rules appear in reports and are listed by `rules <project>`."),
     "contract": ("Contract digest", "`contract <project>` hashes state, port, tests, recorded sources and adapter into a canonical manifest digest plus per-file SHA-256 values so two machines can confirm they share the same migration boundary."),
+    "snippet": ("Pasted snippets", "`snippet --language <lang> [--gate] [--json]` reads a function from stdin, records it in a temporary project and prints the drafted Blood; `translate - --language <lang>` is the same entry point and MCP exposes `snippet`."),
+    "convert": ("One-shot conversion", "`convert <project>` runs transfuse, draft and gate in sequence; add `--json` for combined output and MCP exposes the same as the `convert` tool."),
+    "agent_status": ("Compact agent status", "`status <project> --agent` prints one-line JSON with summary counts, paths, unported keys, skipped reasons and the suggested next command."),
 }
 
 

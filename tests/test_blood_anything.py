@@ -8012,6 +8012,14 @@ else:
                 ba.main(["report", str(project)])
             self.assertIn("Languages: python: 1", buf.getvalue())
 
+    def test_explain_topics_for_snippet_convert_and_agent_status(self):
+        for topic in ("snippet", "convert", "agent_status"):
+            self.assertIn(topic, ba.EXPLAIN_TOPICS)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "snippet"]), 0)
+        self.assertIn("Pasted snippets", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
