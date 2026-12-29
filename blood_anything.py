@@ -11383,6 +11383,10 @@ def cmd_snippet(args):
 
 
 def cmd_draft(args):
+    if getattr(args, "project", None) == "-":
+        if not getattr(args, "language", None):
+            raise SystemExit("draft failed: --language is required when project is -")
+        return cmd_snippet(argparse.Namespace(language=args.language, json=getattr(args, "json", False), gate=getattr(args, "gate", False), timeout=getattr(args, "timeout", 60)))
     project = Path(args.project).resolve()
     state = load_state(project)
     if state.get("schema") != SCHEMA:
@@ -12168,6 +12172,8 @@ def main(argv=None):
     snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
+    draft.add_argument("--language", choices=sorted(SNIPPET_FILES), help="source language when project is - (read source from stdin)")
+    draft.add_argument("--gate", action="store_true", help="verify a pasted stdin snippet with the gate")
     draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--only", help="draft only this unit key (module:func)")
     draft.add_argument("--limit", type=int, help="draft at most this many eligible units")
