@@ -1,15 +1,16 @@
 <div align="center">
 
-<a href="docs/assets/hero-film.mp4?raw=true">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-film-still.png">
-    <img src="docs/assets/hero-film.webp" width="100%" alt="Blood Anything film: a Python clamp function translates to Blood and passes a replay test gate.">
-  </picture>
-</a>
+<img src="docs/assets/banner.png" width="100%" alt="Blood Anything banner: Hem the droplet beside the project name, tagline Port code. Preserve behavior., and replay-tested proof line.">
+
+</div>
+
+https://github.com/user-attachments/assets/92c53b70-9ff9-4110-96d5-97cc9335decf
+
+<div align="center">
 
 **Port supported functions to Blood, checked against the original.**
 
-[Watch the 20-second film (MP4, with sound)](docs/assets/hero-film.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
+[Download the 20-second film (MP4, with sound)](docs/assets/hero-film.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
 
 [![CI](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml/badge.svg)](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-v0.2.34-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
