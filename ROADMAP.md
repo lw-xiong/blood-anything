@@ -1,21 +1,21 @@
 # Roadmap
 
-Blood Anything covers Python, JavaScript, TypeScript, Go, Rust and C adapter functions with scalar arguments and returns, one-level homogeneous Python scalar lists (`Vec<T>`) and string-keyed scalar dicts (`Map<str, T>`), recorded exceptions, held-out gate checks, mutation testing, drafts and a C ABI bridge with a Python ctypes wrapper.
+Blood Anything supports twelve built-in backends — Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl — plus a JSON adapter protocol for other languages. It records functions with edge-case inputs and exceptions, regenerates replay tests, runs held-out gates, drafts supported functions into Blood, and bridges scalar and selected list/map signatures to Python and C/C++ hosts.
 
 ## Next
 
-- Record class constructors with arguments and capture instance state transitions.
+- Record class constructors with required arguments and capture instance state transitions.
 - Support runtime `None` values and `None` defaults, nested collections and non-string map keys.
 - Record variadic parameters and test default values as omitted calls.
-- Bridge map and string list signatures; add generated bindings for more host languages.
+- Bridge map and string-list signatures; add generated bindings for more host languages.
 - Record state mutations and file side effects for functions that are not pure.
-- Add generated host bindings beyond C/C++.
+- Extend drafts for string APIs, collection operations and control flow across Go, Java, C++, Rust, Ruby, Lua and Perl.
 
 ## Later
 
-- Built-in adapters for Go and Rust.
-- Drafts for string APIs and complex control flow.
-- WebAssembly target checks.
-- Package-manager distribution (PyPI).
+- WebAssembly target checks in `gate` and `upgrade`.
+- Package-manager distribution (PyPI, Homebrew, npm wrapper).
+- More built-in language backends where a reliable recording harness can be verified in CI.
+- Richer CI recipes and editor/agent integrations built on `status --agent`, `snippet` and MCP.
 
 Have a use case that is not listed? Open an issue and describe the project.
