@@ -881,6 +881,17 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual([unit["key"] for unit in payload["units"]], ["app:add"])
             self.assertEqual(payload["summary"]["total"], 1)
 
+    def test_scan_summary_prints_counts_by_language(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["scan", str(project), "--summary"]), 0)
+            self.assertIn("python", buf.getvalue())
+            self.assertIn("1 static candidates", buf.getvalue())
+            self.assertNotIn("app:add", buf.getvalue())
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
