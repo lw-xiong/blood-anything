@@ -3812,6 +3812,25 @@ class PyTranslator:
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             name = stmt.targets[0].id
+            if isinstance(stmt.value, ast.BinOp) and isinstance(stmt.value.op, ast.Add):
+                left_code, left_type = self.expr(stmt.value.left)
+                right_code, right_type = self.expr(stmt.value.right)
+                if isinstance(left_type, str) and left_type.startswith("list<") and left_type.endswith(">") and left_type == right_type:
+                    inner = left_type[5:-1]
+                    if name in self.declared and self.types.get(name) != left_type:
+                        raise UnsupportedDraft("list concat assignment type mismatch")
+                    item_var = "concat_item"
+                    while item_var in self.types or item_var in self.params:
+                        item_var += "_"
+                    pushed = f"{item_var}.clone()" if inner == "str" else item_var
+                    if name not in self.declared:
+                        self.declared.add(name)
+                        self.types[name] = left_type
+                        return f"let {name} = {left_code}.clone()\nfor {item_var} in {right_code} {{\n    {name}.push({pushed})\n}}"
+                    temp = "concat_tmp"
+                    while temp in self.types or temp in self.params or temp == item_var:
+                        temp += "_"
+                    return f"let {temp} = {left_code}.clone()\nfor {item_var} in {right_code} {{\n    {temp}.push({pushed})\n}}\n{name} = {temp}"
             if (
                 isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Name)
