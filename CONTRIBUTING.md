@@ -33,6 +33,17 @@ python3 blood_anything.py gate examples/godemo
 
 CI runs the same checks on Linux and macOS.
 
+## Benchmarks
+
+`benchmarks/` holds performance benchmarks for the hot paths: scanning, recording, drafting, test generation and mutation. They use `pytest` and `pytest-codspeed`, which stay out of the CLI and the unit tests.
+
+```sh
+python3 -m pip install -r benchmarks/requirements.txt
+python3 -m pytest benchmarks
+```
+
+The `CodSpeed` workflow runs them in CPU simulation on every pull request and posts a performance report. To measure locally with CodSpeed, run `codspeed run -m simulation -- python3 -m pytest benchmarks --codspeed`.
+
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.

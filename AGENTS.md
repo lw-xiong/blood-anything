@@ -21,6 +21,7 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `python3 blood_anything.py bridge examples/demo --json`
 - `python3 blood_anything.py contracts examples/demo --json`
 - `python3 blood_anything.py mcp`
+- `python3 -m pytest benchmarks` (needs `benchmarks/requirements.txt`; CodSpeed runs them in CI)
 
 ## Rules
 
@@ -42,4 +43,5 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 - `.changes/`: changelog fragments; releases fold them with `scripts/release.py`.
 - `examples/`: Python, JavaScript, and Go demos with real Blood ports.
 - `tests/`: unit tests.
+- `benchmarks/`: pytest-codspeed benchmarks and their `fixtures/` project.
 - `site/`: GitHub Pages landing page.
