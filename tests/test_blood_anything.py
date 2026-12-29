@@ -2173,6 +2173,47 @@ else:
             self.assertEqual(module.app_scale_all([2.0, 4.0, 6.0]), [1.0, 2.0, 3.0])
             self.assertEqual(len(module.app_double_all(list(range(300)))), 300)
 
+    def test_bridge_exports_string_list_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def shout_all(parts: list[str]) -> list[str]:\n"
+                "    out = []\n"
+                "    for part in parts:\n"
+                "        out.append(part.upper())\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_shout_all(parts: Vec<str>) -> Vec<str> {\n"
+                "    let out = Vec.new<str>()\n"
+                "    for part in parts {\n"
+                "        out.push(part.upper())\n"
+                "    }\n"
+                "    out\n"
+                "}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["exported"], ["app_shout_all"])
+            spec = importlib.util.spec_from_file_location("bridge_strlist_ret", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_shout_all(["ab", "c"]), ["AB", "C"])
+            self.assertEqual(module.app_shout_all([]), [])
+            self.assertEqual(module.app_shout_all(["", "xyz"]), ["", "XYZ"])
+            self.assertEqual(module.app_shout_all(["x" * 300, "y"]), ["X" * 300, "Y"])
+
     def test_bridge_exports_string_lists(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
