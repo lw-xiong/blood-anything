@@ -8779,6 +8779,41 @@ else:
             self.assertFalse(bad)
             self.assertNotIn("units", json.loads(out))
 
+    @unittest.skipUnless(shutil.which("javac"), "javac not installed")
+    def test_java_math_floor_ceil_and_mcp_map_rules_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text("public class App {\n    public static double fl(double x) { return Math.floor(x); }\n    public static double ce(double x) { return Math.ceil(x); }\n}\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("map", {"project": str(project), "sort": "key", "cases_min": 0, "summary": True}, project)
+            self.assertFalse(bad)
+            self.assertIn("summary", json.loads(out))
+            map_file = project / "map.json"
+            out, bad = ba.mcp_tool_call("map", {"project": str(project), "sort": "key", "out": str(map_file)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(map_file.exists())
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "add": "Rule A"}, project)
+            self.assertFalse(bad)
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "count": True}, project)
+            self.assertEqual(json.loads(out)["count"], 1)
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "has": "Rule A"}, project)
+            self.assertFalse(bad)
+            self.assertTrue(json.loads(out)["found"])
+            exported = project / "rules.json"
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "export": str(exported)}, project)
+            self.assertTrue(exported.exists())
+            incoming = project / "incoming.json"
+            incoming.write_text(json.dumps(["Rule B"]))
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "import": str(incoming)}, project)
+            self.assertEqual(json.loads(out)["imported"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
