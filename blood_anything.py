@@ -1025,6 +1025,23 @@ def cmd_cases(args):
             "records": sum(info["counts"]["records"] for info in units.values()),
             "errors": sum(info["counts"]["errors"] for info in units.values()),
         }
+    result_type = getattr(args, "result_type", None)
+    if result_type:
+        filtered = {}
+        for key, info in payload["units"].items():
+            records = [record for record in info["records"] if record.get("result_type") == result_type]
+            if records:
+                copy_info = dict(info)
+                copy_info["records"] = records
+                copy_info["counts"] = {"records": len(records), "errors": info["counts"]["errors"]}
+                filtered[key] = copy_info
+        payload = dict(payload)
+        payload["units"] = filtered
+        payload["summary"] = {
+            "units": len(filtered),
+            "records": sum(info["counts"]["records"] for info in filtered.values()),
+            "errors": sum(info["counts"]["errors"] for info in filtered.values()),
+        }
     order = getattr(args, "sort", None)
     if order:
         units = payload["units"]
@@ -8330,6 +8347,7 @@ def main(argv=None):
     cases.add_argument("--limit", type=int, help="show at most this many records/errors per unit")
     cases.add_argument("--search", help="keep units whose key or cases contain this text")
     cases.add_argument("--sort", choices=["key", "records", "errors"], help="unit sort order")
+    cases.add_argument("--result-type", help="keep units and records with this result type")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
