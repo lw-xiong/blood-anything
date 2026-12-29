@@ -8026,6 +8026,52 @@ def cmd_verifier(args):
     return 0 if payload["ok"] else 1
 
 
+def canary_payload(project, unit=None):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("canary failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    keys = sorted(state.get("units", {}))
+    if unit is not None:
+        if unit not in state.get("units", {}):
+            raise SystemExit(f"canary failed: unknown unit {unit}")
+        keys = [unit]
+    rows = []
+    errors = 0
+    warnings = 0
+    for key in keys:
+        info = state["units"][key]
+        records = info.get("records", [])
+        errs = info.get("errors", [])
+        distinct = len({json.dumps(record.get("result"), sort_keys=True) for record in records})
+        if not records and not errs:
+            status, severity, detail = "empty", "error", "no recorded cases"
+            errors += 1
+        elif errs and not records:
+            status, severity, detail = "errors_only", "ok", f"{len(errs)} recorded errors"
+        elif distinct < 2:
+            status, severity, detail = "weak", "warning", f"{len(records)} cases share one result"
+            warnings += 1
+        else:
+            status, severity, detail = "ok", "ok", f"{len(records)} cases with {distinct} distinct results"
+        rows.append({"unit": key, "status": status, "severity": severity, "records": len(records), "errors": len(errs), "distinct_results": distinct, "detail": detail})
+    return {"project": str(project), "tool_version": __version__, "ok": errors == 0, "summary": {"units": len(rows), "errors": errors, "warnings": warnings}, "units": rows}
+
+
+def cmd_canary(args):
+    project = Path(args.project).resolve()
+    payload = canary_payload(project, getattr(args, "unit", None))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        summary = payload["summary"]
+        print(f"canary: {summary['units']} units, {summary['errors']} errors, {summary['warnings']} warnings")
+        for row in payload["units"]:
+            print(f"{row['status']:12} {row['unit']:28} {row['detail']}")
+    warnings_fail = getattr(args, "strict", False) and payload["summary"]["warnings"]
+    return 1 if payload["summary"]["errors"] or warnings_fail else 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -8149,6 +8195,11 @@ def main(argv=None):
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
     ci.add_argument("--check", action="store_true", help="exit 1 when the workflow file is missing or differs")
+    canary = sub.add_parser("canary", help="check recorded cases are varied enough to catch wrong ports")
+    canary.add_argument("project")
+    canary.add_argument("--unit", help="check only this unit key")
+    canary.add_argument("--strict", action="store_true", help="exit 1 on weak but non-empty units")
+    canary.add_argument("--json", action="store_true")
     verifier = sub.add_parser("verifier", help="verify state, port and test integrity")
     verifier.add_argument("project")
     verifier.add_argument("--json", action="store_true")
@@ -8308,6 +8359,8 @@ def main(argv=None):
         return cmd_profile(args)
     if args.command == "ci":
         return cmd_ci(args)
+    if args.command == "canary":
+        return cmd_canary(args)
     if args.command == "verifier":
         return cmd_verifier(args)
     if args.command == "audit":
