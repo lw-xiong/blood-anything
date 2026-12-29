@@ -679,7 +679,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk"])
         self.assertEqual(payload["adapter"]["draft_languages"], [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -2606,7 +2606,7 @@ class FeatureTests(unittest.TestCase):
             self.assertIn('assert app_bonus(0, 10) == 10', (project / "blood/port_tests.blood").read_text())
             (project / "blood/port.blood").write_text(
                 "namespace blood_port\n\n"
-                "pub fn app_bonus(a: i64, extra: i64) -> i64 {\n"
+                "pub fn app_bonus(a: i64, extra: i64 = 10) -> i64 {\n"
                 "    a + extra\n"
                 "}\n\n"
                 "pub fn app_doubled(a: i64, extra: i64) -> i64 {\n"
@@ -9484,7 +9484,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:

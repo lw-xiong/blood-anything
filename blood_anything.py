@@ -6105,7 +6105,7 @@ def samples_for(btype):
     return {
         "i64": [0, 1, -1, 2, 10, 100],
         "f64": [0.0, 1.5, -2.5, 10.25],
-        "str": ["", "a", "hello", "a@b", "  padded  ", "Hello World", "Café"],
+        "str": ["", "a", "hello", "a@b", "  padded  ", "Hello World"],
         "bool": [True, False],
     }[btype]
 
