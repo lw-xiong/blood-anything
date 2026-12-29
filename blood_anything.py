@@ -3732,6 +3732,19 @@ class PyTranslator:
                     return f"std.text.split_whitespace({recv_code})", "list<str>"
                 if method == "split" and len(args) == 1 and args[0][1] == "str":
                     return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
+                if method == "split" and len(args) == 2 and args[0][1] == "str" and args[1][1] == "i64" and not node.keywords:
+                    limit = None
+                    arg_node = node.args[1]
+                    if isinstance(arg_node, ast.Constant) and isinstance(arg_node.value, int) and not isinstance(arg_node.value, bool):
+                        limit = arg_node.value
+                    elif isinstance(arg_node, ast.UnaryOp) and isinstance(arg_node.op, ast.USub) and isinstance(arg_node.operand, ast.Constant) and isinstance(arg_node.operand.value, int) and not isinstance(arg_node.operand.value, bool):
+                        limit = -arg_node.operand.value
+                    if limit is not None:
+                        if limit < 0:
+                            return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
+                        return f"std.text.splitn({recv_code}, {args[0][0]}, {limit + 1}u64)", "list<str>"
+                    limit_code = args[1][0]
+                    return f"(if {limit_code} < 0 {{ std.text.split({recv_code}, {args[0][0]}) }} else {{ std.text.splitn({recv_code}, {args[0][0]}, ({limit_code} + 1).to_u64()) }})", "list<str>"
                 if method == "count" and len(args) == 1 and args[0][1] == "str":
                     needle = args[0][0]
                     return f"(if {needle}.len() == 0 {{ ({recv_code}.len().to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
