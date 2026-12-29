@@ -1492,6 +1492,30 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(empty[0]["result"], 0.0)
             self.assertEqual(empty[0]["result_type"], "f64")
 
+    def test_python_draft_translates_tuple_swap_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def swap_add(a: int, b: int) -> int:\n"
+                "    a, b = b, a\n"
+                "    return a * 10 + b\n\n"
+                "def swap_pair(a: int, b: int) -> int:\n"
+                "    a, b = a + 1, b + 2\n"
+                "    return a - b\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:swap_add", "app:swap_pair"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:swap_add", "app:swap_pair"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_sorted_returns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
