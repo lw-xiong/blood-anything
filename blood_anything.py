@@ -10828,6 +10828,17 @@ class GoParser:
                 if len(args) != 1:
                     raise UnsupportedDraft("unsupported Go conversion")
                 return ast.Call(func=ast.Name(id=conversions[tok], ctx=ast.Load()), args=args, keywords=[])
+            if tok == "strings" and self.peek()[1] == ".":
+                self.next()
+                _, name = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported strings.{name}")
+                args = self.args()
+                if name == "Join" and len(args) == 2:
+                    return ast.Call(func=ast.Attribute(value=args[1], attr="join", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "Split" and len(args) == 2:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[args[1]], keywords=[])
+                raise UnsupportedDraft(f"unsupported strings.{name}")
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
         if tok == "(":
             expr = self.expression()
