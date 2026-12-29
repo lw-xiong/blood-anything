@@ -1317,6 +1317,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(payload["summary"]["unrecorded"], 2)
+            self.assertEqual(payload["summary"]["by_language"], {"python": 2})
             self.assertIn("transfuse", payload["next_step"])
             self.assertEqual([row["key"] for row in payload["units"]], ["app:add", "app:sub"])
             self.assertEqual({row["readiness"] for row in payload["units"]}, {"ready"})
