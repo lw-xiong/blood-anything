@@ -3023,6 +3023,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:trimmed", "app:trimmed_var"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_string_splitlines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def lines_of(text: str) -> list[str]:\n"
+                "    return text.splitlines()\n\n"
+                "def count_lines(text: str) -> int:\n"
+                "    return len(text.splitlines())\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            extra = {
+                "app:lines_of": [["a\nb"], ["a\n"], [""], ["\n"], ["a\r\nb"]],
+                "app:count_lines": [["a\nb"], ["a\n"], [""], ["\n"], ["a\r\nb"]],
+            }
+            infos, reasons = ba.record_python_units(project, units, extra, 30)
+            self.assertEqual(sorted(infos), ["app:count_lines", "app:lines_of"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_lines", "app:lines_of"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_split(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
