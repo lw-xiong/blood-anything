@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-29
+
+### feat: add analyze migration plan command
+
+- `blood-anything analyze <project> [--json]` ranks discovered units by status (unrecorded, stale, stub, missing, skipped, ported), reports readiness (`ready`/`blocked`/`done`), case/error counts and skipped reasons, and summarizes totals; it works with or without an existing state file and never executes project code.
+
+### feat: add profile command for workload hot spots
+
+- `blood-anything profile <project> [--limit N] [--json] -- <python workload>` runs the workload under cProfile and lists the hottest matching project functions with `time_ms` and percentage share; `profile_hot` now shares `profile_hot_candidates` with the new command.
+
+### feat: add init command for project setup
+
+- `blood-anything init <project>` aliases `setup` with `--write` implied, writing the agent skill and merging `.mcp.json` in one step; `setup` and `setup-agent` keep their existing behavior.
+
+### feat: add ci command for GitHub Actions workflow
+
+- `blood-anything ci <project>` prints a ready GitHub Actions workflow installing Blood and the matching `blood-anything@v<version>` tag before running `blood-anything gate .`; `--write` creates `.github/workflows/blood-anything.yml`, keeps an existing file unless `--force` is passed.
+
+### feat: add report command for Markdown and JSON summaries
+
+- `blood-anything report <project> [--json] [--out PATH]` combines state, analyze rows, coverage, skipped reasons and last gate into a Markdown report (status/readiness table) or JSON payload; `--out` writes it to disk for CI artifacts.
+
+### feat: add projects command for folder overview
+
+- `blood-anything projects <folder> [--json]` statically lists child projects containing scannable units or saved state, with unit count, languages, recorded/skipped counts and state mode.
+
+### feat: add worth-it speedup ceiling command
+
+- `blood-anything worth-it <project> [--target 1.5] [--limit N] [--json] -- <python workload>` profiles the workload, computes the hottest unit's share and ceiling speedup (`workload_time / (workload_time - hot_time)`), lists top candidates and reports whether the target is met; `profile_workload` now shares the candidate list and total workload time with `profile`/`bleed`.
+
+### feat: add languages command for backend overview
+
+- `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript backends with extensions and recording method, plus adapter protocol path and draft languages.
+
+### feat: expose analyze through the MCP server
+
+- The MCP server now advertises an `analyze` tool returning the ranked migration plan JSON for a project, matching `blood-anything analyze --json`.
+
+### feat: expose profile through the MCP server
+
+- The MCP server now advertises a `profile` tool taking `workload` (string array), optional `limit` and `timeout`, returning the same ranked hot-function JSON as `blood-anything profile --json`.
+
+### feat: expose worth_it through the MCP server
+
+- The MCP server now advertises a `worth_it` tool taking `workload`, optional `target`, `limit` and `timeout`, returning the same speedup-ceiling JSON as `blood-anything worth-it --json`.
+
+### feat: expose report through the MCP server
+
+- The MCP server now advertises a `report` tool returning the JSON migration report (summary, coverage, last gate, skipped reasons, unit rows) for a project.
+
+### feat: expose projects through the MCP server
+
+- The MCP server now advertises a `projects` tool taking a `folder` argument and returning the same child-project summary JSON as `blood-anything projects --json`.
+
+### feat: expose ci through the MCP server
+
+- The MCP server now advertises a `ci` tool returning the GitHub Actions workflow text or writing `.github/workflows/blood-anything.yml` when `write` is true (`force` overwrites).
+
+### feat: expose languages through the MCP server
+
+- The MCP server now advertises a `languages` tool returning the built-in backend and adapter-support JSON.
+
+### feat: expose setup through the MCP server
+
+- The MCP server now advertises a `setup` tool that installs the agent skill and, with `write: true`, merges `.mcp.json` for a project.
+
+### feat: include summary counts in scan JSON
+
+- `blood-anything scan --json` now includes a `summary` object with `total`, `async` count and `by_language` counts alongside `units`.
+
+### feat: include summary counts in status JSON
+
+- `blood-anything status --json` now includes a `summary` object counting `total`, `ported`, `stub`, `missing` and `stale` units alongside rows.
+
+### feat: record passing gate history in state
+
+- Every passing `gate` now appends its `last_gate` summary (seed, held_out, compiler, tool_version, tests) to `state.gate_history`, capped at the latest 20 entries, while keeping `last_gate` unchanged.
+
+### feat: add history command for gate runs
+
+- `blood-anything history <project> [--limit N] [--json]` prints passing gate history from `state.gate_history` (or `last_gate` fallback) with seed, held-out count, tool version and test summary.
+
+### feat: expose history through the MCP server
+
+- The MCP server now advertises a `history` tool returning passing gate history JSON for a project, with an optional `limit`.
+
+### feat: suggest next step in analyze output
+
+- `analyze` JSON now includes `next_step` choosing the next command from stale/unrecorded/stub counts (`transfuse --refresh`, `transfuse`, `draft && gate`, `scan` or `gate`).
+
+### feat: include last gate summary in projects output
+
+- Each `projects` row now includes `last_gate` (the saved passing gate summary or `null`), matching the state view used by `status`/`report`.
+
+### feat: teach generated agent skill the new workflow commands
+
+- `SETUP_SKILL` written by `setup`/`init` now documents `analyze`, `projects`, `languages`, `profile`, `worth-it`, `report`, `history`, `ci` and `init` alongside the existing record/draft/gate flow.
+
+### feat: include gate history in report payload
+
+- `report_payload` / `report --json` now includes `gate_history` (list of passing gate summaries) alongside `last_gate`.
+
+
 ## [0.2.19] - 2026-12-29
 
 ### feat: draft Python str.strip(chars)
@@ -1170,7 +1273,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.19...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.20...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1192,3 +1295,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.17]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.17
 [0.2.18]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.18
 [0.2.19]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.19
+[0.2.20]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.20

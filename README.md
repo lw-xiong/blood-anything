@@ -5,7 +5,7 @@
 **Move any code into Blood, verified against the original.**
 
 [![CI](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml/badge.svg)](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.2.19-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
+[![Version](https://img.shields.io/badge/version-v0.2.20-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-c1121f)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
 [![Blood 0.0.26](https://img.shields.io/badge/blood-0.0.26-c1121f)](https://github.com/anomalyco/blood)
