@@ -6,6 +6,134 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-29
+
+### improvement: draft Rust break and continue statements
+
+- `RustParser` rejected `break;` and `continue;` inside loops (`unsupported Rust statement`); they now parse as Blood loop `break`/`continue`, matching the Go, JavaScript/TypeScript and Python translators.
+- Covered by a drafted and gated `first_pos` adapter unit using both `continue` and `break`.
+
+### improvement: draft Python sorted() with reverse keyword
+
+- `sorted(xs)` return drafts now accept `reverse=True` (clone, sort, reverse) and `reverse=False` (clone, sort), while other keywords keep skipping the unit.
+- Covered by drafted and gated `descending` (reverse) and `ascending` (explicit false) functions.
+
+### fix: reuse block return rewrites inside if/else branches
+
+- `PyTranslator.branch` translated a branch `return` through `expr` directly, so guarded returns like `if len(xs) == 0: return 0; return sum(xs)` failed with `unsupported call sum` even though top-level returns drafted; branch returns now go through `block`, joining statement lines when the rewrite emits multiple statements.
+- Covered by a drafted and gated `sum_or_zero` function whose fallback return is `sum(xs)`.
+
+### improvement: draft Python min() and max() list returns
+
+- A returned `min(xs)`/`max(xs)` for a `list<i64>`/`list<f64>` and matching scalar return type now drafts as `let best = xs[0u64]`, a loop comparing each item, and `best`; guards for empty lists remain in the surrounding code from recorded cases.
+- Covered by drafted and gated guarded `biggest` and `smallest` functions.
+
+### improvement: draft Python dict literal assignments to locals
+
+- `d = {"a": x, "b": 2}` in a Python draft failed (`unsupported expression Dict`); local dict literals now emit `let d = Map.new<str, T>()` plus `d.insert(...)` lines with the same key/value type checks and string cloning as returned dict literals.
+- Covered by drafted and gated `build` and `named` functions returning the local map.
+
+### fix: clone string elements in drafted Python list literals
+
+- Drafted list literals kept string references bare, so `out = [s, "x"]` with a `str` parameter was rejected with `moved_read_param: cannot move out of read parameter`; non-constant string elements now emit `.clone()` just like tuple and dict literals.
+- Covered by a drafted and gated `wrap(s)` returning `[s.clone(), "x"]`.
+
+### improvement: draft Python list.extend calls
+
+- `out.extend(other)` on a local list now drafts as a `for` loop pushing each element (cloning `str` elements) into `out`, after type-checking the argument list type matches.
+- Covered by drafted and gated `combine` (integer lists) and `names` (string lists) functions.
+
+### improvement: draft Python list.copy calls
+
+- `xs.copy()` on a list expression now drafts as `xs.clone()` with the same list type, for integer and string lists.
+- Covered by drafted and gated `dup` and `dup_names` functions.
+
+### improvement: draft Python min and max list returns for string lists
+
+- `min(xs)`/`max(xs)` return drafts now also cover `list<str>` returning `str`, initializing the best value with `.clone()` and cloning updates.
+- Covered by drafted and gated guarded `longest` and `shortest` functions.
+
+### improvement: draft Python dict.copy calls
+
+- `m.copy()` on a map expression now drafts as `m.clone()` with the same map type, so copies of `map<str, i64>` and `map<str, str>` locals draft.
+- Covered by drafted and gated `dup_map` and `dup_names` functions.
+
+### improvement: draft Python map item assignments
+
+- `out[k] = v` on a local `map<str, T>` now drafts as `out.insert(k, v)` with non-literal string keys and values cloned; previously it failed as an unsupported assignment.
+- Covered by drafted and gated `add_item` and `touch` functions.
+
+### improvement: doctor --json output
+
+- `doctor` gains `--json`, printing structured `blood`, `version`, `python`, `node` (with TypeScript support note), `cc` and `compiler` fields instead of text lines, keeping the same exit code.
+- Covered by a test parsing the JSON output.
+
+### improvement: expose doctor over MCP
+
+- The MCP server lists a `doctor` tool that returns the same JSON report as `blood-anything doctor --json` without requiring a project argument; the tool dispatch handles it before the shared project check.
+- Covered by listing the tool and calling it with empty arguments, parsing the compiler report.
+
+### improvement: draft empty dict local initialisation
+
+- `d = {}` followed by inserts now drafts as `let d = Map.new<str, T>()` when the function returns a `map<str, T>`, mirroring the existing empty-list rule.
+- Covered by a drafted and gated `build(k, v)` function that fills `d` and returns it.
+
+### improvement: draft JavaScript and TypeScript Math.trunc
+
+- `Math.trunc(x)` now drafts as identity for integer arguments and `.to_i64()` for float arguments (toward zero, saturating), matching the Python `int(f64)` mapping.
+- Covered by a drafted and gated `cut(x)` function plus a direct translator assertion for the float path.
+
+### improvement: draft JavaScript and TypeScript String() and Number() casts
+
+- The JS/TS parser now lowers `String(n)` to `str(n)` (draftable for integer values, including inside string concatenation) and `Number(x)` to its numeric argument (identity for numeric inputs; non-numeric return mismatches stay skipped).
+- Covered by drafted and gated `tag(n)` and `id(x)` functions.
+
+### improvement: draft Python min and max with three or more arguments
+
+- Binary `min`/`max` drafts now fold any number of same-typed arguments into nested conditional expressions instead of requiring exactly two.
+- Covered by drafted and gated `low3` and `high3` functions.
+
+### improvement: draft Python sum() with a start value
+
+- Returned `sum(xs, start)` and `sum(xs, start=...)` now initialise the accumulator with `start` instead of zero when its type matches the list element type, positioning the `sum` case with an arbitrary base.
+- Covered by drafted and gated `total` and `offset` functions.
+
+### improvement: draft Python bool() conversions for numbers
+
+- `bool(n)` for `i64`/`f64` arguments now drafts as `n != 0` / `x != 0.0`, matching Python truthiness for numbers (zero is false, everything else true).
+- Covered by drafted and gated `truthy` and `nonzero` functions.
+
+### improvement: draft Python bool() conversions for strings
+
+- `bool(s)` on a string now drafts as `s.len() != 0u64`, matching Python's empty-string falsiness.
+- Covered by a drafted and gated `has_text(s)` function.
+
+### improvement: draft Python math.trunc calls
+
+- `math.trunc(x)` now drafts as identity for integer arguments and `.to_i64()` for float arguments, matching the JavaScript/TypeScript `Math.trunc` path.
+- Covered by a drafted and gated `cut(x)` function.
+
+### fix: convert integer literals in mixed float comparisons
+
+- Python drafts emitted `x < 0` for a `float` parameter, which Blood rejected with `type_mismatch: expected f64, found u64`; comparisons with one `i64` and one `f64` side now render integer literals as floats (`0.0`, `-1.0`) or convert the integer expression with `.to_f64()`.
+- Covered by drafted and gated `positive` and chained `bounded` functions.
+
+### improvement: draft Python math.fabs and fix float abs zero literal
+
+- `math.fabs(x)` now drafts as a float absolute value for `i64`/`f64` arguments, and builtin `abs(x)` uses `0.0` for float operands so Blood infers the comparison type (the mixed-comparison fix already covers integer literals in user code).
+- Covered by drafted and gated `mag`, `imagn` and `magnitude` functions.
+
+### improvement: draft Python list += literal assignments
+
+- `out += [x, "!"]` on a local list now drafts as one `push` per literal element (cloning non-constant string elements), inside branches and loops.
+- Covered by drafted and gated `positives` and `words` functions.
+
+### improvement: draft Python float power expressions
+
+- `x ** y` where at least one operand is `f64` now drafts as `std.f64.pow(x, y)`, promoting integer literals (`** 2` becomes `2.0`) and integer operands with `.to_f64()`; integer-only powers stay unsupported to avoid floor-division differences.
+- Covered by drafted and gated `square` and `cube` functions.
+
+
 ## [0.2.16] - 2026-12-29
 
 ### improvement: draft Python string membership tests
@@ -793,7 +921,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.17...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -812,3 +940,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.14]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.14
 [0.2.15]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.15
 [0.2.16]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.16
+[0.2.17]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.17
