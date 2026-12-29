@@ -1540,6 +1540,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:capped"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_builds_empty_map_locals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def build(k: str, v: int) -> dict[str, int]:\n"
+                "    d = {}\n"
+                "    d[k] = v\n"
+                "    return d\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:build", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:build"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:build"])
+            self.assertIn("let d = Map.new<str, i64>()", (project / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_map_item_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
