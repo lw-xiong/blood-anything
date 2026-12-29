@@ -2579,10 +2579,12 @@ def scan_lua_units(project):
 
 def lua_groups_for_arity(arity):
     types = ["i64", "str", "bool", "f64"]
+    list_types = ["list<i64>", "list<f64>", "list<str>", "list<bool>",
+                  "map<str, i64>", "map<str, f64>", "map<str, str>", "map<str, bool>"]
     if arity == 0:
         return [{"types": [], "args": [[]]}]
     groups = []
-    for btype in types:
+    for btype in types + list_types:
         lists = [samples_for(btype) for _ in range(arity)]
         combos = list(itertools.product(*lists))
         if len(combos) > 24:
@@ -2875,6 +2877,7 @@ def find_lua_function(project, info):
 
 
 def lua_expr_to_js(text):
+    text = re.sub(r"#([A-Za-z_]\w*)", r"\1.length", text)
     text = re.sub(r"~=", "!=", text)
     text = re.sub(r"\band\b", "&&", text)
     text = re.sub(r"\bor\b", "||", text)
