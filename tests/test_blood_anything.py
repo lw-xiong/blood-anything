@@ -524,6 +524,29 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 ba.record_generic(project, ["sh", "-c", "sleep 2"], {}, timeout=0.3)
             self.assertIn("timed out", str(ctx.exception))
 
+    def test_worth_it_command_estimates_ceiling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def slow(x: int) -> int:\n    total = 0\n    for _ in range(30000):\n        total += x\n    return x * 3\n"
+            )
+            (project / "run.py").write_text("import app\nprint(app.slow(2))\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["worth-it", str(project), "--json", "--", "python3", "run.py"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["hot_unit"], "app:slow")
+            self.assertEqual(payload["target"], 1.5)
+            self.assertTrue(payload["meets_target"])
+            self.assertGreaterEqual(payload["ceiling_speedup"], 1.5)
+            self.assertGreaterEqual(payload["hot_time_ms"], 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["worth-it", str(project), "--target", "1.0", "--limit", "1", "--", "python3", "run.py"]), 0)
+            self.assertIn("hot unit: app:slow", buf.getvalue())
+
     def test_profile_command_lists_hot_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
