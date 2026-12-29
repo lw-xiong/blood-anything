@@ -5166,6 +5166,7 @@ else:
             self.assertEqual(payload["recorded_in_scan"], 1)
             self.assertEqual(payload["percent"], 100.0)
             self.assertEqual(payload["schema"], ba.SCHEMA)
+            self.assertEqual(payload["stale"], [])
             self.assertIn("app:weird", payload["skipped"])
             state["schema"] = 1
             ba.save_state(project, state)
