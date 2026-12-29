@@ -4460,6 +4460,7 @@ def map_payload(project):
             "blood_fn": info.get("blood_fn"),
             "file": row.get("file"),
             "line": row.get("line"),
+            "backend": info.get("backend", "python"),
             "cases": row.get("cases", 0),
             "errors": row.get("errors", 0),
             "reason": row.get("reason"),
@@ -4473,6 +4474,9 @@ def cmd_map(args):
     status = getattr(args, "status", None)
     if status:
         payload["units"] = [row for row in payload["units"] if row["status"] == status]
+    language = getattr(args, "language", None)
+    if language:
+        payload["units"] = [row for row in payload["units"] if row.get("backend") == language]
     if getattr(args, "ready", False):
         payload["units"] = [row for row in payload["units"] if row["readiness"] == "ready"]
     if getattr(args, "errors", False):
@@ -11402,6 +11406,7 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\bstd::to_string\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"\bString\.valueOf\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"\b(?:Integer|Long)\.toString\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.isBlank\s*\(\s*\)", r"(\1.trim().length == 0)", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
     body = re.sub(r"\bstd::abs\s*\(", "Math.abs(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
@@ -12647,6 +12652,7 @@ def main(argv=None):
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
     map_cmd.add_argument("--status", help="only show units with this status")
+    map_cmd.add_argument("--language", help="only show units from this backend")
     map_cmd.add_argument("--ready", action="store_true", help="only show units ready to port")
     map_cmd.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="row sort order")
     map_cmd.add_argument("--errors", action="store_true", help="only show units with recorded errors")
