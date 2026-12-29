@@ -540,6 +540,18 @@ def cmd_analyze(args):
     if limit is not None:
         payload = dict(payload)
         payload["units"] = payload["units"][:max(0, limit)]
+    order = getattr(args, "sort", None)
+    if order:
+        rows = list(payload["units"])
+        if order == "key":
+            rows.sort(key=lambda row: row["key"])
+        elif order in ("status", "readiness"):
+            rows.sort(key=lambda row: (str(row[order]), row["key"]))
+        else:
+            rows.sort(key=lambda row: (-row[order], row["key"]))
+        payload = dict(payload)
+        payload["units"] = rows
+        payload["sort"] = order
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8068,6 +8080,7 @@ def main(argv=None):
     analyze.add_argument("--ready", action="store_true", help="keep only units ready to port")
     analyze.add_argument("--status", help="keep only units with this status")
     analyze.add_argument("--blocked", action="store_true", help="keep only units blocked from porting")
+    analyze.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="unit sort order")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
