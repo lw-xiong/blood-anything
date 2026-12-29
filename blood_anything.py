@@ -3719,6 +3719,8 @@ class PyTranslator:
                 raise UnsupportedDraft("range bound must be i64")
             return f"{start_code}..{stop_code}", "i64"
         iter_code, iter_type = self.expr(node)
+        if isinstance(iter_type, str) and iter_type.startswith("map<str, ") and iter_type.endswith(">"):
+            return f"{iter_code}.keys()", "str"
         if not (isinstance(iter_type, str) and iter_type.startswith("list<") and iter_type.endswith(">")):
             raise UnsupportedDraft("unsupported for iterable")
         return iter_code, iter_type[5:-1]
