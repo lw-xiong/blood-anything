@@ -3522,6 +3522,10 @@ def analyze_payload(project, adapter=None):
         })
     order = {"unrecorded": 0, "stale": 1, "stub": 2, "missing": 3, "skipped": 4, "ported": 5}
     rows.sort(key=lambda row: (order.get(row["status"], 9), row["key"]))
+    by_language = {}
+    for row in rows:
+        language = row.get("language") or "unknown"
+        by_language[language] = by_language.get(language, 0) + 1
     summary = {
         "total": len(rows),
         "ported": sum(1 for row in rows if row["status"] == "ported"),
@@ -3529,6 +3533,7 @@ def analyze_payload(project, adapter=None):
         "stale": sum(1 for row in rows if row["status"] == "stale"),
         "skipped": sum(1 for row in rows if row["status"] == "skipped"),
         "unrecorded": sum(1 for row in rows if row["status"] == "unrecorded"),
+        "by_language": dict(sorted(by_language.items())),
     }
     if summary["stale"]:
         next_step = f"blood-anything transfuse {project} --refresh"
