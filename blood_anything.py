@@ -4377,6 +4377,8 @@ EXPLAIN_TOPICS = {
     "convert": ("One-shot conversion", "`convert <project>` runs transfuse, draft and gate in sequence; add `--json` for combined output and MCP exposes the same as the `convert` tool."),
     "agent_status": ("Compact agent status", "`status <project> --agent` prints one-line JSON with summary counts, paths, unported keys, skipped reasons and the suggested next command."),
     "languages": ("Supported languages", "Built-in discovery, recording, drafting and gated checks cover Python, JavaScript/TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl. `scan --summary` or `languages --check` lists what this machine can execute."),
+    "go": ("Go backend", "Go support records native functions with `go test` and drafts common `strings`, `strconv`, `math`, `fmt.Sprintf` helpers plus range loops and map keys."),
+    "rust": ("Rust backend", "Rust support records functions with `rustc` and drafts string/collection helpers including `Vec`, `String` constructors, iterators, `trim*`, case conversions and numeric predicates."),
 }
 
 
@@ -7498,6 +7500,10 @@ def coverage_payload(project):
         if not any(row["key"] == key for row in unit_rows):
             unit_rows.append({"key": key, "file": "", "line": 0, "language": "unknown", "status": f"skipped: {reason}"})
     total = len(discovered) + extra_discovered
+    by_language = {}
+    for row in unit_rows:
+        language = row.get("language") or "unknown"
+        by_language[language] = by_language.get(language, 0) + 1
     percent = round((recorded_in_scan / total) * 100, 1) if total else (100.0 if recorded else 0.0)
     return {
         "project": str(project),
@@ -7508,6 +7514,7 @@ def coverage_payload(project):
         "recorded_in_scan": recorded_in_scan,
         "percent": percent,
         "files": files,
+        "by_language": dict(sorted(by_language.items())),
         "units": unit_rows,
         "skipped": skipped,
         "stale": stale_units(project, state) if state.get("schema") == SCHEMA else [],
@@ -10938,6 +10945,8 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[1], attr="join", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "Split" and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[args[1]], keywords=[])
+                if name == "Repeat" and len(args) == 2:
+                    return ast.BinOp(left=args[0], op=ast.Mult(), right=args[1])
                 if name == "SplitN" and len(args) == 3 and isinstance(args[2], ast.Constant) and isinstance(args[2].value, int):
                     n = args[2].value
                     if n == 0:
@@ -11348,6 +11357,11 @@ class RustParser:
                     self.expect("(")
                     self.expect(")")
                     return ast.List(elts=[], ctx=ast.Load())
+                if tok == "Vec" and member == "from":
+                    self.expect("(")
+                    value = self.expression()
+                    self.expect(")")
+                    return value
                 if tok == "Vec" and member == "with_capacity":
                     self.expect("(")
                     self.expression()
@@ -11375,6 +11389,15 @@ class RustParser:
             expr = self.expression()
             self.expect(")")
             return expr
+        if tok == "[":
+            values = []
+            if not self.accept("]"):
+                while True:
+                    values.append(self.expression())
+                    if self.accept("]"):
+                        break
+                    self.expect(",")
+            return ast.List(elts=values, ctx=ast.Load())
         raise UnsupportedDraft("unsupported Rust expression")
 
 
@@ -11434,6 +11457,7 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\b(?:Integer|Long)\.toString\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"([A-Za-z_]\w*)\.isBlank\s*\(\s*\)", r"(\1.trim().length == 0)", body)
     body = re.sub(r"\.stripLeading\s*\(\s*\)", ".trimStart()", body)
+    body = re.sub(r'\bString\.join\s*\(\s*("[^"]*")\s*,\s*([^()]+?)\s*\)', r"\2.join(\1)", body)
     body = re.sub(r"\.stripTrailing\s*\(\s*\)", ".trimEnd()", body)
     body = re.sub(r"\.strip\s*\(\s*\)", ".trim()", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
