@@ -216,3 +216,5 @@ Bridge bindings now generate `bridge.py`, `bridge.h`, `bridge.rs` and `bridge.go
 Python recorder supports `*args` (`Vec<T>`), `**kwargs` (`Map<str, T>`), and scalar default parameters; defaulted functions generate omitted-call test cases and Blood signatures keep the defaults.
 
 Class instance methods include required/defaulted constructor parameters before method parameters; instance snapshot changes are recorded under `state_transitions` in state units.
+
+Python recorder supports `Option<T>` (including runtime `None` and `None` defaults), nested `Vec`/`Map` types, and non-string `Map` keys (`i64`, `bool`) with typed literals and JSON key coercion.
