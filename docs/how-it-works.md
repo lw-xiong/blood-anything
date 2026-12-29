@@ -147,3 +147,5 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - Held-out inputs use short strings of ASCII characters plus a few non-ASCII letters, moderate numbers, and short scalar lists. Numeric results that mix integers and floats are promoted to `f64` in the Python recorder, the JavaScript recorder and generic adapters (for example `sum([])` returning `0` for a `float` function records as `0.0`).
 - Generated stubs carry a `// stub` marker; remove it (or replace the body) when porting.
 - The Blood port is verified with tests; wiring it back into the original app is left to you.
+
+- `doctor [--json]` probes the toolchains for all built-in language backends and includes a `toolchains` map with paths and versions.

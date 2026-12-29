@@ -38,6 +38,7 @@ Requires Blood, Python 3.10+, Node.js 18+ for JavaScript projects (Node 22.18+ f
 | `blood-anything history <project>` | Lists passing gate history from state. `--limit`, `--json`. |
 | `blood-anything ci <project> [--write]` | Prints or writes a GitHub Actions workflow that installs Blood + blood-anything and runs `gate .`. |
 | `blood-anything languages` | Lists built-in backends and adapter support. `--json` supported. |
+| `blood-anything doctor` | Checks Blood, compiler support, and built-in language toolchains; includes `toolchains` in JSON. |
 | `blood-anything init <project>` | Installs the agent skill and merges `.mcp.json` (same as `setup --write`). |
 | `blood-anything scan <project>` | Lists Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java and Bash candidates without executing code. `--json` supported. |
 | `blood-anything audit <project>` | Reports stale, unported, unrecorded and skipped findings plus missing gate history; exits 1 on error findings. `--json` supported. |
