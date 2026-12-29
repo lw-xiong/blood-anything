@@ -589,6 +589,8 @@ def report_payload(project):
         },
         "last_gate": state.get("last_gate"),
         "gate_history": list(state.get("gate_history") or []),
+        "confidence": confidence_payload(project)["level"],
+        "rules": load_rules(project),
         "skipped": coverage["skipped"],
         "units": analyze["units"],
     }
@@ -604,6 +606,7 @@ def report_markdown(payload):
         f"- Mode: {payload['mode'] or 'unknown'}",
         f"- Units: {summary['total']} total, {summary['ported']} ported, {summary['stubs']} stubs, {summary['stale']} stale, {summary['unrecorded']} unrecorded, {summary['skipped']} skipped",
         f"- Coverage: {coverage['percent']}% ({coverage['recorded_in_scan']}/{coverage['discovered']} discovered units recorded; {coverage['recorded']} total recorded)",
+        f"- Confidence: {payload.get('confidence')}",
     ]
     gate = payload.get("last_gate")
     if gate:
