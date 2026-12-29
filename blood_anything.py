@@ -4420,6 +4420,29 @@ class PyTranslator:
                 if (
                     isinstance(stmt.value, ast.Call)
                     and isinstance(stmt.value.func, ast.Name)
+                    and stmt.value.func.id == "list"
+                    and len(stmt.value.args) == 1
+                    and not stmt.value.keywords
+                    and isinstance(self.ret, str)
+                    and self.ret in ("list<i64>", "list<str>")
+                    and isinstance(stmt.value.args[0], ast.Call)
+                    and isinstance(stmt.value.args[0].func, ast.Name)
+                    and stmt.value.args[0].func.id == "reversed"
+                    and len(stmt.value.args[0].args) == 1
+                    and not stmt.value.args[0].keywords
+                ):
+                    seq_code, seq_type = self.expr(stmt.value.args[0].args[0])
+                    if seq_type == self.ret:
+                        out_var = "reversed_out"
+                        while out_var in self.types or out_var in self.params:
+                            out_var += "_"
+                        lines.append(("stmt", f"let {out_var} = {seq_code}.clone()"))
+                        lines.append(("stmt", f"{out_var}.reverse()"))
+                        lines.append(("expr", out_var))
+                        return lines
+                if (
+                    isinstance(stmt.value, ast.Call)
+                    and isinstance(stmt.value.func, ast.Name)
                     and stmt.value.func.id == "sorted"
                     and len(stmt.value.args) == 1
                     and isinstance(self.ret, str)
