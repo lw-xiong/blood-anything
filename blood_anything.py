@@ -9135,6 +9135,7 @@ class PyTranslator:
 
     def for_text(self, stmt):
         if isinstance(stmt.target, ast.Tuple):
+            items_source = None
             if (
                 len(stmt.target.elts) == 2
                 and all(isinstance(element, ast.Name) for element in stmt.target.elts)
@@ -9144,7 +9145,22 @@ class PyTranslator:
                 and not stmt.iter.args
                 and not stmt.iter.keywords
             ):
-                map_code, map_type = self.expr(stmt.iter.func.value)
+                items_source = stmt.iter.func.value
+            elif (
+                len(stmt.target.elts) == 2
+                and all(isinstance(element, ast.Name) for element in stmt.target.elts)
+                and isinstance(stmt.iter, ast.Call)
+                and isinstance(stmt.iter.func, ast.Name)
+                and stmt.iter.func.id == "__go_pairs"
+                and len(stmt.iter.args) == 1
+                and not stmt.iter.keywords
+            ):
+                items_source = stmt.iter.args[0]
+            if items_source is not None:
+                map_code, map_type = self.expr(items_source)
+                if isinstance(map_type, str) and map_type.startswith("list<") and map_type.endswith(">"):
+                    synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="enumerate", ctx=ast.Load()), args=[items_source], keywords=[]), body=stmt.body)
+                    return self.enumerate_for(synthetic)
                 if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
                     key_name = stmt.target.elts[0].id
                     value_name = stmt.target.elts[1].id
@@ -10398,7 +10414,7 @@ class GoParser:
                         ast.Name(id=self.param_map.get(first, first), ctx=ast.Store()),
                         ast.Name(id=self.param_map.get(var, var), ctx=ast.Store()),
                     ], ctx=ast.Store())
-                    return ast.For(target=target, iter=ast.Call(func=ast.Name(id="enumerate", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
+                    return ast.For(target=target, iter=ast.Call(func=ast.Name(id="__go_pairs", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
                 self.i = save
             elif self.accept(":="):
                 if self.accept("range"):
