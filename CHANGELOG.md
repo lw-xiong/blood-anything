@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-12-30
+
+### fix: cache-bust README hero media paths
+
+- README uses new `docs/assets/hero.gif` and `hero.mp4` with a plain image embed instead of the cached `<picture>` banner paths.
+
+### feat: draft Go strconv.FormatBool
+
+- Go drafts translate `strconv.FormatBool` into Blood string conversion; `str(bool)` lowers to a true/false conditional.
+
+### feat: add filters to MCP diff
+
+- MCP `diff` accepts `unit`, `category` and `summary`.
+
+### feat: add journal option to MCP fuzz
+
+- MCP `fuzz` accepts `journal` and appends a JSON line for the run.
+
+### feat: add history options to MCP gate
+
+- MCP `gate` accepts `history` and `limit` to return passing gate history.
+
+### feat: add strict option to MCP status
+
+- MCP `status` accepts `strict` and returns an error when any unit is not ported.
+
+### feat: add refresh option to MCP transfuse
+
+- MCP `transfuse` accepts `refresh` to re-record existing units.
+
+### feat: add out option to MCP snippet
+
+- MCP `snippet` accepts `out` and writes drafted Blood there, reporting the path.
+
+### feat: add out option to MCP canary
+
+- MCP `canary` accepts `out` and writes the canary JSON report there.
+
+### feat: add refresh option to convert
+
+- `convert --refresh` and MCP `convert` `refresh` re-record before drafting; convert passes the flag through.
+
+### docs: redesign README hero with animated WebP and reduced-motion still
+
+- Followed the Blood-repo pattern: animated WebP in a `picture` with a static PNG fallback for reduced motion, linking the MP4 with `raw=true`; removed unused `hero.gif`.
+
+### feat: draft Go math.Pow
+
+- Go drafts translate `math.Pow(x, 2.0)` into Blood `std.f64.pow` with float casts.
+
+### feat: draft Java Math.pow
+
+- Java drafts translate `Math.pow(x, y)` into Blood `std.f64.pow`.
+
+### feat: add timeout option to MCP bridge
+
+- MCP `bridge` accepts `timeout`.
+
+### feat: add title and no_history options to MCP report
+
+- MCP `report` accepts `title` and `no_history`.
+
+### feat: add min_recorded and max_skipped options to MCP coverage
+
+- MCP `coverage` accepts `min_recorded` and `max_skipped` thresholds.
+
+### feat: draft Rust float sqrt
+
+- Rust drafts translate `x.sqrt()` into Blood math sqrt.
+
+### feat: draft Rust f64 powf
+
+- Rust drafts translate `x.powf(y)` into Blood `std.f64.pow`.
+
+### feat: draft Go strings.Fields
+
+- Go drafts translate `strings.Fields(s)` into Blood whitespace split.
+
+### feat: add limit option to MCP draft
+
+- MCP `draft` accepts `limit`.
+
+### feat: add out option to MCP scan
+
+- MCP `scan` accepts `out`, writes the JSON payload and reports the path.
+
+### feat: draft Rust float abs
+
+- Rust drafts translate `.abs()` into Blood abs.
+
+### feat: draft Rust f64 floor and ceil
+
+- Rust drafts translate `.floor()`/`.ceil()` into Blood float floor/ceil with casts.
+
+### feat: draft Rust f64 min and max
+
+- Rust drafts translate `x.max(y)`/`x.min(y)` into Blood max/min.
+
+### feat: draft Rust f64 clamp
+
+- Rust drafts translate `x.clamp(lo, hi)` into nested Blood max/min bounds.
+
+
 ## [0.2.33] - 2026-12-29
 
 ### feat: draft Java String.concat
@@ -2634,7 +2737,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.33...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.34...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2670,3 +2773,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.31]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.31
 [0.2.32]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.32
 [0.2.33]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.33
+[0.2.34]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.34
