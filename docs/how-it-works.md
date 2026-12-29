@@ -151,3 +151,5 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - `doctor [--json]` probes the toolchains for all built-in language backends and includes a `toolchains` map with paths and versions.
 
 - Go drafts translate numeric/string conversion calls such as `int64(x)` and standalone `++`/`--` statements in loops. Map value range loops (`for _, v := range m`) draft to Blood `.values()` iteration.
+
+- Lua drafts translate `#xs` as list length and subtract one from list indices (`xs[1]` becomes `xs[0]`).
