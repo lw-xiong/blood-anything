@@ -145,4 +145,4 @@ Human `doctor` output includes a `toolchains: X/Y available` line with missing b
 `blood-anything convert <project>` runs `transfuse`, `draft` and `gate` in sequence for supported functions; add `--json` for one combined JSON object with `transfuse`, `draft`, `gate` and `ok`. MCP exposes the same as the `convert` tool. Use `--timeout`, `--held-out`, `--seed`, `--inputs`, `--adapter` or `--only` to tune it.
 
 
-The MCP `languages` tool accepts `check: true` for toolchain availability, and MCP `status` returns JSON (including `summary.by_language`).
+The MCP `languages` tool accepts `check: true` for toolchain availability, and MCP `status` returns JSON (including `summary.by_language`); `agent: true` returns the compact paths/next/unported payload.
