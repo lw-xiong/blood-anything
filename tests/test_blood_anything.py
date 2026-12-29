@@ -607,6 +607,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("# Blood Anything report:", markdown)
             self.assertIn("app:add", markdown)
             self.assertIn("Last gate: not run", markdown)
+            self.assertIn("Confidence: unverified", markdown)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["report", str(project), "--json"]), 0)
@@ -615,6 +616,8 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["summary"]["stubs"], 1)
             self.assertEqual(payload["coverage"]["percent"], 100.0)
             self.assertEqual(payload["gate_history"], [])
+            self.assertEqual(payload["confidence"], "unverified")
+            self.assertEqual(payload["rules"], [])
             out = project / "REPORT.md"
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
