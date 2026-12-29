@@ -660,6 +660,31 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_contract_command_prints_digest_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["contract", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(len(payload["digest"]), 64)
+            self.assertIn(".blood-anything/state.json", payload["files"])
+            self.assertIn("blood/port.blood", payload["files"])
+            self.assertIn("app.py", payload["files"])
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                self.assertEqual(ba.main(["contract", str(project), "--json"]), 0)
+            self.assertEqual(json.loads(buf2.getvalue())["digest"], payload["digest"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["contract", str(project)]), 0)
+            self.assertIn(payload["digest"], buf.getvalue())
+
     def test_cases_command_lists_records_and_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
