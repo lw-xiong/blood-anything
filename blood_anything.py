@@ -3448,6 +3448,12 @@ class PyTranslator:
             self.string_chunks(node.left, chunks)
             self.string_chunks(node.right, chunks)
             return
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str" and len(node.args) == 1 and not node.keywords:
+            code, btype = self.expr(node.args[0])
+            if btype != "i64":
+                raise UnsupportedDraft("str() conversion supports i64 only")
+            chunks.append(("expr", code))
+            return
         code, btype = self.expr(node)
         if btype != "str":
             raise UnsupportedDraft("string concatenation needs str operands")
@@ -3493,6 +3499,8 @@ class PyTranslator:
             if name in ("min", "max") and len(args) == 2 and args[0][1] == args[1][1] and args[0][1] in ("i64", "f64", "str"):
                 op = "<" if name == "min" else ">"
                 return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
+            if name == "str" and len(args) == 1 and args[0][1] == "i64":
+                return blood_interp([("expr", args[0][0])]), "str"
             raise UnsupportedDraft(f"unsupported call {name}")
         if isinstance(node.func, ast.Attribute):
             recv_code, recv_type = self.expr(node.func.value)
