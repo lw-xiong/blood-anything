@@ -4356,6 +4356,31 @@ class PyTranslator:
                     and isinstance(self.ret, str)
                     and self.ret.startswith("list<")
                     and self.ret.endswith(">")
+                    and not isinstance(stmt.value.left, ast.List)
+                    and not isinstance(stmt.value.right, ast.List)
+                ):
+                    left_code, left_type = self.expr(stmt.value.left)
+                    right_code, right_type = self.expr(stmt.value.right)
+                    if left_type != self.ret or right_type != self.ret:
+                        raise UnsupportedDraft("list concatenation type mismatch")
+                    inner = self.ret[5:-1]
+                    out_var = "concat_out"
+                    while out_var in self.types or out_var in self.params:
+                        out_var += "_"
+                    item_var = "concat_item"
+                    while item_var in self.types or item_var in self.params or item_var == out_var:
+                        item_var += "_"
+                    pushed = f"{item_var}.clone()" if inner == "str" else item_var
+                    lines.append(("stmt", f"let {out_var} = {left_code}.clone()"))
+                    lines.append(("stmt", f"for {item_var} in {right_code} {{\n    {out_var}.push({pushed})\n}}"))
+                    lines.append(("expr", out_var))
+                    return lines
+                if (
+                    isinstance(stmt.value, ast.BinOp)
+                    and isinstance(stmt.value.op, ast.Add)
+                    and isinstance(self.ret, str)
+                    and self.ret.startswith("list<")
+                    and self.ret.endswith(">")
                     and isinstance(stmt.value.left, ast.List)
                     and not isinstance(stmt.value.right, ast.List)
                 ):
