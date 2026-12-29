@@ -8935,6 +8935,32 @@ else:
             self.assertFalse(bad)
             self.assertTrue(json.loads(out)["gate"]["passed"])
 
+    @unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler missing")
+    def test_wasm_target_checks_in_gate_and_upgrade(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            checks = ba.wasm_target_checks(project, 60)
+            self.assertTrue(checks["wasm32-unknown"]["ok"])
+            self.assertTrue(checks["wasm32-wasi"]["ok"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.run_gate(project, ba.load_state(project), timeout=60, held_out=0, seed=0, as_json=True, wasm=True)
+            self.assertEqual(code, 0)
+            report = json.loads(buf.getvalue())
+            self.assertTrue(report["wasm"]["wasm32-unknown"]["ok"])
+            self.assertTrue(report["wasm"]["wasm32-wasi"]["ok"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                up_code = ba.cmd_upgrade(argparse.Namespace(project=str(project), repair=False, json=True, timeout=60, held_out=0, seed=0, wasm=True))
+            self.assertEqual(up_code, 0)
+            up = json.loads(buf.getvalue())
+            self.assertTrue(up["wasm"]["wasm32-wasi"]["ok"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
