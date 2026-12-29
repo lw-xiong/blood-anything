@@ -210,3 +210,5 @@ MCP parity: diff known-failure options, history/cases/analyze/coverage out and f
 Math drafts additionally cover f64 exp, natural log, log2 and atan2 across Python/Rust/Ruby/C++/Go, Lua exp, Python pow/hypot; MCP adds snippet file, convert inputs and projects/next out.
 
 WebAssembly checks: `gate --wasm` and `upgrade --wasm` (and MCP `wasm: true`) build the port for `wasm32-unknown` and `wasm32-wasi` in a temporary package copy.
+
+Bridge bindings now generate `bridge.py`, `bridge.h`, `bridge.rs` and `bridge.go`; Rust and Go wrappers cover scalar i64/f64/bool exports.
