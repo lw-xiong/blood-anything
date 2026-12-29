@@ -2118,6 +2118,16 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertIn("app:weird", payload["skipped"])
 
+    def test_mcp_returns_error_instead_of_exiting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "context", "arguments": {"project": str(project)}}}, project)
+            self.assertIsNotNone(result)
+            self.assertTrue(result["result"]["isError"])
+            self.assertIn("state.json", result["result"]["content"][0]["text"])
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {"project": str(project)}}}, project)
+            self.assertTrue(result["result"]["isError"])
+
     def test_mcp_ir_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
