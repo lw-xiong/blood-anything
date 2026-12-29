@@ -820,15 +820,84 @@ def c_arg_literal(unit_param, value):
     if btype == "bool":
         return ("(({0})true)".format(raw) if value else "(({0})false)".format(raw)) if isinstance(value, bool) else None
     if btype == "str":
-        return f"(({raw}){c_string_literal(value)})" if isinstance(value, str) else None
+        if not isinstance(value, str):
+            return None
+        if "string" in raw:
+            return f"std::string({c_string_literal(value)})"
+        return f"(({raw}){c_string_literal(value)})"
     return None
 
 
-def record_c_units(project, extra, timeout=60, only=None, samples=True):
-    gcc = shutil.which("cc") or shutil.which("gcc")
+def cpp_blood_type(raw):
+    cleaned = " ".join(raw.replace("const", " ").replace("volatile", " ").replace("&", " ").split())
+    if "std::string" in cleaned or cleaned == "string":
+        return "str"
+    return c_blood_type(raw)
+
+
+def discover_cpp_units(project):
+    units = []
+    for pattern in ("*.cpp", "*.cc", "*.cxx"):
+        for path in sorted(project.rglob(pattern)):
+            rel = path.relative_to(project)
+            if any(part in SKIP_DIRS for part in rel.parts):
+                continue
+            try:
+                source = path.read_text(errors="replace")
+            except OSError:
+                continue
+            module = ".".join(rel.with_suffix("").parts)
+            for match in C_FUNC_RE.finditer(source):
+                raw_return = match.group(1).strip()
+                name = match.group(2)
+                if name in ("if", "for", "while", "switch", "return", "catch") or raw_return.endswith(("=", "(")) or "::" in raw_return:
+                    continue
+                param_text = match.group(3).strip()
+                params = []
+                if param_text and param_text != "void":
+                    ok = True
+                    for part in param_text.split(","):
+                        part = part.strip()
+                        if not part or part == "...":
+                            ok = False
+                            break
+                        names = re.findall(r"[A-Za-z_]\w*", part)
+                        if not names:
+                            ok = False
+                            break
+                        pname = names[-1]
+                        ptype = part[: part.rfind(pname)].strip()
+                        params.append({"name": pname, "raw": ptype, "blood": cpp_blood_type(ptype)})
+                    if not ok:
+                        continue
+                ret_type = cpp_blood_type(raw_return)
+                units.append({
+                    "key": f"{module}:{name}",
+                    "module": module,
+                    "func": name,
+                    "file": str(rel),
+                    "line": source[: match.start()].count("\n") + 1,
+                    "language": "cpp",
+                    "return_raw": raw_return,
+                    "return_type": ret_type,
+                    "params": params,
+                    "param_raw": match.group(3).strip(),
+                    "arg_types": [param["blood"] for param in params],
+                })
+    return units
+
+
+def scan_cpp_units(project):
+    return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_cpp_units(project)]
+
+
+def record_c_units(project, extra, timeout=60, only=None, samples=True, language="c"):
+    is_cpp = language == "cpp"
+    gcc = (shutil.which("g++") or shutil.which("clang++")) if is_cpp else (shutil.which("cc") or shutil.which("gcc"))
     if not gcc:
-        raise SystemExit("C compiler not found; install gcc or clang to record C projects")
-    units = discover_c_units(project)
+        label = "C++" if is_cpp else "C"
+        raise SystemExit(f"{label} compiler not found; install gcc/clang to record {label} projects")
+    units = discover_cpp_units(project) if is_cpp else discover_c_units(project)
     if only is not None:
         only_set = {only} if isinstance(only, str) else set(only)
         units = [unit for unit in units if unit["key"] in only_set]
@@ -838,7 +907,7 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
     for unit in units:
         key = unit["key"]
         if not unit["return_type"] or any(t is None for t in unit["arg_types"]):
-            reasons[key] = "unsupported C signature"
+            reasons[key] = ("unsupported C++ signature" if is_cpp else "unsupported C signature")
             continue
         if not samples:
             combos = []
@@ -871,14 +940,18 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             source_obj = tmp_path / "source.o"
-            compiled = subprocess.run([gcc, "-std=c11", "-O0", "-Dmain=blood_source_main", "-I", str(project_dir), "-c", str(source_path), "-o", str(source_obj)], capture_output=True, text=True, timeout=timeout)
+            compile_std = "c++17" if is_cpp else "c11"
+            compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", "-Dmain=blood_source_main", "-I", str(project_dir), "-c", str(source_path), "-o", str(source_obj)], capture_output=True, text=True, timeout=timeout)
             if compiled.returncode != 0:
                 detail = (compiled.stderr or compiled.stdout).strip().splitlines()
-                reason = "C compile failed" + (": " + detail[-1][:160] if detail else "")
+                reason = ("C++" if is_cpp else "C") + " compile failed" + (": " + detail[-1][:160] if detail else "")
                 for unit, _ in entries:
                     reasons[unit["key"]] = reason
                 continue
-            lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>", "#include <math.h>", ""]
+            lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>", "#include <math.h>"]
+            if is_cpp:
+                lines.append("#include <string>")
+            lines.append("")
             for unit, _ in entries:
                 lines.append(f"extern {unit['return_raw']} {unit['func']}({unit['param_raw']});")
             lines += [
@@ -901,7 +974,10 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                     call = f"{unit['func']}({', '.join(lits)})"
                     ret = unit["return_type"]
                     if ret == "str":
-                        lines.append(f"\t\t\tconst char *res = {call};")
+                        if is_cpp and "string" in unit["return_raw"]:
+                            lines.append(f"\t\t\tstd::string res = {call};")
+                        else:
+                            lines.append(f"\t\t\tconst char *res = {call};")
                     elif ret == "f64":
                         lines.append(f"\t\t\tdouble res = (double)({call});")
                     elif ret == "bool":
@@ -914,7 +990,10 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                             lines.append('\t\t\tprintf(",");')
                         btype = param["blood"]
                         if btype == "str":
-                            lines.append(f"\t\t\tbl_str({lit});")
+                            if "string" in param["raw"]:
+                                lines.append(f"\t\t\tbl_str(({lit}).c_str());")
+                            else:
+                                lines.append(f"\t\t\tbl_str({lit});")
                         elif btype == "f64":
                             lines.append(f"\t\t\tbl_f64((double)({lit}));")
                         elif btype == "bool":
@@ -923,7 +1002,10 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                             lines.append(f"\t\t\tbl_i64((long long)({lit}));")
                     lines.append('\t\t\tprintf("],\\"result\\":");')
                     if ret == "str":
-                        lines.append('\t\t\tbl_str(res);')
+                        if is_cpp and "string" in unit["return_raw"]:
+                            lines.append('\t\t\tbl_str(res.c_str());')
+                        else:
+                            lines.append('\t\t\tbl_str(res);')
                     elif ret == "f64":
                         lines.append('\t\t\tbl_f64(res);')
                     elif ret == "bool":
@@ -936,13 +1018,13 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                 lines.append("\t}")
             lines.append("\treturn 0;")
             lines.append("}")
-            harness = tmp_path / "recorder.c"
+            harness = tmp_path / ("recorder.cpp" if is_cpp else "recorder.c")
             write_text(harness, "\n".join(l for l in lines if l is not None) + "\n")
             executable = tmp_path / "recorder"
-            compiled = subprocess.run([gcc, "-std=c11", "-O0", "-I", str(project_dir), str(harness), str(source_obj), "-o", str(executable), "-lm"], capture_output=True, text=True, timeout=timeout)
+            compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", "-I", str(project_dir), str(harness), str(source_obj), "-o", str(executable), "-lm"], capture_output=True, text=True, timeout=timeout)
             if compiled.returncode != 0:
                 detail = (compiled.stderr or compiled.stdout).strip().splitlines()
-                reason = "C harness compile failed" + (": " + detail[-1][:160] if detail else "")
+                reason = ("C++" if is_cpp else "C") + " harness compile failed" + (": " + detail[-1][:160] if detail else "")
                 for unit, _ in entries:
                     reasons[unit["key"]] = reason
                 continue
@@ -951,10 +1033,10 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                 try:
                     completed = subprocess.run([str(executable), key], capture_output=True, text=True, timeout=timeout)
                 except subprocess.TimeoutExpired:
-                    reasons[key] = "C recorder timed out"
+                    reasons[key] = ("C++" if is_cpp else "C") + " recorder timed out"
                     continue
                 if completed.returncode != 0:
-                    reasons[key] = f"C recorder crashed with exit code {completed.returncode}"
+                    reasons[key] = f"{('C++' if is_cpp else 'C')} recorder crashed with exit code {completed.returncode}"
                     continue
                 rows = []
                 for line in completed.stdout.splitlines():
@@ -996,7 +1078,7 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True):
                     "records": records,
                     "errors": errors,
                     "skipped": skipped,
-                    "backend": "c",
+                    "backend": "cpp" if is_cpp else "c",
                 }
     return infos, reasons
 
@@ -1040,6 +1122,11 @@ def rust_blood_type(raw):
         if inner in ("i64", "f64", "str", "bool"):
             return f"list<{inner}>"
     return None
+
+
+
+def record_cpp_units(project, extra, timeout=60, only=None, samples=True):
+    return record_c_units(project, extra, timeout, only=only, samples=samples, language="cpp")
 
 
 def discover_rust_units(project):
@@ -1749,6 +1836,7 @@ def scan_units(project):
     units.extend(scan_c_units(project))
     units.extend(scan_rust_units(project))
     units.extend(scan_ruby_units(project))
+    units.extend(scan_cpp_units(project))
     return units
 
 
@@ -2180,6 +2268,7 @@ def languages_payload():
             {"name": "c", "extensions": [".c"], "recording": "built-in C harness", "draft": True},
             {"name": "rust", "extensions": [".rs"], "recording": "built-in rustc harness", "draft": True},
             {"name": "ruby", "extensions": [".rb"], "recording": "built-in ruby harness", "draft": True},
+            {"name": "cpp", "extensions": [".cpp", ".cc", ".cxx"], "recording": "built-in C++ harness", "draft": True},
         ],
         "adapter": {
             "protocol": "docs/adapters.md",
@@ -5016,6 +5105,11 @@ def record_one(project, unit, extra, adapter=None, timeout=60):
         if unit["key"] in infos:
             return infos[unit["key"]], None
         return None, reasons.get(unit["key"], "not found")
+    if str(unit["file"]).endswith((".cpp", ".cc", ".cxx")):
+        infos, reasons = record_cpp_units(project, extra, timeout, only={unit["key"]})
+        if unit["key"] in infos:
+            return infos[unit["key"]], None
+        return None, reasons.get(unit["key"], "not found")
     if adapter and "arg_types" in unit:
         infos, reasons = record_generic(project, adapter, extra, only=unit["key"], timeout=timeout)
         if unit["key"] in infos:
@@ -5059,6 +5153,9 @@ def cmd_bleed(args):
         for ruby_unit in discover_ruby_units(project):
             if ruby_unit["key"] == args.unit:
                 matches.append(ruby_unit)
+        for cpp_unit in discover_cpp_units(project):
+            if cpp_unit["key"] == args.unit:
+                matches.append(cpp_unit)
         if not matches and adapter:
             matches = [u for u in generic_units(project, adapter, timeout) if u["key"] == args.unit]
         if not matches:
@@ -5122,9 +5219,10 @@ def cmd_transfuse(args):
     c_units = discover_c_units(project)
     rust_units = discover_rust_units(project)
     ruby_units = discover_ruby_units(project)
+    cpp_units = discover_cpp_units(project)
     adapter = adapter_command(project, getattr(args, "adapter", None))
-    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not adapter:
-        raise SystemExit("no Python, JavaScript, Go, C, Rust or Ruby functions found and no .blood-anything/adapter present")
+    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not cpp_units and not adapter:
+        raise SystemExit("no Python, JavaScript, Go, C, Rust, Ruby or C++ functions found and no .blood-anything/adapter present")
     prepared = 0
     skipped = {}
     only = getattr(args, "only", None)
@@ -5182,6 +5280,15 @@ def cmd_transfuse(args):
             prepare(project, state, info, info)
             prepared += 1
         skipped.update(ruby_reasons)
+    cpp_infos = {}
+    if cpp_units:
+        cpp_infos, cpp_reasons = record_cpp_units(project, extra, timeout, only={only} if only else None)
+        for key, info in cpp_infos.items():
+            if not update_existing and key in state["units"]:
+                continue
+            prepare(project, state, info, info)
+            prepared += 1
+        skipped.update(cpp_reasons)
     g_infos = {}
     if adapter:
         g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout, only=only)
@@ -5193,7 +5300,7 @@ def cmd_transfuse(args):
         skipped.update(g_reasons)
         record_adapter_meta(project, state, adapter)
     if update_existing:
-        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(c_infos) | set(rust_infos) | set(ruby_infos) | set(g_infos)
+        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(c_infos) | set(rust_infos) | set(ruby_infos) | set(cpp_infos) | set(g_infos)
         if only:
             state["skipped"].update(skipped)
         else:
@@ -9125,7 +9232,7 @@ def draft_unit(project, info):
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
-    if backend in ("adapter", "c") and str(info.get("file", "")).endswith(".c"):
+    if backend in ("adapter", "c", "cpp") and str(info.get("file", "")).endswith((".c", ".cpp", ".cc", ".cxx")):
         source_params, body = find_c_function(project, info)
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
