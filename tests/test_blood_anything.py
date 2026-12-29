@@ -6336,6 +6336,17 @@ else:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.main(["setup", str(project), "--check"]), 1)
 
+    def test_report_no_history_omits_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--no-history", "--json"]), 0)
+            self.assertNotIn("gate_history", json.loads(buf.getvalue()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
