@@ -6019,6 +6019,20 @@ else:
                 self.assertEqual(ba.main(["projects", str(folder), "--language", "ruby", "--json"]), 0)
             self.assertEqual(json.loads(buf.getvalue())["projects"], [])
 
+    def test_projects_min_units_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            small = folder / "small"
+            small.mkdir()
+            (small / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            large = folder / "large"
+            large.mkdir()
+            (large / "app.py").write_text("def f(x: int) -> int:\n    return x\n\ndef g(x: int) -> int:\n    return x + 1\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--min-units", "2", "--json"]), 0)
+            self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["projects"]], ["large"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
