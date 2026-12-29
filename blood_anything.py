@@ -5774,6 +5774,12 @@ def blood_literal(value):
     return f'"{escaped}"'
 
 
+def blood_default_literal(btype, value):
+    if btype == "f64" and isinstance(value, int) and not isinstance(value, bool):
+        return repr(float(value))
+    return blood_literal(value)
+
+
 def scalar_args(args):
     return all(type_name(arg) is not None and safe_value(arg) for arg in args)
 
@@ -5822,19 +5828,32 @@ def record_unit(project, unit, extra, samples=True):
         signature = inspect.signature(sig_source)
     except (TypeError, ValueError):
         return None, "no signature"
-    params = []
-    for param in signature.parameters.values():
-        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
-            return None, "variadic parameters"
-        params.append(param)
-    kwonly_indices = [index for index, param in enumerate(params) if param.kind is param.KEYWORD_ONLY]
-    positional_count = len(params) - len(kwonly_indices)
+    params = list(signature.parameters.values())
 
     def call_fn(values):
-        keywords = {params[index].name: values[index] for index in kwonly_indices}
-        return call_target(list(values[:positional_count]), keywords)
+        positional = []
+        keywords = {}
+        for index, param in enumerate(params):
+            value = values[index] if index < len(values) else param.default
+            if param.kind is param.VAR_POSITIONAL:
+                positional.extend(value)
+            elif param.kind is param.VAR_KEYWORD:
+                keywords.update(value)
+            elif param.kind is param.KEYWORD_ONLY:
+                keywords[param.name] = value
+            else:
+                positional.append(value)
+        return call_target(positional, keywords)
 
-    param_types = [type_from_annotation(param.annotation) for param in params]
+    param_types = []
+    for param in params:
+        inner = type_from_annotation(param.annotation)
+        if param.kind is param.VAR_POSITIONAL:
+            param_types.append(f"list<{inner}>" if inner else None)
+        elif param.kind is param.VAR_KEYWORD:
+            param_types.append(f"map<str, {inner}>" if inner else None)
+        else:
+            param_types.append(inner)
     extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
     if not samples:
         if not extra_cases:
@@ -5888,6 +5907,18 @@ def record_unit(project, unit, extra, samples=True):
                     for base in combos[:4]:
                         for index, default in defaults:
                             extra_combos.append(base[:index] + (default,) + base[index + 1:])
+                    trailing_defaults = 0
+                    default_indices = {index for index, _default in defaults}
+                    for index in range(len(params) - 1, -1, -1):
+                        if index in default_indices and params[index].kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                            trailing_defaults += 1
+                        else:
+                            break
+                    if trailing_defaults:
+                        for base in combos[:4]:
+                            if len(base) == len(params):
+                                for cut in range(1, trailing_defaults + 1):
+                                    extra_combos.append(base[:len(params) - cut])
                     combos.extend(extra_combos)
             else:
                 combos = [()]
@@ -5903,7 +5934,15 @@ def record_unit(project, unit, extra, samples=True):
             if not isinstance(args, tuple):
                 args = tuple(args)
             args = tuple(tuple(arg) if tuple_parts(t) is not None and isinstance(arg, list) else arg for arg, t in zip(args, choice))
-            if len(args) != len(params) or not scalar_args(args):
+            if len(args) > len(params):
+                skipped += 1
+                continue
+            if len(args) < len(params):
+                missing = params[len(args):]
+                if any(entry.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD) or entry.default is inspect.Parameter.empty for entry in missing):
+                    skipped += 1
+                    continue
+            if not scalar_args(args):
                 skipped += 1
                 continue
             key = json.dumps(args, sort_keys=True)
@@ -5934,8 +5973,25 @@ def record_unit(project, unit, extra, samples=True):
     _score, arg_types, records, errors, skipped = best
     if not records:
         return None, "no scalar results"
+    param_defaults = {}
+    for index, entry in enumerate(params):
+        default = entry.default
+        if default is inspect.Parameter.empty or not safe_value(default):
+            continue
+        btype = arg_types[index]
+        if btype not in ("i64", "f64", "str", "bool"):
+            continue
+        if type_name(default) == btype:
+            value = default
+        elif btype == "f64" and isinstance(default, int) and not isinstance(default, bool):
+            value = float(default)
+        else:
+            continue
+        param_defaults[entry.name] = value
     for index, _param in enumerate(params):
         for record in records + errors:
+            if index >= len(record["args"]):
+                continue
             actual = type_name(record["args"][index])
             if actual != arg_types[index]:
                 if arg_types[index] == "f64" and actual == "i64":
@@ -5971,6 +6027,7 @@ def record_unit(project, unit, extra, samples=True):
         "params": [param.name for param in params],
         "arg_types": arg_types,
         "return_type": return_type,
+        "param_defaults": param_defaults,
         "records": records,
         "errors": errors,
         "skipped": skipped,
@@ -6065,7 +6122,11 @@ def blood_zero(btype):
 
 
 def stub_for(info):
-    args = ", ".join(f"{name}: {blood_type(btype)}" for name, btype in zip(info["params"], info["arg_types"]))
+    defaults = info.get("param_defaults") or {}
+    args = ", ".join(
+        f"{name}: {blood_type(btype)}" + (f" = {blood_default_literal(btype, defaults[name])}" if name in defaults else "")
+        for name, btype in zip(info["params"], info["arg_types"])
+    )
     ret = info["return_type"]
     zero = blood_zero(ret)
     fails = " fails { PortError }" if info.get("errors") else ""
@@ -6206,6 +6267,7 @@ def prepare(project, state, unit, info):
         "params": info["params"],
         "arg_types": info["arg_types"],
         "return_type": info["return_type"],
+        "param_defaults": info.get("param_defaults", {}),
         "records": info.get("records", []),
         "errors": info.get("errors", []),
         "cases": len(info.get("records", [])),
@@ -8650,13 +8712,14 @@ class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
-    def __init__(self, param_types, return_type, drop_first=0, fails=False):
+    def __init__(self, param_types, return_type, drop_first=0, fails=False, defaults=None):
         self.types = dict(param_types)
         self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
         self.declared = set()
         self.drop_first = drop_first
         self.fails = fails
+        self.defaults = dict(defaults or {})
 
     def as_f64(self, node, code):
         if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
@@ -10202,7 +10265,10 @@ class PyTranslator:
             name = param.arg
             if name not in self.types:
                 raise UnsupportedDraft("parameter type missing")
-            args.append(f"{name}: {blood_type(self.types[name])}")
+            arg_text = f"{name}: {blood_type(self.types[name])}"
+            if name in self.defaults:
+                arg_text += f" = {blood_default_literal(self.types[name], self.defaults[name])}"
+            args.append(arg_text)
         assigned = set()
         for sub in ast.walk(node):
             if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
@@ -11875,7 +11941,7 @@ def draft_unit(project, info):
                 return None, "functions with recorded exceptions need manual fails"
         type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
         type_map["__fn_name__"] = info["blood_fn"]
-        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first, fails=bool(info.get("errors")))
+        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first, fails=bool(info.get("errors")), defaults=info.get("param_defaults"))
         try:
             code = translator.translate(node)
         except UnsupportedDraft as error:
