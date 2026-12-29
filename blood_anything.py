@@ -2938,6 +2938,7 @@ def lua_expr_to_js(text):
     text = re.sub(r"\bstring\.lower\s*\(\s*([^()]+?)\s*\)", r"String(\1).toLowerCase()", text)
     text = re.sub(r"\bstring\.len\s*\(\s*([^()]+?)\s*\)", r"String(\1).length", text)
     text = re.sub(r"\btostring\s*\(\s*([^()]+?)\s*\)", r"String(\1)", text)
+    text = re.sub(r"\bstring\.rep\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"(String(\1) * \2)", text)
     return text
 
 
@@ -8232,7 +8233,9 @@ MCP_TOOLS = [
     {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}, "filter": {"type": "string"}, "sort": {"type": "string"}, "limit": {"type": "integer"}, "language": {"type": "string"}, "min_units": {"type": "integer"}, "summary": {"type": "boolean"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
-    {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "bundle", "description": "Create a tar.gz archive of a project or list files inside an existing archive.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}, "list": {"type": "string"}}}},
+    {"name": "selftest", "description": "Run the built-in selftest against the Blood compiler.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "check": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "reverse": {"type": "boolean"}, "latest": {"type": "boolean"}, "count": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "drift", "description": "Re-ask the original for every recorded input and report behavior changes as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "errors": {"type": "boolean"}, "limit": {"type": "integer"}, "search": {"type": "string"}, "sort": {"type": "string"}, "result_type": {"type": "string"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
@@ -8334,7 +8337,11 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "ci":
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
     if name == "setup":
-        return capture_call(cmd_setup, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False))))
+        return capture_call(cmd_setup, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), check=bool(arguments.get("check", False))))
+    if name == "bundle":
+        return capture_call(cmd_bundle, argparse.Namespace(project=str(project), out=arguments.get("out"), list=arguments.get("list"), json=True))
+    if name == "selftest":
+        return capture_call(cmd_selftest, argparse.Namespace())
     if name == "history":
         return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), reverse=bool(arguments.get("reverse", False)), latest=bool(arguments.get("latest", False)), count=bool(arguments.get("count", False)), json=True))
     if name == "drift":
@@ -11418,6 +11425,12 @@ class RustParser:
                     if len(values) != 1:
                         raise UnsupportedDraft("unsupported Rust powf")
                     node = ast.BinOp(left=node, op=ast.Pow(), right=values[0])
+                    continue
+                if name == "powi" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1 or not (isinstance(values[0], ast.Constant) and isinstance(values[0].value, int)):
+                        raise UnsupportedDraft("unsupported Rust powi")
+                    node = ast.BinOp(left=node, op=ast.Pow(), right=ast.Constant(value=float(values[0].value)))
                     continue
                 if name in ("abs", "floor", "ceil") and self.accept("(") and self.accept(")"):
                     call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node], keywords=[])
