@@ -9209,6 +9209,38 @@ else:
             self.assertTrue(state["units"]["app:write_report"]["file_effects"])
             self.assertTrue((project / "out.txt").exists())
 
+    @unittest.skipUnless(shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk"), "awk missing")
+    def test_awk_backend_records_and_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.awk").write_text(
+                "function add(a, b) {\n    return a + b\n}\n\n"
+                "function greet(name) {\n    return \"hi \" name\n}\n"
+            )
+            discovered = ba.discover_awk_units(project)
+            self.assertEqual(sorted(unit["key"] for unit in discovered), ["app:add", "app:greet"])
+            self.assertEqual(sorted(unit["key"] for unit in ba.scan_awk_units(project)), ["app:add", "app:greet"])
+            self.assertIn("awk", ba.SNIPPET_FILES)
+            self.assertIn("awk", [row["name"] for row in ba.languages_payload()["builtin"]])
+            state = ba.new_state("transfuse")
+            infos, reasons = ba.record_awk_units(project, {}, 60)
+            self.assertEqual(reasons, {})
+            self.assertEqual(infos["app:add"]["arg_types"], ["i64", "i64"])
+            self.assertEqual(infos["app:add"]["return_type"], "i64")
+            self.assertEqual(infos["app:greet"]["arg_types"], ["str"])
+            self.assertEqual(infos["app:greet"]["return_type"], "str")
+            for unit in discovered:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            port = state["units"]
+            (project / "blood/port.blood").write_text(
+                f"namespace blood_port\n\n"
+                f"pub fn {port['app:add']['blood_fn']}(a: i64, b: i64) -> i64 {{\n    a + b\n}}\n\n"
+                f"pub fn {port['app:greet']['blood_fn']}(name: str) -> str {{\n    \"hi ${{name}}\"\n}}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=0, seed=0), 0)
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=2, seed=1), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
