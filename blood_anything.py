@@ -7240,12 +7240,17 @@ def cmd_status(args):
     if not getattr(args, "json", False) and not getattr(args, "agent", False):
         for row in rows:
             print(f"{row['status']:7} {row['key']} ({row['cases']} cases, {row['errors']} errors, {row['return_type']})")
+    by_language = {}
+    for row in rows:
+        backend = row.get("backend") or "unknown"
+        by_language[backend] = by_language.get(backend, 0) + 1
     summary = {
         "total": len(rows),
         "ported": sum(1 for row in rows if row["status"] == "ported"),
         "stub": sum(1 for row in rows if row["status"] == "stub"),
         "missing": sum(1 for row in rows if row["status"] == "missing"),
         "stale": sum(1 for row in rows if row["status"] == "stale"),
+        "by_language": dict(sorted(by_language.items())),
     }
     if getattr(args, "summary_only", False):
         if getattr(args, "json", False):
