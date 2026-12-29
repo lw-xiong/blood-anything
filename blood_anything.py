@@ -2000,6 +2000,7 @@ def extract_failures(output):
 def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
     report = {
         "passed": False,
+        "tool_version": __version__,
         "schema": state.get("schema"),
         "stale": [],
         "unported": [],
