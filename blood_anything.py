@@ -7914,7 +7914,7 @@ def main(argv=None):
     bleed.add_argument("--timeout", type=float, default=60)
     bleed.add_argument("--json", action="store_true")
     bleed.add_argument("workload", nargs="*")
-    transfuse = sub.add_parser("transfuse", help="port every function to Blood")
+    transfuse = sub.add_parser("transfuse", aliases=["record"], help="port every function to Blood")
     transfuse.add_argument("project")
     transfuse.add_argument("--inputs")
     transfuse.add_argument("--adapter", help="adapter command for other languages")
@@ -8114,7 +8114,7 @@ def main(argv=None):
         return cmd_upgrade(args)
     if args.command == "bleed":
         return cmd_bleed(args)
-    if args.command == "transfuse":
+    if args.command in ("transfuse", "record"):
         return cmd_transfuse(args)
     if args.command == "gate":
         return cmd_gate(args)
