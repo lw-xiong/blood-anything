@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-29
+
+### feat: expose audit through the MCP server
+
+- The MCP server now advertises an `audit` tool returning migration health findings as JSON.
+
+### feat: expose obligations through the MCP server
+
+- The MCP server now advertises an `obligations` tool returning contract clauses as JSON.
+
+### feat: expose log through the MCP server
+
+- The MCP server now advertises a `log` tool returning migration events as JSON.
+
+### feat: add plan alias for analyze
+
+- `blood-anything plan <project>` is accepted as an alias for `analyze`.
+
+### feat: add record alias for transfuse
+
+- `blood-anything record <project>` is accepted as an alias for `transfuse`.
+
+### feat: add translate alias for draft
+
+- `blood-anything translate <project>` is accepted as an alias for `draft`.
+
+### feat: add verify alias for gate
+
+- `blood-anything verify <project>` is accepted as an alias for `gate`.
+
+### feat: add compare alias for diff
+
+- `blood-anything compare <project>` is accepted as an alias for `diff`.
+
+### feat: fail audit on warnings with --strict
+
+- `audit --strict` exits 1 when warnings are present, and `audit --out PATH` writes findings JSON to PATH.
+
+### feat: check contracts against recorded units
+
+- `obligations --check` verifies every contract names a unit in state and has clauses, adding `check` to JSON and exiting 1 on failure.
+
+### feat: add verifier command for state integrity
+
+- `verifier <project> [--json]` checks schema, unique blood function names, parameter/type counts, recorded cases and port files, exiting 1 on errors.
+
+### feat: check CI workflow freshness with --check
+
+- `ci --check` exits 1 when the generated workflow file is missing or differs from the current template, and 0 when it matches.
+
+### feat: sort cases units with --sort
+
+- `cases --sort key|records|errors` orders units by key or count; JSON adds a `sort` field.
+
+### feat: limit map rows with --limit
+
+- `map --limit N` keeps at most N rows after filtering and sorting.
+
+### feat: sort analyze units with --sort
+
+- `analyze --sort key|status|readiness|cases|errors` orders units; JSON adds a `sort` field.
+
+### feat: filter diff diagnostics by category
+
+- `diff --category NAME` keeps only diagnostics in that category and adds `category` to JSON output.
+
+### feat: list coverage per file with --files
+
+- `coverage --files` prints recorded/discovered counts for each file, or JSON `{project, tool_version, files}`.
+
+### feat: filter projects by language
+
+- `projects --language NAME` keeps only projects whose detected languages include NAME.
+
+### feat: filter projects by minimum units
+
+- `projects --min-units N` keeps only projects with at least N discovered units.
+
+### feat: sort status rows with --sort
+
+- `status --sort key|status|cases|errors` orders rows in human and JSON output.
+
+### feat: write history JSON with --out
+
+- `history --out PATH` writes the history payload JSON to PATH.
+
+### feat: add shadow alias for drift
+
+- `blood-anything shadow <project>` is accepted as an alias for `drift`.
+
+### feat: limit drafted units with --limit
+
+- `draft --limit N` drafts at most N eligible stub units per run.
+
+### feat: filter async functions with scan --async-only
+
+- `scan --async-only` keeps only async function candidates in human and JSON output.
+
+### feat: write log events with --out
+
+- `log --out PATH` writes the events JSON payload to PATH.
+
+
 ## [0.2.23] - 2026-12-29
 
 ### feat: add audit command for migration health
@@ -1599,7 +1702,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.24...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1625,3 +1728,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.21]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.21
 [0.2.22]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.22
 [0.2.23]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.23
+[0.2.24]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.24
