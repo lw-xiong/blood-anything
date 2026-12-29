@@ -3696,6 +3696,8 @@ def cmd_status(args):
             "errors": len(info.get("errors", [])),
             "return_type": info.get("return_type"),
         })
+    if getattr(args, "stale_only", False):
+        rows = [row for row in rows if row["status"] == "stale"]
     order = getattr(args, "sort", None)
     if order:
         if order == "key":
@@ -8160,6 +8162,7 @@ def main(argv=None):
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
     status.add_argument("--unit", help="show only this unit key")
     status.add_argument("--sort", choices=["key", "status", "cases", "errors"], help="row sort order")
+    status.add_argument("--stale-only", action="store_true", help="only show stale units")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
