@@ -12,6 +12,8 @@ Name it `<pr-number>-<slug>.md`, for example `.changes/12-auto-draft-translator.
 
 Write the entry exactly as it should appear under `## [Unreleased]`: a `###` heading plus bullets covering what changed, why, and how it was verified. No front matter, no wrapping heading, no version number.
 
+Start the `###` heading with a conventional type — `fix:`, `feat:`, `perf:`, `refactor:`, `docs:` or `chore:` — instead of a generic `improvement:`. Match the commit type for the change (`fix:` for bug fixes, `feat:` for new capabilities, `perf:` for speed-ups, `refactor:` for internal restructuring, `chore:` for tooling or maintenance, `docs:` for docs-only notes).
+
 ## At release time
 
 ```sh
