@@ -5658,6 +5658,37 @@ def snapshot_instance(instance):
     return snapshot or None
 
 
+def snapshot_project_files(project):
+    import os
+    root = Path(project)
+    snapshot = {}
+    skip_dirs = {".blood-anything", "blood", "__pycache__", ".git", ".venv", "node_modules"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(name for name in dirnames if name not in skip_dirs)
+        for filename in sorted(filenames):
+            path = Path(dirpath) / filename
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            snapshot[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
+            if len(snapshot) >= 2000:
+                return snapshot
+    return snapshot
+
+
+def diff_file_effects(before, after):
+    effects = []
+    for path in sorted(set(before) | set(after)):
+        if path not in before:
+            effects.append({"path": path, "action": "created"})
+        elif path not in after:
+            effects.append({"path": path, "action": "deleted"})
+        elif before[path] != after[path]:
+            effects.append({"path": path, "action": "modified"})
+    return effects
+
+
 def tuple_parts(btype):
     if isinstance(btype, str) and btype.startswith("tuple<") and btype.endswith(">"):
         inner = btype[6:-1]
@@ -6067,6 +6098,7 @@ def record_unit(project, unit, extra, samples=True):
         records = []
         errors = []
         transitions = []
+        file_effects = []
         skipped = 0
         for args in combos:
             if not isinstance(args, tuple):
@@ -6087,13 +6119,20 @@ def record_unit(project, unit, extra, samples=True):
             if key in seen:
                 continue
             seen.add(key)
+            before_files = snapshot_project_files(project)
             try:
                 result = invoke(args)
                 if snapshots:
                     before_state, after_state = snapshots.pop()
                     if before_state is not None and after_state is not None and before_state != after_state:
                         transitions.append({"args": list(args), "before": before_state, "after": after_state})
+                effects = diff_file_effects(before_files, snapshot_project_files(project))
+                if effects:
+                    file_effects.append({"args": list(args), "effects": effects})
             except Exception as exc:
+                effects = diff_file_effects(before_files, snapshot_project_files(project))
+                if effects:
+                    file_effects.append({"args": list(args), "effects": effects})
                 kind = type(exc).__name__
                 if safe_str(kind):
                     errors.append({"args": list(args), "error": kind})
@@ -6181,6 +6220,7 @@ def record_unit(project, unit, extra, samples=True):
         "return_type": return_type,
         "param_defaults": param_defaults,
         "state_transitions": transitions,
+        "file_effects": file_effects,
         "records": records,
         "errors": errors,
         "skipped": skipped,
@@ -6426,6 +6466,7 @@ def prepare(project, state, unit, info):
         "return_type": info["return_type"],
         "param_defaults": info.get("param_defaults", {}),
         "state_transitions": info.get("state_transitions", []),
+        "file_effects": info.get("file_effects", []),
         "records": info.get("records", []),
         "errors": info.get("errors", []),
         "cases": len(info.get("records", [])),
