@@ -857,6 +857,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual([row["key"] for row in rows][0], "app:risky")
             self.assertGreaterEqual(rows[0]["errors"], rows[1]["errors"])
 
+    def test_map_errors_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def safe(x: int) -> int:\n    return x\n\ndef risky(x: int) -> int:\n    if x == 0:\n        raise ValueError('zero')\n    return x\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--errors", "--json"]), 0)
+            rows = json.loads(buf.getvalue())["units"]
+            self.assertEqual([row["key"] for row in rows], ["app:risky"])
+
     def test_map_command_lists_units_with_blood_fns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
