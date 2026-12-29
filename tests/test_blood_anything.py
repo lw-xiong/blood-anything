@@ -679,8 +679,8 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c"])
-        self.assertIn("rust", payload["adapter"]["draft_languages"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust"])
+        self.assertEqual(payload["adapter"]["draft_languages"], [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self.assertEqual(ba.main(["languages"]), 0)
@@ -6736,6 +6736,28 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:add_c", "app:clamp_c"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_builtin_transfuse_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text(
+                "pub fn add_rs(a: i64, b: i64) -> i64 {\n    a + b\n}\n\n"
+                "pub fn clamp_rs(x: i64, lo: i64, hi: i64) -> i64 {\n    if x < lo {\n        lo\n    } else if x > hi {\n        hi\n    } else {\n        x\n    }\n}\n"
+            )
+            self.assertEqual([u["key"] for u in ba.discover_rust_units(project)], ["app:add_rs", "app:clamp_rs"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:add_rs"]["backend"], "rust")
+            self.assertGreaterEqual(state["units"]["app:add_rs"]["cases"], 2)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:add_rs", "app:clamp_rs"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -6955,7 +6977,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
