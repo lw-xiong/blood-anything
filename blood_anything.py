@@ -1062,6 +1062,9 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_typ
             if len(return_types) != 1:
                 reasons[key] = "mixed return types"
                 continue
+            if return_types <= {"list<unknown>", "map<unknown>"}:
+                reasons[key] = "unresolved return type"
+                continue
             infos[key] = {
                 "key": key,
                 "module": file_unit["module"],
