@@ -218,3 +218,5 @@ Python recorder supports `*args` (`Vec<T>`), `**kwargs` (`Map<str, T>`), and sca
 Class instance methods include required/defaulted constructor parameters before method parameters; instance snapshot changes are recorded under `state_transitions` in state units.
 
 Python recorder supports `Option<T>` (including runtime `None` and `None` defaults), nested `Vec`/`Map` types, and non-string `Map` keys (`i64`, `bool`) with typed literals and JSON key coercion.
+
+Python recorder also snapshots project files around each call and records created/modified/deleted paths under `file_effects`; state mutating methods record `state_transitions`.
