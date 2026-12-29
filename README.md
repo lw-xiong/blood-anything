@@ -17,7 +17,7 @@
 
 </div>
 
-**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box (TypeScript through Node's native type stripping, Node 22.18+; Go through a generated `go test` harness; C/C++/Rust/Java through generated compiler harnesses; Ruby, Bash, Lua and Perl through generated runtime harnesses). Any other language plugs in through a small JSON adapter.
+**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box (TypeScript through Node's native type stripping, Node 22.18+; Go through a generated `go test` harness; C/C++/Rust/Java through generated compiler harnesses; Ruby, Bash, Lua and Perl through generated runtime harnesses; Perl drafts cover arrayref `for my $x (@$xs)` loops). Any other language plugs in through a small JSON adapter.
 
 The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python, JavaScript, TypeScript, Go, Rust and C adapter functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, builds a C ABI shared library plus Python wrapper so your app can call the port, and serves an MCP server for coding agents.
 

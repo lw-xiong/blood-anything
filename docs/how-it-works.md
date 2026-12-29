@@ -155,3 +155,8 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - Lua drafts translate `#xs` as list length and subtract one from list indices (`xs[1]` becomes `xs[0]`).
 
 - Lua numeric `for` loops with positive or negative step arguments draft to guarded while loops.
+
+
+## Perl lists
+
+Perl functions that declare an arrayref parameter can guard it with `die "..." unless ref($xs) eq 'ARRAY';`. The recorder uses the guard to infer `list<...>` argument types, and `draft` translates `for my $x (@$xs)` loops to Blood list iteration.
