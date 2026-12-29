@@ -7470,7 +7470,7 @@ else:
     def test_status_agent_compact_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            write_text(project / "calc.py", "def add(a: int, b: int) -> int:\n    return a + b\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
             buf = io.StringIO()
