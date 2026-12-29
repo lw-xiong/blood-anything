@@ -3963,6 +3963,34 @@ class PyTranslator:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(("expr", self.return_value(stmt.value, code, btype)))
                 return lines
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
+                and isinstance(stmt.value, (ast.Tuple, ast.List))
+                and len(stmt.targets[0].elts) == len(stmt.value.elts)
+                and len(stmt.targets[0].elts) >= 2
+            ):
+                targets = stmt.targets[0].elts
+                values = stmt.value.elts
+                if not all(isinstance(target, ast.Name) and target.id in self.types and self.types[target.id] in ("i64", "f64", "bool") for target in targets):
+                    raise UnsupportedDraft("unsupported multiple assignment target")
+                evaluated = []
+                for target, value in zip(targets, values):
+                    value_code, value_type = self.expr(value)
+                    if value_type != self.types[target.id]:
+                        raise UnsupportedDraft("multiple assignment type mismatch")
+                    evaluated.append(value_code)
+                temps = []
+                for index, value_code in enumerate(evaluated):
+                    tmp = f"tmp_{index}"
+                    while tmp in self.types or tmp in self.params or tmp in temps:
+                        tmp += "_"
+                    temps.append(tmp)
+                    lines.append(("stmt", f"let {tmp} = {value_code}"))
+                for target, tmp in zip(targets, temps):
+                    lines.append(("stmt", f"{target.id} = {tmp}"))
+                continue
             assign = self.assign_text(stmt)
             if assign is not None:
                 lines.append(("stmt", assign))
@@ -4052,7 +4080,13 @@ class PyTranslator:
         for sub in ast.walk(node):
             if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
                 targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+                expanded = []
                 for target in targets:
+                    if isinstance(target, (ast.Tuple, ast.List)):
+                        expanded.extend(target.elts)
+                    else:
+                        expanded.append(target)
+                for target in expanded:
                     if isinstance(target, ast.Name) and target.id in self.params:
                         assigned.add(target.id)
         shadows = []
