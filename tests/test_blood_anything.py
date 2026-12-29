@@ -6079,6 +6079,17 @@ else:
                 self.assertEqual(ba.main(["draft", str(project), "--dry-run", "--limit", "1", "--json"]), 0)
             self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 1)
 
+    def test_scan_async_only_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\nasync def later(a: int) -> int:\n    return a\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["scan", str(project), "--async-only", "--json"]), 0)
+            units = json.loads(buf.getvalue())["units"]
+            self.assertTrue(units)
+            self.assertTrue(all(unit.get("async") for unit in units))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
