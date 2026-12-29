@@ -2855,6 +2855,8 @@ This package is a Blood port prepared by blood-anything.
 3. Run `blood-anything gate .` from the project root until it passes.
 
 Add more cases with `blood-anything transfuse . --inputs cases.json --refresh` when a boundary is missing.
+
+Use `blood-anything audit .`, `canary . --strict`, `diff . --summary`, `contract . --check`, `rules .` and `verifier .` to inspect the migration before cutover.
 """)
 
 
