@@ -7095,6 +7095,21 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:total"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("lua") or shutil.which("lua5.4") or shutil.which("lua5.3"), "lua not installed")
+    def test_lua_builtin_list_recording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.lua").write_text(
+                "function first_len(xs)\n  if #xs == 0 then\n    return 0\n  end\n  return #xs + xs[1]\nend\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            unit = state["units"]["app:first_len"]
+            self.assertEqual(unit["arg_types"], ["list<i64>"])
+            self.assertEqual(unit["return_type"], "i64")
+            self.assertGreaterEqual(unit["cases"], 2)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
