@@ -978,12 +978,23 @@ def cmd_contract(args):
         out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
         if not getattr(args, "json", False):
             print(f"wrote contract: {out_path}")
+    check = getattr(args, "check", None)
+    if check:
+        try:
+            expected = json.loads(Path(check).read_text()).get("digest")
+        except (OSError, json.JSONDecodeError) as error:
+            raise SystemExit(f"contract failed: cannot read manifest {check}: {error}")
+        payload["check"] = {"expected": expected, "matches": expected == payload["digest"]}
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
+        return 0 if not check or payload["check"]["matches"] else 1
     print(f"contract: {payload['digest']}")
     for rel, digest in payload["files"].items():
         print(f"  {digest}  {rel}")
+    if check:
+        match = payload["check"]["matches"]
+        print(f"check: {'matches' if match else 'mismatch'} {check}")
+        return 0 if match else 1
     return 0
 
 
@@ -7664,6 +7675,7 @@ def main(argv=None):
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
     contract.add_argument("project")
     contract.add_argument("--out", help="write the JSON manifest to this path")
+    contract.add_argument("--check", help="compare the current digest against a saved manifest")
     contract.add_argument("--json", action="store_true")
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
