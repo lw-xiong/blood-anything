@@ -3116,6 +3116,10 @@ def cmd_doctor(args):
             ts_supported = False
         typescript = "native type stripping available" if ts_supported else "needs Node 22.18+"
     cc = shutil.which("cc") or shutil.which("gcc")
+    git = shutil.which("git")
+    git_version = None
+    if git:
+        git_version = subprocess.run([git, "--version"], capture_output=True, text=True).stdout.strip()
     compiler = {"supported": False}
     code = 1
     try:
@@ -3131,6 +3135,7 @@ def cmd_doctor(args):
             "version": version,
             "python": sys.version.split()[0],
             "node": {"path": node, "version": node_version, "typescript": typescript} if node else None,
+            "git": {"path": git, "version": git_version} if git else None,
             "cc": cc,
             "compiler": compiler,
         }, indent=2, sort_keys=True))
@@ -3144,6 +3149,7 @@ def cmd_doctor(args):
         print(f"typescript: {typescript}")
     else:
         print("node: not found (needed for JavaScript projects)")
+    print(f"git: {git_version} ({git})" if git else "git: not found (optional)")
     print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
     if compiler["supported"]:
         print(f"compiler check: supported ({compiler['version']}, backend {compiler['backend']}, stdlib profile {compiler['stdlib_profile']})")
