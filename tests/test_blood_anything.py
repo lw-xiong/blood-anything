@@ -711,6 +711,9 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(len(payload["units"]), len(units))
+            self.assertEqual(payload["summary"]["total"], len(units))
+            self.assertEqual(sum(payload["summary"]["by_language"].values()), len(units))
+            self.assertGreaterEqual(payload["summary"]["async"], 1)
 
     def test_gate_json_report(self):
         with tempfile.TemporaryDirectory() as tmp:
