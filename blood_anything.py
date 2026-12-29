@@ -899,6 +899,10 @@ for (const entry of config.entries) {
   for (const [name, value] of Object.entries(mod)) {
     if (typeof value !== "function") continue;
     if (entry.only && !entry.only.includes(name)) continue;
+    if (value.constructor && value.constructor.name === "AsyncFunction") {
+      units[name] = { async: true };
+      continue;
+    }
     const arity = value.length;
     const extra = ((entry.extra || {})[entry.key + name] || (entry.extra || {})[name] || []).filter((c) => Array.isArray(c) && c.length === arity);
     let best = null;
@@ -978,6 +982,9 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_typ
         for func, data in result.get("units", {}).items():
             key = f"{file_unit['module']}:{func}"
             if only is not None and key not in only:
+                continue
+            if data.get("async"):
+                reasons[key] = "async functions are not recorded"
                 continue
             arity = data.get("arity", len(data.get("arg_types") or []))
             raw_types = data.get("arg_types")
