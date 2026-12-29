@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-29
+
+### feat: add snippet command for stdin functions
+
+- `blood-anything snippet --language <lang> [--json]` reads source from stdin, records it in a temp project and prints the drafted Blood output, covering pasted single-function translation.
+
+### feat: add snippet --gate verification
+
+- `snippet --gate` runs the full gate on the temporary snippet project and includes `gate.passed` and `gate.output` in JSON (or prints the gate line in human output).
+
+### feat: expose snippet as an MCP tool
+
+- The MCP server now accepts `snippet` with `source` and `language` (optional `gate`, `timeout`) and returns the drafted Blood JSON without creating a project on disk.
+
+### feat: support draft/translate stdin input
+
+- `blood-anything translate - --language <lang> [--gate] [--json]` reads source from stdin and reuses the snippet runner to draft/verify it.
+
+### feat: select a pasted unit with snippet/translate --only
+
+- `snippet --only module:func` and `translate - --only module:func` record and draft just the selected unit from stdin.
+
+### improvement: print toolchain availability summary in doctor human output
+
+- `doctor` now prints `toolchains: N/M available` and lists missing backend names when any are absent.
+
+### feat: draft Java indexOf calls
+
+- Java `.indexOf(...)` maps to Blood string find and returns the character index or -1.
+
+### feat: draft Perl uc, lc and length builtins
+
+- Perl drafts translate `uc($s)`, `lc($s)` and `length($s)` into Blood string case/length operations with string coercion.
+
+### feat: write pasted snippet drafts to a file
+
+- `snippet --out PATH` and `translate - --out PATH` save drafted Blood to the given path and include the resolved path in JSON.
+
+### feat: support Go 1.22 range-over-int drafting
+
+- Go recorder modules now use `go 1.22` when the installed Go supports it, and `for i := range n` integer loops draft to Blood range loops.
+
+### feat: draft Perl int and sqrt builtins
+
+- Perl drafts translate `int($x)` to `Math.trunc` and `sqrt($x)` to `Math.sqrt` alongside existing `abs` support.
+
+### feat: draft Ruby abs method
+
+- Ruby drafts translate receiver `.abs` calls into `Math.abs` Blood expressions.
+
+### feat: draft Ruby floor and ceil methods
+
+- Ruby drafts translate receiver `.floor` and `.ceil` into `Math.floor` and `Math.ceil` Blood expressions.
+
+### feat: draft C++ std::min, std::max and std::abs
+
+- C++ drafts map `std::min`/`std::max`/`std::abs` to Blood min/max and math abs calls.
+
+### improvement: refresh ROADMAP to match current built-ins and workflow
+
+- ROADMAP now lists all twelve built-in backends, current recording/drafting/bridge coverage and the actual remaining next/later items.
+
+### improvement: document snippet and compact status on the site
+
+- Site agent section now lists `status --agent`, pasted `snippet`/`translate -` workflows and the MCP snippet tool.
+
+### fix: keep languages --check toolchain summary aligned with language/extension filters
+
+- Filtering built-ins with `--language` or `--ext` now filters `toolchain_summary.available` and `missing` to the retained rows.
+
+### feat: draft Java String.concat
+
+- Java/C-like `.concat(...)` calls map to Blood string concatenation.
+
+### feat: draft Go cap builtin
+
+- Go `cap(x)` calls draft alongside `len(x)` for recorded lists/maps.
+
+### feat: select MCP snippet unit with only
+
+- The MCP `snippet` tool accepts `only: module:func` to draft one selected unit from the pasted source.
+
+### feat: draft C++ std::to_string
+
+- C++ drafts map `std::to_string(x)` to Blood string conversion.
+
+### feat: draft Java String.valueOf
+
+- Java drafts map `String.valueOf(x)` to Blood string conversion.
+
+### improvement: print toolchain summary line in languages --check human output
+
+- `languages --check` now prints `toolchains: N/M available` with missing names after the backend rows.
+
+### feat: include by_language counts in status summary
+
+- `status` JSON (including `status --agent`) summary now includes per-backend unit counts.
+
+### feat: accept short language aliases in snippet/translate stdin
+
+- `snippet --language py|js|ts|rb|pl|rs|sh` aliases now resolve to the canonical built-in language names.
+
+
 ## [0.2.28] - 2026-12-29
 
 ### feat: add built-in Perl recording and drafting
@@ -2119,7 +2222,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.28...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.29...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2150,3 +2253,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.26]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.26
 [0.2.27]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.27
 [0.2.28]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.28
+[0.2.29]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.29
