@@ -250,6 +250,11 @@ blood-anything gate examples/demo</code></pre>
         <p><code>audit</code> surfaces stale, unported, unrecorded and skipped findings; <code>obligations --check</code> validates contract clauses; <code>log</code> and <code>verifier</code> inspect events and state integrity.</p>
       </div>
       <div class="card">
+        <div class="tag">Bundle</div>
+        <h3>Portable archives and JSON outputs</h3>
+        <p><code>bundle --out</code> exports a reproducible project archive; <code>scan</code>, <code>map</code>, <code>context</code>, <code>verifier</code>, <code>canary</code>, <code>next</code>, <code>coverage</code>, <code>cases</code> and <code>status</code> write JSON reports with <code>--out</code>.</p>
+      </div>
+      <div class="card">
         <div class="tag">Canary</div>
         <h3>Weak-case detection and known failures</h3>
         <p><code>canary</code> flags units whose recorded cases cannot distinguish a constant port; <code>diff --write-known-failures</code> and <code>--known-failures</code> manage accepted divergences.</p>
