@@ -616,7 +616,15 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
             for sibling in sorted(source_path.parent.glob("*.go")):
                 if sibling.is_file() and not sibling.name.endswith("_test.go"):
                     shutil.copy2(sibling, tmp_path / sibling.name)
-            write_text(tmp_path / "go.mod", "module bloodrec\n\ngo 1.20\n")
+            go_version = "1.20"
+            try:
+                goversion = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True, timeout=10).stdout.strip()
+                match = re.match(r"go(\d+)\.(\d+)", goversion)
+                if match and (int(match.group(1)), int(match.group(2))) >= (1, 22):
+                    go_version = "1.22"
+            except (OSError, subprocess.SubprocessError):
+                pass
+            write_text(tmp_path / "go.mod", f"module bloodrec\n\ngo {go_version}\n")
             out_path = tmp_path / "records.json"
             test_lines = ["package " + package, "", "import (", '\t"encoding/json"', '\t"fmt"', '\t"os"', '\t"testing"', ")", "",
                           'type bloodRec struct {', '\tKey string `json:"key"`', '\tArgs []interface{} `json:"args"`', '\tResult interface{} `json:"result,omitempty"`', '\tError string `json:"error,omitempty"`', '\tOK bool `json:"ok"`', '}', 'var bloodRecs []bloodRec',
@@ -9342,6 +9350,9 @@ class PyTranslator:
                     self.types = saved_types
                     self.declared = saved_declared
                 return f"for {target} in {map_code}.keys() {{\n{body}\n}}"
+            if map_type == "i64":
+                synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Constant(value=0), source], keywords=[]), body=stmt.body)
+                return self.for_text(synthetic)
             synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[source], keywords=[])], keywords=[]), body=stmt.body)
             return self.for_text(synthetic)
         if not isinstance(stmt.target, ast.Name):
