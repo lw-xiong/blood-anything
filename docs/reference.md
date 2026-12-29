@@ -184,3 +184,5 @@ Coverage JSON includes `by_language`; `explain go` and `explain rust` summarize 
 `draft --language <backend>` and `bridge --language <backend>` filter unit selection; MCP `draft`/`bridge` accept `language`.
 
 MCP `projects`, `history` and `cases` now expose their CLI filter/flag options.
+
+MCP `diff` accepts unit/category/summary, `fuzz` accepts journal, and `gate` accepts history/limit.
