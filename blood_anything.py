@@ -1260,6 +1260,10 @@ def cmd_diff(args):
         payload["diagnostics"] = [item for item in payload["diagnostics"] if unit in str(item)]
         payload["unit"] = unit
         payload["passed"] = not payload["failures"] and not payload["diagnostics"]
+    category = getattr(args, "category", None)
+    if category:
+        payload["diagnostics"] = [item for item in payload["diagnostics"] if str(item.get("category", "")).lower() == category.lower()]
+        payload["category"] = category
     payload["summary"] = {"failures": len(payload["failures"]), "diagnostics": len(payload["diagnostics"])}
     out = getattr(args, "failures_out", None)
     if out:
@@ -8178,6 +8182,7 @@ def main(argv=None):
     diff.add_argument("--failures-out", help="write failures and diagnostics JSON to this path")
     diff.add_argument("--unit", help="only show failures and diagnostics containing this unit key")
     diff.add_argument("--summary", action="store_true", help="print only failure and diagnostic counts")
+    diff.add_argument("--category", help="only show diagnostics in this category")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
