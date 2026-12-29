@@ -168,3 +168,5 @@ MCP `scan` accepts `sort` (`key`, `file`, `language`).
 `scan --sort key|file|language` matches MCP scan sorting before limiting.
 
 `map --language <backend>` filters map rows and adds `backend` to JSON rows.
+
+MCP `map` accepts `language`, `status`, `ready`, `open`, `search` and `limit` filters.
