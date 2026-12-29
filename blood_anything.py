@@ -1452,6 +1452,9 @@ def confidence_payload(project):
 def cmd_confidence(args):
     project = Path(args.project).resolve()
     payload = confidence_payload(project)
+    if getattr(args, "units", False):
+        payload = dict(payload)
+        payload["units"] = map_payload(project)["units"]
     minimum = getattr(args, "min", None)
     below = False
     if minimum:
@@ -1466,6 +1469,9 @@ def cmd_confidence(args):
     print(f"confidence: {payload['level']}")
     print(f"  units: {ev['units']} total, {ev['ported']} ported, {ev['stubs']} stubs, {ev['stale']} stale, {ev['unrecorded']} unrecorded, {ev['skipped']} skipped")
     print(f"  evidence: {ev['records']} records, {ev['errors']} errors, coverage {ev['coverage_percent']}%, {ev['passing_gates']} passing gates")
+    if getattr(args, "units", False):
+        for row in payload["units"]:
+            print(f"  {row['status']:10} {row['readiness']:7} {row['key']} ({row['cases']} cases, {row['errors']} errors)")
     if below:
         print(f"confidence failed: {payload['level']} is below required {minimum}")
     return 1 if below else 0
@@ -8331,6 +8337,7 @@ def main(argv=None):
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
     confidence.add_argument("--min", choices=["unverified", "partial", "gated"], help="exit 1 when confidence is below this level")
+    confidence.add_argument("--units", action="store_true", help="include per-unit rows")
     confidence.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
