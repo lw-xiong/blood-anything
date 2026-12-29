@@ -7033,6 +7033,28 @@ else:
             self.assertEqual(echo_unit["return_type"], "list<i64>")
             self.assertTrue(any(record["result"] == [1, 0] for record in echo_unit["records"]))
 
+    @unittest.skipUnless(shutil.which("g++"), "g++ not installed")
+    def test_cpp_builtin_vector_record_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text(
+                "#include <vector>\n\n"
+                "std::vector<long long> echo_vec(const std::vector<long long>& xs) {\n    return xs;\n}\n"
+            )
+            self.assertEqual([(u["key"], u["arg_types"], u["return_type"]) for u in ba.discover_cpp_units(project)],
+                             [("app:echo_vec", ["list<i64>"], "list<i64>")])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:echo_vec"]["arg_types"], ["list<i64>"])
+            self.assertEqual(state["units"]["app:echo_vec"]["return_type"], "list<i64>")
+            self.assertTrue(any(record["result"] == [1, 0] for record in state["units"]["app:echo_vec"]["records"]))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:echo_vec"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
