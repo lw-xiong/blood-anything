@@ -6343,6 +6343,7 @@ def cmd_mutate(args):
             "survived": len(survivors),
             "survivors": survivors,
             "passed": len(survivors) == 0,
+            "tool_version": __version__,
         }
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
