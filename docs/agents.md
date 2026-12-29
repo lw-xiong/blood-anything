@@ -64,3 +64,6 @@ For a compact machine handoff, run `blood-anything status <project> --agent`: it
 
 
 The generated skill recommends `status <project> --agent` as the compact handoff payload alongside `context`.
+
+
+For a pasted function, pipe it into `blood-anything snippet --language <lang> --json` instead of creating a project manually.

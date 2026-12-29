@@ -129,3 +129,8 @@ No. Blood Anything is an independent project. It is inspired by rust-anything, g
 
 
 `analyze --json` summary includes `by_language` counts for discovered units.
+
+
+## Pasted snippets
+
+`blood-anything snippet --language python < function.py` records source from stdin in a temporary project and prints the drafted Blood port. `--json` returns `language`, `drafted`, `skipped`, `blood` and `tool_version`. Supported choices match the built-in languages.
