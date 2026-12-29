@@ -1054,6 +1054,8 @@ def cmd_map(args):
     status = getattr(args, "status", None)
     if status:
         payload["units"] = [row for row in payload["units"] if row["status"] == status]
+    if getattr(args, "ready", False):
+        payload["units"] = [row for row in payload["units"] if row["readiness"] == "ready"]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7628,6 +7630,7 @@ def main(argv=None):
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
     map_cmd.add_argument("--status", help="only show units with this status")
+    map_cmd.add_argument("--ready", action="store_true", help="only show units ready to port")
     map_cmd.add_argument("--json", action="store_true")
     diff = sub.add_parser("diff", help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
