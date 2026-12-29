@@ -4970,6 +4970,12 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_languages_tool(self):
+        text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
+        self.assertFalse(failed)
+        payload = json.loads(text)
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript"])
+
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
