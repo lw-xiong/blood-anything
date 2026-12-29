@@ -7892,6 +7892,18 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:double_all"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_convert_runs_transfuse_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["convert", str(project)]), 0)
+            output = buf.getvalue()
+            self.assertIn("prepared 1 units", output)
+            self.assertIn("drafted 1 units", output)
+            self.assertIn("gate passed", output)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
