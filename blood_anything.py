@@ -3752,6 +3752,10 @@ class PyTranslator:
                     return f"std.text.join({args[0][0]}, {recv_code})", "str"
                 if method == "split" and not args and not node.keywords:
                     return f"std.text.split_whitespace({recv_code})", "list<str>"
+                if method == "rsplit" and not args and not node.keywords:
+                    return f"std.text.split_whitespace({recv_code})", "list<str>"
+                if method == "rsplit" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
+                    return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
                 if method == "split" and len(args) == 1 and args[0][1] == "str":
                     return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
                 if method == "split" and len(args) == 2 and args[0][1] == "str" and args[1][1] == "i64" and not node.keywords:
