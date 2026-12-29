@@ -6629,6 +6629,15 @@ else:
                 self.assertEqual(ba.main(["projects", str(folder), "--out", str(target)]), 0)
             self.assertEqual(json.loads(target.read_text())["projects"][0]["name"], "alpha")
 
+    def test_next_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            target = project / "next.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["next", str(project), "--out", str(target)]), 0)
+            self.assertIn("next_step", json.loads(target.read_text()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
