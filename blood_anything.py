@@ -3911,6 +3911,16 @@ def cmd_coverage(args):
         else:
             print("missing: " + (", ".join(missing) if missing else "none"))
         return 0
+    if getattr(args, "recorded", False):
+        recorded = sorted(row["key"] for row in payload["units"] if row["status"] == "recorded")
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "recorded": recorded}, indent=2, sort_keys=True))
+        else:
+            for key in recorded:
+                print(f"recorded: {key}")
+            if not recorded:
+                print("recorded: none")
+        return 0
     if getattr(args, "files", False):
         files = payload.get("files", {})
         if getattr(args, "json", False):
@@ -8195,6 +8205,7 @@ def main(argv=None):
     coverage.add_argument("--missing", action="store_true", help="only show unrecorded units")
     coverage.add_argument("--skipped", action="store_true", help="only show skipped units and reasons")
     coverage.add_argument("--files", action="store_true", help="show recorded/discovered counts per file")
+    coverage.add_argument("--recorded", action="store_true", help="only show recorded units")
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
     fuzz.add_argument("project")
