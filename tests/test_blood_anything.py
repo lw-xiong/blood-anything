@@ -5964,6 +5964,17 @@ else:
                 self.assertEqual(ba.main(["map", str(project), "--limit", "1", "--json"]), 0)
             self.assertEqual(len(json.loads(buf.getvalue())["units"]), 1)
 
+    def test_analyze_sort_by_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def zeta(x: int) -> int:\n    return x\n\ndef alpha(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--sort", "key", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual([row["key"] for row in payload["units"]], ["app:alpha", "app:zeta"])
+            self.assertEqual(payload["sort"], "key")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
