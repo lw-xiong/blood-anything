@@ -3352,6 +3352,19 @@ class PyTranslator:
         self.drop_first = drop_first
         self.fails = fails
 
+    def as_f64(self, node, code):
+        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+            return f"{node.value}.0"
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, ast.USub)
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, int)
+            and not isinstance(node.operand.value, bool)
+        ):
+            return f"-{node.operand.value}.0"
+        return f"({code}.to_f64())"
+
     def return_value(self, node, code, btype):
         if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith(("list<", "map<"))):
             return f"{code}.clone()"
@@ -3433,15 +3446,23 @@ class PyTranslator:
             left_node = node.left
             chunks = []
             prev_code, prev_type = self.expr(left_node)
+            prev_node = left_node
             for op, comparator in zip(node.ops, node.comparators):
                 sym = self.CMP.get(type(op))
                 if not sym:
                     raise UnsupportedDraft("unsupported comparison")
                 right_code, right_type = self.expr(comparator)
-                if prev_type != right_type and not ({prev_type, right_type} <= {"i64", "f64"}):
-                    raise UnsupportedDraft("comparison type mismatch")
+                if prev_type != right_type:
+                    if not ({prev_type, right_type} <= {"i64", "f64"}):
+                        raise UnsupportedDraft("comparison type mismatch")
+                    if prev_type == "i64" and right_type == "f64":
+                        prev_code = self.as_f64(prev_node, prev_code)
+                    elif prev_type == "f64" and right_type == "i64":
+                        right_code = self.as_f64(comparator, right_code)
+                    prev_type = "f64"
+                    right_type = "f64"
                 chunks.append(f"({prev_code} {sym} {right_code})")
-                prev_code, prev_type = right_code, right_type
+                prev_code, prev_type, prev_node = right_code, right_type, comparator
             return ("(" + " && ".join(chunks) + ")" if len(chunks) > 1 else chunks[0]), "bool"
         if isinstance(node, ast.IfExp):
             cond_code, cond_type = self.expr(node.test)
