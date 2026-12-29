@@ -4970,6 +4970,17 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_projects_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "alpha").mkdir()
+            (folder / "alpha/app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            text, failed = ba.mcp_tool_call("projects", {"folder": str(folder)}, folder)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertEqual(payload["projects"][0]["name"], "alpha")
+            self.assertEqual(payload["projects"][0]["units"], 1)
+
     def test_mcp_report_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
