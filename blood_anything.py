@@ -3544,6 +3544,10 @@ class PyTranslator:
             if isinstance(recv_type, str) and recv_type.startswith("map<str, ") and recv_type.endswith(">"):
                 method = node.func.attr
                 inner = recv_type[9:-1]
+                if method == "keys" and not node.args:
+                    return f"{recv_code}.keys()", "list<str>"
+                if method == "values" and not node.args and inner in ("i64", "f64", "bool"):
+                    return f"{recv_code}.values()", f"list<{inner}>"
                 if method == "get" and len(node.args) == 2:
                     key_code, key_type = self.expr(node.args[0])
                     if key_type != "str":
