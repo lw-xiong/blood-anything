@@ -2490,6 +2490,7 @@ def cmd_transfuse(args):
             "recorded": len(state["units"]),
             "skipped": skipped,
             "port": str(project / "blood/port.blood"),
+            "tool_version": __version__,
         }, indent=2, sort_keys=True))
         return 0
     print(f"prepared {prepared} units, {len(state['units'])} total recorded")
