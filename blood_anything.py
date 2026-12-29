@@ -1994,6 +1994,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"([A-Za-z_]\w*)\.zero\?", r"(\1 == 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.positive\?", r"(\1 > 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.negative\?", r"(\1 < 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.even\?", r"(\1 % 2 == 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.odd\?", r"(\1 % 2 != 0)", expr)
     return expr
 
 
@@ -11295,15 +11297,28 @@ class RustParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
-            if tok == "Vec" and self.accept(":") and self.accept(":") and self.accept("new"):
-                self.expect("(")
-                self.expect(")")
-                return ast.List(elts=[], ctx=ast.Load())
-            if tok == "String" and self.accept(":") and self.accept(":") and self.accept("from"):
-                self.expect("(")
-                value = self.expression()
-                self.expect(")")
-                return value
+            if tok in ("Vec", "String") and self.i + 1 < len(self.tokens) and self.tokens[self.i][1] == ":" and self.tokens[self.i + 1][1] == ":":
+                self.i += 2
+                _, member = self.next()
+                if tok == "Vec" and member == "new":
+                    self.expect("(")
+                    self.expect(")")
+                    return ast.List(elts=[], ctx=ast.Load())
+                if tok == "Vec" and member == "with_capacity":
+                    self.expect("(")
+                    self.expression()
+                    self.expect(")")
+                    return ast.List(elts=[], ctx=ast.Load())
+                if tok == "String" and member == "from":
+                    self.expect("(")
+                    value = self.expression()
+                    self.expect(")")
+                    return value
+                if tok == "String" and member == "new":
+                    self.expect("(")
+                    self.expect(")")
+                    return ast.Constant(value="")
+                raise UnsupportedDraft(f"unsupported Rust {tok}::{member}")
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
