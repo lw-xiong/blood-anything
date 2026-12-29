@@ -160,3 +160,5 @@ Markdown `report` output includes a Languages line with per-language unit counts
 MCP `scan` filters: `language`, `limit`, `async_only`, `include`, `exclude`; `summary: true` returns counts without units.
 
 MCP `scan` accepts `files: true` for per-file counts.
+
+`explain languages` summarizes built-in language coverage and toolchain checking.
