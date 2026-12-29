@@ -853,6 +853,60 @@ def cmd_drift(args):
     return 1
 
 
+def cases_payload(project, unit=None):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("cases failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    keys = sorted(state["units"])
+    if unit is not None:
+        if unit not in state["units"]:
+            raise SystemExit(f"cases failed: unknown unit {unit}")
+        keys = [unit]
+    units = {}
+    total_records = 0
+    total_errors = 0
+    for key in keys:
+        info = state["units"][key]
+        records = [{"args": record.get("args"), "result": record.get("result"), "result_type": record.get("result_type")} for record in info.get("records", [])]
+        errors = [{"args": error.get("args"), "error": error.get("error")} for error in info.get("errors", [])]
+        total_records += len(records)
+        total_errors += len(errors)
+        units[key] = {
+            "blood_fn": info.get("blood_fn"),
+            "counts": {"records": len(records), "errors": len(errors)},
+            "result_types": sorted({record.get("result_type") for record in records if record.get("result_type")}),
+            "records": records,
+            "errors": errors,
+        }
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "summary": {"units": len(units), "records": total_records, "errors": total_errors},
+        "units": units,
+    }
+
+
+def cmd_cases(args):
+    project = Path(args.project).resolve()
+    payload = cases_payload(project, getattr(args, "unit", None))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    summary = payload["summary"]
+    print(f"cases: {summary['units']} units, {summary['records']} records, {summary['errors']} errors")
+    for key, info in payload["units"].items():
+        counts = info["counts"]
+        types = ",".join(info["result_types"]) or "-"
+        print(f"{key}: {counts['records']} records, {counts['errors']} errors, types {types}")
+        if getattr(args, "show", False):
+            for record in info["records"]:
+                print(f"  args={record['args']} -> {record['result']!r} ({record['result_type']})")
+            for error in info["errors"]:
+                print(f"  args={error['args']} -> raises {error['error']}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7182,6 +7236,11 @@ def main(argv=None):
     drift.add_argument("project")
     drift.add_argument("--timeout", type=float, default=60)
     drift.add_argument("--json", action="store_true")
+    cases = sub.add_parser("cases", help="list recorded cases and errors from state")
+    cases.add_argument("project")
+    cases.add_argument("--unit")
+    cases.add_argument("--show", action="store_true")
+    cases.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7244,6 +7303,8 @@ def main(argv=None):
         return cmd_history(args)
     if args.command == "drift":
         return cmd_drift(args)
+    if args.command == "cases":
+        return cmd_cases(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
