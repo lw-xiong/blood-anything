@@ -67,3 +67,6 @@ The generated skill recommends `status <project> --agent` as the compact handoff
 
 
 For a pasted function, use the MCP `snippet` tool or pipe it into `blood-anything snippet --language <lang> --gate --json` or `blood-anything translate - --language <lang> --gate --json` instead of creating a project manually.
+
+
+For a quick first pass on a supported project, `blood-anything convert <project>` chains record, draft and gate.

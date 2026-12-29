@@ -138,3 +138,8 @@ No. Blood Anything is an independent project. It is inspired by rust-anything, g
 Human `doctor` output includes a `toolchains: X/Y available` line with missing backend names when applicable.
 
 `status` JSON summary includes `by_language` backend counts.
+
+
+### One-shot conversion
+
+`blood-anything convert <project>` runs `transfuse`, `draft` and `gate` in sequence for supported functions. Use `--timeout`, `--held-out`, `--seed`, `--inputs`, `--adapter` or `--only` to tune it.
