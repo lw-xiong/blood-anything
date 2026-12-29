@@ -1984,6 +1984,7 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.lstrip\b(?!\s*\()", ".trimStart()", expr)
     expr = re.sub(r"\.rstrip\b(?!\s*\()", ".trimEnd()", expr)
     expr = re.sub(r"\.delete_prefix\s*\(", ".removeprefix(", expr)
+    expr = re.sub(r"\.index\s*\(", ".find(", expr)
     expr = re.sub(r"\.delete_suffix\s*\(", ".removesuffix(", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.chomp\b(?!\s*\()", r'\1.removesuffix("\\n")', expr)
     expr = re.sub(r"\.start_with\?", ".startsWith", expr)
@@ -10937,6 +10938,12 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[1], attr="join", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "Split" and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[args[1]], keywords=[])
+                if name == "SplitN" and len(args) == 3 and isinstance(args[2], ast.Constant) and isinstance(args[2].value, int):
+                    n = args[2].value
+                    if n == 0:
+                        return ast.List(elts=[], ctx=ast.Load())
+                    split_args = [args[1]] if n < 0 else [args[1], ast.Constant(value=n - 1)]
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=split_args, keywords=[])
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
@@ -10959,7 +10966,7 @@ class GoParser:
 
 
 RUST_TOKEN_RE = re.compile(
-    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}]))"
+    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}\[\]]))"
 )
 
 
@@ -11251,10 +11258,10 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust chars method")
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone", "as_str", "to_owned") and self.accept("(") and self.accept(")"):
+                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_ascii_uppercase", "to_ascii_lowercase", "to_string", "clone", "as_str", "to_owned") and self.accept("(") and self.accept(")"):
                     if name in ("to_string", "clone", "as_str", "to_owned"):
                         continue
-                    mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower"}[name]
+                    mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower", "to_ascii_uppercase": "upper", "to_ascii_lowercase": "lower"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=[], keywords=[])
                     continue
                 if name == "is_empty" and self.peek()[1] == "(":
@@ -11324,6 +11331,16 @@ class RustParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
+            if tok == "vec" and self.accept("!"):
+                self.expect("[")
+                values = []
+                if not self.accept("]"):
+                    while True:
+                        values.append(self.expression())
+                        if self.accept("]"):
+                            break
+                        self.expect(",")
+                return ast.List(elts=values, ctx=ast.Load())
             if tok in ("Vec", "String") and self.i + 1 < len(self.tokens) and self.tokens[self.i][1] == ":" and self.tokens[self.i + 1][1] == ":":
                 self.i += 2
                 _, member = self.next()
