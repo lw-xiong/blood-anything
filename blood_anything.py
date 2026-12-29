@@ -6521,6 +6521,7 @@ def cmd_bench(args):
             "build_ms": round(build_ms, 1),
             "speedup": round(original_ms / blood_ms, 2) if blood_ms else None,
             "note": "includes process startup; compare calls separately for small functions",
+            "tool_version": __version__,
         }
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
