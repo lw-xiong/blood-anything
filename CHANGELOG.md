@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.36] - 2026-12-30
+
+### feat: draft Lua string.rep
+
+- Lua drafts translate `string.rep(s, n)` into Blood string repeat.
+
+### feat: draft Rust f64 powi with literal exponent
+
+- Rust drafts translate `x.powi(2)` into Blood `std.f64.pow` with a float exponent.
+
+### feat: add MCP bundle tool
+
+- MCP `bundle` creates a project tar.gz or lists an existing archive.
+
+### feat: add check option to MCP setup
+
+- MCP `setup` accepts `check` and reports missing or stale skill/MCP config.
+
+### feat: add MCP selftest tool
+
+- MCP `selftest` runs the built-in selftest scenario.
+
+### feat: add known-failure options to MCP diff
+
+- MCP `diff` accepts `failures_out`, `write_known_failures`, `known_failures` and `prune_known_failures`.
+
+### feat: add out option to MCP history
+
+- MCP `history` accepts `out`.
+
+### feat: add out option to MCP cases
+
+- MCP `cases` accepts `out`.
+
+### feat: add include, exclude, blocked, sort and out to MCP analyze
+
+- MCP `analyze` accepts `include`, `exclude`, `blocked`, `sort` and `out`.
+
+### feat: add out option to MCP coverage
+
+- MCP `coverage` accepts `out`.
+
+### feat: add MCP bleed tool
+
+- MCP `bleed` profiles a workload and records hot functions.
+
+### feat: draft Rust f64 recip
+
+- Rust drafts translate `x.recip()` into Blood `1.0 / x`.
+
+### feat: draft Rust f64 trunc
+
+- Rust drafts translate `x.trunc()` into Blood float trunc.
+
+### feat: draft Rust f64 fract
+
+- Rust drafts translate `x.fract()` into Blood `x - float(trunc(x))`.
+
+### feat: draft Rust f64 sin, cos and tan
+
+- Rust drafts translate `.sin()`, `.cos()` and `.tan()` into Blood math methods.
+
+### feat: draft Java Math.signum
+
+- Java drafts translate `Math.signum(x)` into a signed Blood comparison expression.
+
+### feat: draft Java Math.hypot
+
+- Java drafts translate `Math.hypot(x, y)` into Blood arithmetic and sqrt.
+
+### feat: draft Ruby Math.sin, cos and tan
+
+- Ruby drafts translate `Math.sin`/`cos`/`tan` into Blood math methods.
+
+### feat: draft Ruby Math.hypot
+
+- Ruby drafts translate `Math.hypot(x, y)` into Blood arithmetic and sqrt.
+
+### feat: draft C++ std::sin, std::cos and std::tan
+
+- C++ drafts translate `std::sin`/`cos`/`tan` into Blood math methods.
+
+### feat: draft C++ std::trunc
+
+- C++ drafts translate `std::trunc(x)` into Blood float trunc.
+
+### feat: draft C++ std::hypot
+
+- C++ drafts translate `std::hypot(x, y)` into Blood arithmetic and sqrt.
+
+### feat: draft C++ std::fmin and std::fmax
+
+- C++ drafts translate `std::fmin` and `std::fmax` into Blood min/max.
+
+### feat: draft Lua math.sin, cos and tan
+
+- Lua drafts translate `math.sin`/`cos`/`tan` into Blood math methods.
+
+### feat: draft Python math sin, cos and tan
+
+- Python drafts translate `math.sin`/`cos`/`tan` into Blood math methods.
+
+
 ## [0.2.35] - 2026-12-30
 
 ### feat: draft C++ std::sqrt/floor/ceil
@@ -2845,7 +2948,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.35...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.36...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2883,3 +2986,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.33]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.33
 [0.2.34]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.34
 [0.2.35]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.35
+[0.2.36]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.36
