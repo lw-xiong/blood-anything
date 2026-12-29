@@ -637,6 +637,19 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
         self.assertIn("python", buf.getvalue())
         self.assertIn("adapter", buf.getvalue())
 
+    def test_projects_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("alpha", "beta"):
+                child = folder / name
+                child.mkdir()
+                (child / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--filter", "beta", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual([row["name"] for row in payload["projects"]], ["beta"])
+
     def test_projects_command_lists_child_projects(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
