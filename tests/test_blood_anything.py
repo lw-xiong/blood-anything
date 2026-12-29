@@ -552,6 +552,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             report = json.loads(buf.getvalue())
             self.assertEqual(code, 0)
             self.assertTrue(report["passed"])
+            self.assertEqual(report["tool_version"], ba.__version__)
             self.assertEqual(report["units"], 1)
 
     def test_cli_accepts_unit_after_project(self):
