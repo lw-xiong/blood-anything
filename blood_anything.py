@@ -11326,7 +11326,7 @@ SNIPPET_FILES = {
 }
 
 
-def snippet_payload(language, source, timeout=60, gate=False):
+def snippet_payload(language, source, timeout=60, gate=False, only=None):
     language = language.lower()
     if language not in SNIPPET_FILES:
         raise SystemExit(f"snippet failed: unsupported language {language}")
@@ -11338,13 +11338,16 @@ def snippet_payload(language, source, timeout=60, gate=False):
         recorded = io.StringIO()
         try:
             with contextlib.redirect_stdout(recorded):
-                cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=timeout, only=None))
+                cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=timeout, only=only))
         except SystemExit:
             detail = recorded.getvalue().strip()
             raise SystemExit(f"snippet failed: {detail or 'could not record snippet'}")
+        state = load_state(project)
+        if only and only not in state["units"]:
+            raise SystemExit(f"snippet failed: unknown unit {only}")
         draft_out = io.StringIO()
         with contextlib.redirect_stdout(draft_out):
-            cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=False, only=None, limit=None))
+            cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=False, only=only, limit=None))
         try:
             drafted_payload = json.loads(draft_out.getvalue())
         except json.JSONDecodeError:
@@ -11367,7 +11370,7 @@ def snippet_payload(language, source, timeout=60, gate=False):
 
 
 def cmd_snippet(args):
-    payload = snippet_payload(args.language, sys.stdin.read(), timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False))
+    payload = snippet_payload(args.language, sys.stdin.read(), timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False), only=getattr(args, "only", None))
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -11386,7 +11389,7 @@ def cmd_draft(args):
     if getattr(args, "project", None) == "-":
         if not getattr(args, "language", None):
             raise SystemExit("draft failed: --language is required when project is -")
-        return cmd_snippet(argparse.Namespace(language=args.language, json=getattr(args, "json", False), gate=getattr(args, "gate", False), timeout=getattr(args, "timeout", 60)))
+        return cmd_snippet(argparse.Namespace(language=args.language, json=getattr(args, "json", False), gate=getattr(args, "gate", False), timeout=getattr(args, "timeout", 60), only=getattr(args, "only", None)))
     project = Path(args.project).resolve()
     state = load_state(project)
     if state.get("schema") != SCHEMA:
@@ -12168,6 +12171,7 @@ def main(argv=None):
     snippet = sub.add_parser("snippet", help="record and draft a function pasted on stdin")
     snippet.add_argument("--language", required=True, choices=sorted(SNIPPET_FILES), help="source language")
     snippet.add_argument("--timeout", type=float, default=60)
+    snippet.add_argument("--only", help="draft only this unit key (module:func)")
     snippet.add_argument("--gate", action="store_true", help="run the verification gate on the temporary project")
     snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
