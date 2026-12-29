@@ -1768,6 +1768,25 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add", "app:mul"])
 
+    def test_ir_includes_compiler_and_last_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            state = ba.load_state(project)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\npub fn app_add(a: int, b: int) -> i64 {\n    a + b\n}\n".replace("a: int, b: int", "a: i64, b: i64")
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.run_gate(project, state, held_out=2, seed=1), 0)
+            saved = ba.load_state(project)
+            ir = json.loads((project / ".blood-anything/ir.json").read_text())
+            self.assertEqual(ir["compiler"], saved["compiler"])
+            self.assertEqual(ir["last_gate"]["seed"], 1)
+            self.assertEqual(ir["last_gate"]["held_out"], 2)
+
     def test_ir_reports_skipped_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
