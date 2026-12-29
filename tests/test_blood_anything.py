@@ -8257,6 +8257,33 @@ else:
             self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 3)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("ruby") and shutil.which("perl"), "go/ruby/perl not installed")
+    def test_go_trim_ruby_edges_perl_abs_and_ruby_to_f(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc trim_cut(s string, cut string) string { return strings.Trim(s, cut) }\n')
+            (project / "app.rb").write_text("def ls(s)\n  s.lstrip\nend\n\ndef rs(s)\n  s.rstrip\nend\n\ndef to_flt(x)\n  x.to_f\nend\n")
+            (project / "app.pl").write_text("sub absv {\n    my ($x) = @_;\n    return abs($x);\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 5)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_mcp_scan_sort_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def zeta(a: int) -> int:\n    return a\n\ndef alpha(a: int) -> int:\n    return a\n")
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "sort": "key", "summary": True}, Path(tmp))
+            self.assertFalse(bad)
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "sort": "key"}, Path(tmp))
+            self.assertFalse(bad)
+            keys = [u["key"] for u in json.loads(out)["units"]]
+            self.assertEqual(keys, sorted(keys))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
