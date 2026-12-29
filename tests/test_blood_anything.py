@@ -1156,6 +1156,50 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_translates_indexed_range_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func IndexSum(xs []int64) int64 {\n"
+                "\ttotal := 0\n"
+                "\tfor i, x := range xs {\n"
+                "\t\ttotal += i + x\n"
+                "\t}\n"
+                "\treturn total\n"
+                "}\n\n"
+                "func IndexOnly(xs []int64) int64 {\n"
+                "\ttotal := 0\n"
+                "\tfor i := range xs {\n"
+                "\t\ttotal += i\n"
+                "\t}\n"
+                "\treturn total\n"
+                "}\n"
+            )
+            state = ba.new_state("transfuse")
+            units = [
+                {"key": "app:index_sum", "module": "app", "func": "index_sum", "file": "app.go", "line": 0},
+                {"key": "app:index_only", "module": "app", "func": "index_only", "file": "app.go", "line": 0},
+            ]
+            infos = {
+                "app:index_sum": {"params": ["xs"], "arg_types": ["list<i64>"], "return_type": "i64", "records": [
+                    {"args": [[]], "result": 0, "result_type": "i64"},
+                    {"args": [[10, 20]], "result": 31, "result_type": "i64"},
+                ], "errors": [], "backend": "adapter"},
+                "app:index_only": {"params": ["xs"], "arg_types": ["list<i64>"], "return_type": "i64", "records": [
+                    {"args": [[]], "result": 0, "result_type": "i64"},
+                    {"args": [[10, 20, 30]], "result": 3, "result_type": "i64"},
+                ], "errors": [], "backend": "adapter"},
+            }
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:index_only", "app:index_sum"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_go_draft_translates_break_and_continue(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
