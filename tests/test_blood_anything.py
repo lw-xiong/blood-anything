@@ -6649,6 +6649,17 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--out", str(target)]), 0)
             self.assertIn("percent", json.loads(target.read_text()))
 
+    def test_obligations_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state_dir = project / ".blood-anything"
+            state_dir.mkdir()
+            (state_dir / "contracts.json").write_text(json.dumps({"app:f": {"requires": "x >= 0"}}))
+            target = project / "obligations.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["obligations", str(project), "--out", str(target)]), 0)
+            self.assertEqual(json.loads(target.read_text())["obligations"][0]["unit"], "app:f")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
