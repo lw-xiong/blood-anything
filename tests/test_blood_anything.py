@@ -5193,6 +5193,17 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_rules_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            text, failed = ba.mcp_tool_call("rules", {"project": str(project), "add": "empty input returns 0"}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertEqual(payload["rules"], ["empty input returns 0"])
+            text, failed = ba.mcp_tool_call("rules", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            self.assertEqual(json.loads(text)["rules"], ["empty input returns 0"])
+
     def test_mcp_diff_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
