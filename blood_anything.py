@@ -3696,6 +3696,13 @@ def cmd_coverage(args):
         else:
             print("stale: " + (", ".join(stale) if stale else "none"))
         return 0
+    if getattr(args, "missing", False):
+        missing = [row["key"] for row in payload["units"] if row["status"] == "not_recorded"]
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "missing": missing}, indent=2, sort_keys=True))
+        else:
+            print("missing: " + (", ".join(missing) if missing else "none"))
+        return 0
     threshold = getattr(args, "fail_under", None)
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
@@ -7852,6 +7859,7 @@ def main(argv=None):
     coverage.add_argument("project")
     coverage.add_argument("--fail-under", type=float, default=None)
     coverage.add_argument("--stale", action="store_true", help="only show stale units")
+    coverage.add_argument("--missing", action="store_true", help="only show unrecorded units")
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
     fuzz.add_argument("project")
