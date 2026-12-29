@@ -614,6 +614,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(payload["summary"]["stubs"], 1)
             self.assertEqual(payload["coverage"]["percent"], 100.0)
+            self.assertEqual(payload["gate_history"], [])
             out = project / "REPORT.md"
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
