@@ -1151,7 +1151,7 @@ def discover_rust_units(project):
                 part = part.strip()
                 if not part:
                     continue
-                if part.startswith("&") or "self" in part or ":" not in part:
+                if "self" in part or ":" not in part:
                     ok = False
                     break
                 pname, ptype = part.split(":", 1)
