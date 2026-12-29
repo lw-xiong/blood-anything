@@ -4693,7 +4693,7 @@ def find_go_function(project, info):
 
 
 GO_TOKEN_RE = re.compile(
-    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||[+\-*/%<>!?:=(),;.\[\]{}]))"
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}]))"
 )
 
 
@@ -4850,6 +4850,12 @@ class GoParser:
                 expr = self.expression()
                 self.accept(";")
                 return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+            aug = {"+=": ast.Add, "-=": ast.Sub, "*=": ast.Mult}
+            for token, op in aug.items():
+                if self.accept(token):
+                    expr = self.expression()
+                    self.accept(";")
+                    return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
             raise UnsupportedDraft("unsupported Go statement")
         raise UnsupportedDraft("unsupported Go statement")
 
