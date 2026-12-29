@@ -2676,10 +2676,10 @@ def cmd_bridge(args):
         bridge_lists = {"list<i64>": "i64", "list<f64>": "f64", "list<bool>": "bool"}
         ret_type = info.get("return_type", "")
         arg_type_list = list(info.get("arg_types") or [])
-        if ret_type not in BRIDGE_CTYPES and ret_type not in ("str", "list<str>") and ret_type not in bridge_lists:
-            skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
-            continue
         bridge_maps = {"map<str, i64>": ("i64", "c_int64"), "map<str, f64>": ("f64", "c_double"), "map<str, bool>": ("bool", "c_bool")}
+        if ret_type not in BRIDGE_CTYPES and ret_type not in ("str", "list<str>") and ret_type not in bridge_lists and ret_type not in bridge_maps:
+            skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64>, list<bool>, list<str> and numeric/bool string-keyed maps only"
+            continue
         if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists and btype != "list<str>" and btype not in bridge_maps for btype in arg_type_list):
             skipped[key] = "C ABI bridge arguments support i64, f64, bool, str, list<i64>, list<f64>, list<bool>, list<str> and numeric/bool string-keyed maps only"
             continue
@@ -2717,8 +2717,9 @@ def cmd_bridge(args):
         ret = info["return_type"]
         str_ret = ret == "str"
         str_list_ret = ret == "list<str>"
+        map_ret = bridge_maps.get(ret)
         list_ret = bridge_lists.get(ret)
-        buffered_ret = str_ret or list_ret is not None or str_list_ret
+        buffered_ret = str_ret or list_ret is not None or str_list_ret or map_ret is not None
         blood_params = []
         c_argtypes = []
         py_conversions = []
@@ -2801,6 +2802,12 @@ def cmd_bridge(args):
                 blood_params.append("mut out: [u8]")
                 blood_params.append("mut out_lens: [u64]")
                 c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t", "ctypes.POINTER(ctypes.c_uint64)", "ctypes.c_size_t"])
+            elif map_ret is not None:
+                map_elem, map_ctype = map_ret
+                blood_params.append("mut out_keys: [u8]")
+                blood_params.append("mut out_lens: [u64]")
+                blood_params.append(f"mut out_values: [{map_elem}]")
+                c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t", "ctypes.POINTER(ctypes.c_uint64)", "ctypes.c_size_t", f"ctypes.POINTER(ctypes.{map_ctype})", "ctypes.c_size_t"])
             else:
                 blood_params.append(f"mut out: [{'u8' if str_ret else list_ret[0]}]")
                 c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)" if str_ret else f"ctypes.POINTER(ctypes.{list_ret[1]})", "ctypes.c_size_t"])
@@ -2826,6 +2833,26 @@ def cmd_bridge(args):
             bridge_source.append("        }")
             bridge_source.append("    }")
             bridge_source.append("    result.len().to_i64()")
+        elif map_ret is not None:
+            bridge_source.append(f"    let result = {info['blood_fn']}({', '.join(call_parts)})")
+            bridge_source.append("    let entries = result.entries()")
+            bridge_source.append("    let total: u64 = 0")
+            bridge_source.append("    for i in 0..entries.len() {")
+            bridge_source.append("        total = total + entries[i].0.len()")
+            bridge_source.append("    }")
+            bridge_source.append("    if entries.len() > out_lens.len() || entries.len() > out_values.len() || total > out_keys.len() {")
+            bridge_source.append("        return -(total + entries.len()).to_i64()")
+            bridge_source.append("    }")
+            bridge_source.append("    let cursor: u64 = 0")
+            bridge_source.append("    for i in 0..entries.len() {")
+            bridge_source.append("        out_lens[i] = entries[i].0.len()")
+            bridge_source.append("        out_values[i] = entries[i].1")
+            bridge_source.append("        for j in 0..entries[i].0.len() {")
+            bridge_source.append("            out_keys[cursor] = entries[i].0.byte(j)")
+            bridge_source.append("            cursor = cursor + 1")
+            bridge_source.append("        }")
+            bridge_source.append("    }")
+            bridge_source.append("    entries.len().to_i64()")
         elif buffered_ret:
             bridge_source.append(f"    let result = {info['blood_fn']}({', '.join(call_parts)})")
             bridge_source.append("    let needed = result.len()")
@@ -2867,6 +2894,30 @@ def cmd_bridge(args):
                 f"        for {prefix}index in range({prefix}result):",
                 f"            {prefix}length = {prefix}lens[{prefix}index]",
                 f'            {prefix}out.append(bytes({prefix}buffer[{prefix}offset:{prefix}offset + {prefix}length]).decode("utf-8"))',
+                f"            {prefix}offset += {prefix}length",
+                f"        return {prefix}out",
+            ])
+        elif map_ret is not None:
+            map_elem, map_ctype = map_ret
+            wrapper.extend([
+                f"    {prefix}bytes = 256",
+                f"    {prefix}count = 32",
+                "    while True:",
+                f"        {prefix}keybuffer = (ctypes.c_uint8 * max({prefix}bytes, 1))()",
+                f"        {prefix}keylens = (ctypes.c_uint64 * max({prefix}count, 1))()",
+                f"        {prefix}valbuf = (ctypes.{map_ctype} * max({prefix}count, 1))()",
+                f"        {prefix}result = _lib.{stub}({', '.join(py_call_args + [prefix + 'keybuffer', prefix + 'bytes', prefix + 'keylens', prefix + 'count', prefix + 'valbuf', prefix + 'count'])} )".replace(" )", ")"),
+                f'        _check_trap("{stub}")',
+                f"        if {prefix}result < 0:",
+                f"            {prefix}bytes = -{prefix}result",
+                f"            {prefix}count = -{prefix}result",
+                "            continue",
+                f"        {prefix}out = {{}}",
+                f"        {prefix}offset = 0",
+                f"        for {prefix}index in range({prefix}result):",
+                f"            {prefix}length = {prefix}keylens[{prefix}index]",
+                f'            {prefix}key = bytes({prefix}keybuffer[{prefix}offset:{prefix}offset + {prefix}length]).decode("utf-8")',
+                f"            {prefix}out[{prefix}key] = {prefix}valbuf[{prefix}index]",
                 f"            {prefix}offset += {prefix}length",
                 f"        return {prefix}out",
             ])
