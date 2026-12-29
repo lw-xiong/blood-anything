@@ -4011,6 +4011,7 @@ MCP_TOOLS = [
     {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "drift", "description": "Re-ask the original for every recorded input and report behavior changes as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -4082,6 +4083,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), json=True))
     if name == "drift":
         return capture_call(cmd_drift, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 60)), json=True))
+    if name == "cases":
+        return capture_call(cmd_cases, argparse.Namespace(project=str(project), unit=arguments.get("unit"), show=False, json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
