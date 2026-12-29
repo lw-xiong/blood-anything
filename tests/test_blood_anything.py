@@ -5193,6 +5193,16 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_explain_tool(self):
+        text, failed = ba.mcp_tool_call("explain", {"topic": "ownership"}, Path.cwd())
+        self.assertFalse(failed)
+        payload = json.loads(text)
+        self.assertEqual(payload["topic"], "ownership")
+        self.assertIn("Clone", payload["text"])
+        text, failed = ba.mcp_tool_call("explain", {}, Path.cwd())
+        self.assertFalse(failed)
+        self.assertIn("stale_recordings", json.loads(text)["topics"])
+
     def test_mcp_contract_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
