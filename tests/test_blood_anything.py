@@ -8575,6 +8575,29 @@ else:
             self.assertFalse(bad)
             self.assertNotIn("units", json.loads(out))
 
+    @unittest.skipUnless(shutil.which("go"), "go not installed")
+    def test_go_formatbool_and_mcp_diff_fuzz_gate_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "strconv"\n\nfunc fmt_bool(b bool) string { return strconv.FormatBool(b) }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("diff", {"project": str(project), "summary": True}, project)
+            self.assertFalse(bad)
+            self.assertIn("passed", json.loads(out))
+            journal = project / "journal.jsonl"
+            out, bad = ba.mcp_tool_call("fuzz", {"project": str(project), "cases": 1, "journal": str(journal)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(journal.exists())
+            out, bad = ba.mcp_tool_call("gate", {"project": str(project), "history": True}, project)
+            self.assertFalse(bad)
+            self.assertIn("history", json.loads(out))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
