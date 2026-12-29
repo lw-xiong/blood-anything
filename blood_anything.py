@@ -7739,6 +7739,24 @@ def cmd_log(args):
     return 0
 
 
+def cmd_obligations(args):
+    project = Path(args.project).resolve()
+    payload = obligations_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["obligations"]:
+        print("obligations: none recorded")
+        return 0
+    for row in payload["obligations"]:
+        print(f"{row['unit']}: {len(row['requires'])} requires, {len(row['ensures'])} ensures")
+        for clause in row["requires"]:
+            print(f"  requires: {clause}")
+        for clause in row["ensures"]:
+            print(f"  ensures: {clause}")
+    return 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
