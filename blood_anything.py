@@ -3458,7 +3458,14 @@ def cmd_transfuse(args):
 
 def cmd_context(args):
     project = Path(args.project).resolve()
-    print(json.dumps(context_payload(project), indent=2, sort_keys=True))
+    payload = context_payload(project)
+    unit = getattr(args, "unit", None)
+    if unit:
+        if unit not in payload["units"]:
+            raise SystemExit(f"context failed: unknown unit {unit}")
+        payload = dict(payload)
+        payload["units"] = {unit: payload["units"][unit]}
+    print(json.dumps(payload, indent=2, sort_keys=True))
     return 0
 
 
@@ -7665,6 +7672,7 @@ def main(argv=None):
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
+    context.add_argument("--unit", help="limit units in the JSON payload to one unit key")
     coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
     coverage.add_argument("project")
     coverage.add_argument("--fail-under", type=float, default=None)
