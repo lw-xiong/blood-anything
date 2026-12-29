@@ -7989,6 +7989,18 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:clone_it"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_mcp_scan_language_and_limit_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "language": "python", "limit": 1}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(len(payload["units"]), 1)
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "language": "rust"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["units"], [])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

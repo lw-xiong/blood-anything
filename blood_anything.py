@@ -8112,7 +8112,7 @@ MCP_TOOLS = [
     {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "convert", "description": "Run transfuse, draft and gate on a project in one call and return combined JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "only": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}}, "required": ["project"]}},
-    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8225,8 +8225,14 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_transfuse, argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, only=arguments.get("only"), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "scan":
         units = scan_units(project)
+        language = arguments.get("language")
+        if isinstance(language, str) and language:
+            units = [unit for unit in units if unit.get("language") == language]
+        limit = arguments.get("limit")
+        if isinstance(limit, int) and limit >= 0:
+            units = units[:limit]
         adapter = adapter_command(project)
-        return json.dumps({"project": str(project), "adapter": bool(adapter), "units": units}, indent=2), False
+        return json.dumps({"project": str(project), "adapter": bool(adapter), "units": units, "tool_version": __version__}, indent=2), False
     if name == "ir":
         return json.dumps(build_ir(load_state(project)), indent=2, sort_keys=True), False
     if name == "bench":
