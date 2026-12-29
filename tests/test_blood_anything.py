@@ -6207,6 +6207,18 @@ else:
                 self.assertEqual(ba.main(["map", str(project), "--search", "sub", "--json"]), 0)
             self.assertEqual([row["key"] for row in json.loads(buf.getvalue())["units"]], ["app:sub"])
 
+    def test_status_stale_only_filters_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["status", str(project), "--stale-only", "--json"]), 0)
+            self.assertEqual([row["key"] for row in json.loads(buf.getvalue())["units"]], ["app:add"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
