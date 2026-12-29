@@ -4015,6 +4015,7 @@ MCP_TOOLS = [
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -4094,6 +4095,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_contract, argparse.Namespace(project=str(project), json=True))
     if name == "next":
         return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True))
+    if name == "map":
+        return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
