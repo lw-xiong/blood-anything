@@ -1116,6 +1116,30 @@ class FeatureTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_math_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "import math\n\n"
+                "def scaled_floor(x: float) -> int:\n"
+                "    return math.floor(x * 2.5)\n\n"
+                "def root(x: int) -> float:\n"
+                "    return math.sqrt(abs(x))\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:root", "app:scaled_floor"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:root", "app:scaled_floor"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_enumerate_loops(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
