@@ -3126,6 +3126,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:index_or_neg"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_remove_prefix_suffix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def drop_prefix(text: str, prefix: str) -> str:\n"
+                "    return text.removeprefix(prefix)\n\n"
+                "def drop_suffix(text: str, suffix: str) -> str:\n"
+                "    return text.removesuffix(suffix)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            extra = {
+                "app:drop_prefix": [["hello", "he"], ["hello", "z"], ["", ""], ["hello", ""]],
+                "app:drop_suffix": [["hello", "lo"], ["hello", "z"], ["", ""], ["hello", ""]],
+            }
+            infos, reasons = ba.record_python_units(project, units, extra, 30)
+            self.assertEqual(sorted(infos), ["app:drop_prefix", "app:drop_suffix"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:drop_prefix", "app:drop_suffix"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_find(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
