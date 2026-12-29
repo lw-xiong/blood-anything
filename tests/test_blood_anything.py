@@ -5923,6 +5923,16 @@ else:
             self.assertFalse(failed)
             self.assertEqual(json.loads(text)["obligations"][0]["requires"], ["x >= 0"])
 
+    def test_mcp_log_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            text, failed = ba.mcp_tool_call("log", {"project": str(project), "limit": 5}, project)
+            self.assertFalse(failed)
+            self.assertIn("entries", json.loads(text))
+
     def test_mcp_confidence_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
