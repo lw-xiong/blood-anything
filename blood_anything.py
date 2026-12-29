@@ -429,6 +429,90 @@ def scan_units(project):
     return units
 
 
+def analyze_payload(project, adapter=None):
+    discovered = scan_units(project)
+    state = None
+    state_path = project / STATE_DIR / STATE_FILE
+    if state_path.exists():
+        state = load_state(project)
+    recorded = (state or {}).get("units", {})
+    skipped = (state or {}).get("skipped") or {}
+    port_path = project / "blood/port.blood"
+    port_text = port_path.read_text() if port_path.exists() else ""
+    unported = dict(unported_units(port_text, state)) if state is not None and port_path.exists() else {}
+    stale = set(stale_units(project, state)) if state is not None and state.get("schema") == SCHEMA else set()
+    rows = []
+    for unit in discovered:
+        key = unit["key"]
+        info = recorded.get(key)
+        reason = None
+        if unit.get("async"):
+            status = "skipped"
+            readiness = "blocked"
+            reason = "async functions are not recorded"
+        elif key in skipped and info is None:
+            status = "skipped"
+            readiness = "blocked"
+            reason = skipped[key]
+        elif info is None:
+            status = "unrecorded"
+            readiness = "ready"
+        elif key in stale:
+            status = "stale"
+            readiness = "ready"
+        elif key in unported:
+            status = "stub" if unported[key] == "stub" else "missing"
+            readiness = "ready"
+        else:
+            status = "ported"
+            readiness = "done"
+        rows.append({
+            "key": key,
+            "file": unit.get("file"),
+            "line": unit.get("line"),
+            "language": unit.get("language"),
+            "async": bool(unit.get("async")),
+            "status": status,
+            "readiness": readiness,
+            "cases": len(info.get("records", [])) if info else 0,
+            "errors": len(info.get("errors", [])) if info else 0,
+            "reason": reason,
+        })
+    order = {"unrecorded": 0, "stale": 1, "stub": 2, "missing": 3, "skipped": 4, "ported": 5}
+    rows.sort(key=lambda row: (order.get(row["status"], 9), row["key"]))
+    summary = {
+        "total": len(rows),
+        "ported": sum(1 for row in rows if row["status"] == "ported"),
+        "stubs": sum(1 for row in rows if row["status"] in ("stub", "missing")),
+        "stale": sum(1 for row in rows if row["status"] == "stale"),
+        "skipped": sum(1 for row in rows if row["status"] == "skipped"),
+        "unrecorded": sum(1 for row in rows if row["status"] == "unrecorded"),
+    }
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "schema": (state or {}).get("schema"),
+        "mode": (state or {}).get("mode"),
+        "adapter": bool(adapter or (state or {}).get("adapter")),
+        "summary": summary,
+        "units": rows,
+    }
+
+
+def cmd_analyze(args):
+    project = Path(args.project).resolve()
+    payload = analyze_payload(project, adapter_command(project, getattr(args, "adapter", None)))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    summary = payload["summary"]
+    print(f"analyze {payload['project']}: {summary['total']} units, {summary['ported']} ported, {summary['stubs']} stubs, {summary['stale']} stale, {summary['unrecorded']} unrecorded, {summary['skipped']} skipped")
+    for row in payload["units"]:
+        note = f" ({row['reason']})" if row.get("reason") else ""
+        print(f"{row['status']:10} {row['readiness']:7} {row['key']}  {row['file']}:{row['line']}  {row['cases']} cases, {row['errors']} errors{note}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -6619,6 +6703,10 @@ def main(argv=None):
     setup = sub.add_parser("setup", aliases=["setup-agent"], help="install the agent skill and print MCP config")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
+    analyze = sub.add_parser("analyze", help="rank candidate functions into a migration plan")
+    analyze.add_argument("project")
+    analyze.add_argument("--adapter", help="adapter command for other languages")
+    analyze.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6661,6 +6749,8 @@ def main(argv=None):
         return cmd_contracts(args)
     if args.command in ("setup", "setup-agent"):
         return cmd_setup(args)
+    if args.command == "analyze":
+        return cmd_analyze(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
