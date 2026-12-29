@@ -4812,8 +4812,13 @@ class GoParser:
             target = self.param_map.get(var, var)
             return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=iter_expr, body=body)
         kind, name = self.next()
-        if kind != "id" or not self.accept(":="):
+        if kind != "id":
             raise UnsupportedDraft("unsupported Go for loop")
+        if not self.accept(":="):
+            self.i -= 1
+            cond = self.expression()
+            body = self.block()
+            return ast.While(test=cond, body=body, orelse=[])
         start = self.expression()
         self.expect(";")
         cond = self.expression()
