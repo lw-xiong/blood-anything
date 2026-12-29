@@ -7922,7 +7922,7 @@ def main(argv=None):
     transfuse.add_argument("--only", help="record only this unit key (module:func)")
     transfuse.add_argument("--timeout", type=float, default=60)
     transfuse.add_argument("--json", action="store_true")
-    gate = sub.add_parser("gate", help="verify the Blood port against recorded and held-out behavior")
+    gate = sub.add_parser("gate", aliases=["verify"], help="verify the Blood port against recorded and held-out behavior")
     gate.add_argument("project")
     gate.add_argument("--timeout", type=float, default=120)
     gate.add_argument("--held-out", type=int, default=8)
@@ -8116,7 +8116,7 @@ def main(argv=None):
         return cmd_bleed(args)
     if args.command in ("transfuse", "record"):
         return cmd_transfuse(args)
-    if args.command == "gate":
+    if args.command in ("gate", "verify"):
         return cmd_gate(args)
     if args.command == "status":
         return cmd_status(args)
