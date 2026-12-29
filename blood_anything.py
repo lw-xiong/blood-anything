@@ -3760,6 +3760,26 @@ def filter_report_by_language(payload, language):
     return filtered
 
 
+def filter_report_by_status(payload, status):
+    rows = [row for row in payload.get("units", []) if row.get("status") == status]
+    summary = dict(payload["summary"])
+    summary["total"] = len(rows)
+    summary["ported"] = sum(1 for row in rows if row.get("status") == "ported")
+    summary["stubs"] = sum(1 for row in rows if row.get("status") in ("stub", "missing"))
+    summary["stale"] = sum(1 for row in rows if row.get("status") == "stale")
+    summary["unrecorded"] = sum(1 for row in rows if row.get("status") == "unrecorded")
+    summary["skipped"] = sum(1 for row in rows if row.get("status") == "skipped")
+    by_language = {}
+    for row in rows:
+        language = row.get("language") or "unknown"
+        by_language[language] = by_language.get(language, 0) + 1
+    summary["by_language"] = dict(sorted(by_language.items()))
+    filtered = dict(payload)
+    filtered["units"] = rows
+    filtered["summary"] = summary
+    return filtered
+
+
 def report_markdown(payload):
     summary = payload["summary"]
     coverage = payload["coverage"]
@@ -3795,6 +3815,9 @@ def cmd_report(args):
     language = getattr(args, "language", None)
     if language:
         payload = filter_report_by_language(payload, language)
+    status = getattr(args, "status", None)
+    if status:
+        payload = filter_report_by_status(payload, status)
     if getattr(args, "no_history", False):
         payload = dict(payload)
         payload.pop("gate_history", None)
@@ -4441,9 +4464,15 @@ def cmd_next(args):
     project = Path(args.project).resolve()
     analyze = analyze_payload(project)
     language = getattr(args, "language", None)
-    if language:
+    status_filter = getattr(args, "status", None)
+    if language or status_filter:
         analyze = dict(analyze)
-        analyze["units"] = [row for row in analyze["units"] if row.get("language") == language]
+        rows = analyze["units"]
+        if language:
+            rows = [row for row in rows if row.get("language") == language]
+        if status_filter:
+            rows = [row for row in rows if row.get("status") == status_filter]
+        analyze["units"] = rows
     top = analyze["units"][0] if analyze["units"] else None
     payload = {
         "project": str(project),
@@ -7303,9 +7332,12 @@ def cmd_status(args):
     only = getattr(args, "unit", None)
     if only and only not in state["units"]:
         raise SystemExit(f"status failed: unknown unit {only}")
+    language = getattr(args, "language", None)
     rows = []
     for key, info in sorted(state["units"].items()):
         if only and key != only:
+            continue
+        if language and info.get("backend") != language:
             continue
         if key in stale:
             mark = "stale"
@@ -8188,7 +8220,7 @@ MCP_TOOLS = [
     {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "limit": {"type": "integer"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
-    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "no_units": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "no_units": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
@@ -8198,7 +8230,7 @@ MCP_TOOLS = [
     {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
-    {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
@@ -8216,7 +8248,7 @@ MCP_TOOLS = [
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
-    {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -8284,7 +8316,7 @@ def mcp_tool_call(name, arguments, cwd):
             workload = workload[1:]
         return capture_call(cmd_worth_it, argparse.Namespace(project=str(project), workload=workload, target=float(arguments.get("target", 1.5)), limit=int(arguments.get("limit", 5)), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "report":
-        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=None, language=arguments.get("language"), no_units=bool(arguments.get("no_units", False))))
+        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=None, language=arguments.get("language"), status=arguments.get("status"), no_units=bool(arguments.get("no_units", False))))
     if name == "ci":
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
     if name == "setup":
@@ -8298,7 +8330,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "contract":
         return capture_call(cmd_contract, argparse.Namespace(project=str(project), json=True))
     if name == "next":
-        return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), all=bool(arguments.get("all", False)), limit=arguments.get("limit")))
+        return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), all=bool(arguments.get("all", False)), limit=arguments.get("limit")))
     if name == "map":
         return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), open=bool(arguments.get("open", False)), search=arguments.get("search"), limit=arguments.get("limit")))
     if name == "diff":
@@ -8372,7 +8404,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "context":
         return json.dumps(context_payload(project), indent=2, sort_keys=True), False
     if name == "status":
-        return capture_call(cmd_status, argparse.Namespace(project=str(project), json=True, agent=bool(arguments.get("agent", False))))
+        return capture_call(cmd_status, argparse.Namespace(project=str(project), json=True, agent=bool(arguments.get("agent", False)), language=arguments.get("language")))
     if name == "coverage":
         return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False))))
     if name == "draft":
@@ -12555,6 +12587,7 @@ def main(argv=None):
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
+    status.add_argument("--language", help="keep only units from this backend")
     status.add_argument("--unit", help="show only this unit key")
     status.add_argument("--sort", choices=["key", "status", "cases", "errors"], help="row sort order")
     status.add_argument("--stale-only", action="store_true", help="only show stale units")
@@ -12693,6 +12726,7 @@ def main(argv=None):
     report.add_argument("--json", action="store_true")
     report.add_argument("--no-units", action="store_true", help="omit the per-unit table and units key")
     report.add_argument("--language", help="keep only units from this backend in the report")
+    report.add_argument("--status", help="keep only units with this status")
     report.add_argument("--title", help="custom report title")
     report.add_argument("--no-history", action="store_true", help="omit gate_history from JSON output")
     report.add_argument("--out", help="write the report to this path")
@@ -12759,6 +12793,7 @@ def main(argv=None):
     next_cmd.add_argument("--limit", type=int, help="include at most this many ranked units")
     next_cmd.add_argument("--quiet", action="store_true", help="print only the next step line")
     next_cmd.add_argument("--language", help="keep only units in this language")
+    next_cmd.add_argument("--status", help="keep only units with this status")
     next_cmd.add_argument("--out", help="write next JSON to this path")
     next_cmd.add_argument("--json", action="store_true")
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
