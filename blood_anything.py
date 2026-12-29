@@ -2000,6 +2000,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"([A-Za-z_]\w*)\.negative\?", r"(\1 < 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.even\?", r"(\1 % 2 == 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.odd\?", r"(\1 % 2 != 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.between\?\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"((\1 >= \2) && (\1 <= \3))", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.clamp\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"Math.max(\2, Math.min(\1, \3))", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.first\b(?!\s*\()", r"\1[0]", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.last\b(?!\s*\()", r"\1[(\1.length - 1)]", expr)
     return expr

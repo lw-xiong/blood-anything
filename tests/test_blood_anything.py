@@ -8348,6 +8348,20 @@ else:
             self.assertFalse(bad)
             self.assertEqual([row["key"] for row in json.loads(out)["units"]], ["app:same_ci"])
 
+    @unittest.skipUnless(shutil.which("ruby"), "ruby not installed")
+    def test_ruby_between_and_clamp_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rb").write_text("def in_range(x)\n  x.between?(1, 10)\nend\n\ndef clamped(x)\n  x.clamp(1, 10)\nend\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
