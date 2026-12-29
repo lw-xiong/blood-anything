@@ -1315,6 +1315,17 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["units"][0]["status"], "stub")
             self.assertEqual(payload["units"][1]["status"], "ported")
 
+    def test_scan_limit_caps_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["scan", str(project), "--limit", "1", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(len(payload["units"]), 1)
+            self.assertEqual(payload["summary"]["total"], 1)
+
     def test_scan_does_not_execute(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
