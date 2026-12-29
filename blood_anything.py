@@ -2668,6 +2668,7 @@ def coverage_payload(project):
     percent = round((recorded_in_scan / total) * 100, 1) if total else (100.0 if recorded else 0.0)
     return {
         "project": str(project),
+        "tool_version": __version__,
         "schema": state.get("schema"),
         "discovered": total,
         "recorded": len(recorded),
