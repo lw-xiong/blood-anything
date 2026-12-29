@@ -1439,7 +1439,14 @@ def cmd_rules(args):
                 rules.append(text)
                 imported += 1
         write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    has = getattr(args, "has", None)
+    found = None
+    if has is not None:
+        found = has.strip() in rules
     payload = {"project": str(project), "tool_version": __version__, "rules": rules}
+    if found is not None:
+        payload["has"] = has.strip()
+        payload["found"] = found
     if imported is not None:
         payload["imported"] = imported
     if getattr(args, "export", None):
@@ -1455,7 +1462,9 @@ def cmd_rules(args):
         payload["removed"] = removed
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
+        return 1 if found is False else 0
+    if found is not None:
+        print(f"rule {'found' if found else 'missing'}: {has.strip()}")
     if added is not None:
         print(f"added rule: {added}")
     if removed is not None:
@@ -1467,7 +1476,7 @@ def cmd_rules(args):
         return 0
     for index, rule in enumerate(rules, 1):
         print(f"{index}. {rule}")
-    return 0
+    return 1 if found is False else 0
 
 
 def confidence_payload(project):
@@ -8471,6 +8480,7 @@ def main(argv=None):
     rules.add_argument("--clear", action="store_true", help="remove all stored rules")
     rules.add_argument("--export", help="write the rules list to this JSON path")
     rules.add_argument("--import", dest="import_path", help="merge rules from this JSON list file")
+    rules.add_argument("--has", help="exit 0 when this exact rule exists, 1 otherwise")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
