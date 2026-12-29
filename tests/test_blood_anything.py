@@ -842,6 +842,23 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             written = json.loads(manifest.read_text())
             self.assertEqual(written["digest"], ba.contract_payload(project)["digest"])
 
+    def test_contract_check_detects_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            manifest = project / "manifest.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["contract", str(project), "--out", str(manifest)]), 0)
+                self.assertEqual(ba.main(["contract", str(project), "--check", str(manifest)]), 0)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["contract", str(project), "--check", str(manifest), "--json"]), 1)
+            payload = json.loads(buf.getvalue())
+            self.assertFalse(payload["check"]["matches"])
+
     def test_contract_command_prints_digest_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
