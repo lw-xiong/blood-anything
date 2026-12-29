@@ -945,6 +945,39 @@ def cmd_contract(args):
     return 0
 
 
+EXPLAIN_TOPICS = {
+    "stale_recordings": ("Stale recordings", "A recorded source file or adapter changed after recording. Run `blood-anything transfuse <project> --refresh` to re-record existing units while keeping the Blood port, then gate again."),
+    "unported_units": ("Unported units", "blood/port.blood still has a stub or is missing a recorded function. Run `blood-anything draft <project>` for supported functions or fill the stub by hand, then run gate."),
+    "tests_failed": ("Failing tests", "The Blood port differs from recorded or held-out cases. Run `blood-anything gate <project> --json` and inspect `tests.failures` and `diagnostics`; categories split syntax, types, ownership, stdlib and other errors."),
+    "ownership": ("Ownership errors", "Blood rejects borrowed views that escape a scope. Clone string elements when pushing/indexing lists, clone map keys/values on insert, and avoid returning views borrowed from locals."),
+    "types": ("Type mapping", "Python int maps to i64, float to f64, str to str, bool to bool; lists map to Vec<T>, dicts to Map<str, T>, and scalar tuples to Blood tuples. Mixed int/float expressions promote to float."),
+    "exceptions": ("Exceptions", "Recorded exception kinds replay as Blood tests; explicit Python `raise Kind(...)` drafts into `fail PortError.Failed { kind: \"...\" }` and functions with recorded exceptions get `fails { PortError }`."),
+    "held_out": ("Held-out inputs", "Every gate run adds fresh seeded inputs from the live original (default 8) to catch memorized ports. Use `--held-out 0` to replay only stored cases, or `fuzz --cases N --seed S` for a larger sweep."),
+    "drift": ("Behavior drift", "`blood-anything drift <project>` re-asks the original for every stored input and reports result or exception changes since recording; exit code 1 means the original changed."),
+    "coverage": ("Coverage", "`blood-anything coverage <project> --json` lists discovered units as recorded, skipped (with reason), or not_recorded, and `--fail-under N` turns low coverage into exit code 1."),
+    "draft": ("Drafting", "`draft` translates a subset of Python, JavaScript, TypeScript, Go, Rust and C into Blood stubs; every drafted function still must pass gate. Use `--dry-run --json` to preview and `--only module:func` for one unit."),
+}
+
+
+def cmd_explain(args):
+    topic = getattr(args, "topic", None)
+    if not topic:
+        if getattr(args, "json", False):
+            print(json.dumps({"tool_version": __version__, "topics": sorted(EXPLAIN_TOPICS)}, indent=2, sort_keys=True))
+            return 0
+        print("topics: " + ", ".join(sorted(EXPLAIN_TOPICS)))
+        return 0
+    if topic not in EXPLAIN_TOPICS:
+        print(f"explain failed: unknown topic {topic}; topics: {', '.join(sorted(EXPLAIN_TOPICS))}")
+        return 1
+    title, text = EXPLAIN_TOPICS[topic]
+    if getattr(args, "json", False):
+        print(json.dumps({"tool_version": __version__, "topic": topic, "title": title, "text": text}, indent=2, sort_keys=True))
+        return 0
+    print(f"{title}\n\n{text}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7282,6 +7315,9 @@ def main(argv=None):
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
     contract.add_argument("project")
     contract.add_argument("--json", action="store_true")
+    explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
+    explain.add_argument("topic", nargs="?")
+    explain.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7348,6 +7384,8 @@ def main(argv=None):
         return cmd_cases(args)
     if args.command == "contract":
         return cmd_contract(args)
+    if args.command == "explain":
+        return cmd_explain(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
