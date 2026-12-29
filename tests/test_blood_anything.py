@@ -4976,6 +4976,7 @@ else:
             self.assertEqual(code, 0)
             report = json.loads(buf.getvalue())
             self.assertEqual(sorted(item["unit"] for item in report), ["app:add", "app:sub"])
+            self.assertTrue(all(item["tool_version"] == ba.__version__ for item in report))
 
     def test_bench_python(self):
         with tempfile.TemporaryDirectory() as tmp:
