@@ -186,3 +186,5 @@ Coverage JSON includes `by_language`; `explain go` and `explain rust` summarize 
 MCP `projects`, `history` and `cases` now expose their CLI filter/flag options.
 
 MCP `diff` accepts unit/category/summary, `fuzz` accepts journal, and `gate` accepts history/limit.
+
+MCP `status` strict, `transfuse` refresh, `snippet` out, `canary` out, and `convert` refresh/CLI `--refresh` are supported.
