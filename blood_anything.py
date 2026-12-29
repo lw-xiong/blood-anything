@@ -1219,6 +1219,15 @@ def cmd_scan(args):
         payload = {"project": str(project), "tool_version": __version__, "summary": summary, "units": units, "adapter": bool(adapter)}
         print(json.dumps(payload, indent=2))
         return 0
+    if getattr(args, "summary", False):
+        counts = {}
+        for unit in units:
+            language = unit.get("language", "unknown")
+            counts[language] = counts.get(language, 0) + 1
+        for language, count in sorted(counts.items()):
+            print(f"{language:10} {count} units")
+        print(f"{len(units)} static candidates; nothing was executed")
+        return 0
     for unit in units:
         note = "async (skipped by recorder)" if unit.get("async") else "candidate"
         print(f"{unit['language']:10} {unit['file']}:{unit['line']}  {unit['key']}  {note}")
@@ -7611,6 +7620,7 @@ def main(argv=None):
     scan.add_argument("--adapter")
     scan.add_argument("--include", help="keep only units whose key or file contains this text")
     scan.add_argument("--exclude", help="drop units whose key or file contains this text")
+    scan.add_argument("--summary", action="store_true", help="print counts by language instead of each unit")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
