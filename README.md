@@ -311,3 +311,5 @@ Blood Anything is independent and not affiliated with any of the projects above.
 ## License
 
 MIT
+
+Go drafts also translate scalar conversion calls (`int64(x)`, `float64(x)`, `string(x)`) and standalone `++`/`--` statements.
