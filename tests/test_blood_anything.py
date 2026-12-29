@@ -2534,6 +2534,31 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:sorted_ints", "app:sorted_names"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_sorted_assignments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sort_into(xs: list[int]) -> list[int]:\n"
+                "    ys = sorted(xs)\n"
+                "    return ys\n\n"
+                "def sort_rewrite(xs: list[str]) -> list[str]:\n"
+                "    out = xs.copy()\n"
+                "    out = sorted(out)\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:sort_into", "app:sort_rewrite"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:sort_into", "app:sort_rewrite"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_sum_assignments(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
