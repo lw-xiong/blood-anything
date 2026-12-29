@@ -3363,6 +3363,7 @@ def cmd_doctor(args):
             "blood": blood,
             "version": version,
             "python": sys.version.split()[0],
+            "platform": sys.platform,
             "node": {"path": node, "version": node_version, "typescript": typescript} if node else None,
             "git": {"path": git, "version": git_version} if git else None,
             "cc": cc,
@@ -3373,6 +3374,7 @@ def cmd_doctor(args):
     print(version)
     print(f"blood-anything: {__version__}")
     print(f"python: {sys.version.split()[0]}")
+    print(f"platform: {sys.platform}")
     if node:
         print(f"node: {node_version} ({node})")
         print(f"typescript: {typescript}")
