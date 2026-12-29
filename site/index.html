@@ -220,7 +220,8 @@ blood-anything gate examples/quickstart</code></pre>
     <h2>Built for AI agents</h2>
     <p>Blood was made for AI agents, and Blood Anything keeps that spirit. The tool does the deterministic work; an agent writes and fixes the Blood port.</p>
     <ul>
-      <li><code>blood-anything context &lt;project&gt;</code> and <code>blood-anything gate --json</code> print structured JSON: signatures, cases, errors, coverage, stale units, stubs remaining, failing cases.</li>
+      <li><code>blood-anything context &lt;project&gt;</code>, <code>blood-anything status &lt;project&gt; --agent</code> and <code>blood-anything gate --json</code> print structured JSON: signatures, cases, errors, coverage, stale units, stubs remaining, failing cases, paths and the suggested next command.</li>
+      <li>Paste a function with <code>blood-anything snippet --language python --gate --json</code> or <code>blood-anything translate - --language python --gate --json</code>; the MCP server exposes the same as its <code>snippet</code> tool.</li>
       <li>Every project gets <code>blood/AGENTS.md</code> with the exact agent loop.</li>
       <li>Any language: add <code>.blood-anything/adapter</code> answering <code>list</code> and <code>call</code> with JSON.</li>
       <li><code>blood-anything bridge &lt;project&gt;</code> builds a C ABI shared library and Python ctypes wrapper so your app can call ported i64/f64/bool functions.</li>
