@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "blood-anything: status",
+      "type": "shell",
+      "command": "blood-anything status ${workspaceFolder} --agent"
+    },
+    {
+      "label": "blood-anything: next",
+      "type": "shell",
+      "command": "blood-anything next ${workspaceFolder} --json"
+    },
+    {
+      "label": "blood-anything: gate",
+      "type": "shell",
+      "command": "blood-anything gate ${workspaceFolder}"
+    },
+    {
+      "label": "blood-anything: snippet",
+      "type": "shell",
+      "command": "blood-anything snippet ${workspaceFolder} --file ${file} --language python"
+    }
+  ]
+}
