@@ -5176,6 +5176,12 @@ class RustParser:
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
         if self.accept("for"):
             return self.for_statement()
+        if self.accept("break"):
+            self.accept(";")
+            return ast.Break()
+        if self.accept("continue"):
+            self.accept(";")
+            return ast.Continue()
         if self.accept("while"):
             cond = self.expression()
             self.expect("{")
