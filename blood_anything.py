@@ -7804,12 +7804,15 @@ def cmd_bridge(args):
     if selected and selected not in state["units"]:
         print(f"bridge failed: unknown unit {selected}")
         return 1
+    language = getattr(args, "language", None)
     exported = []
     skipped = {}
     for key in sorted(state["units"]):
         if selected and key != selected:
             continue
         info = state["units"][key]
+        if language and info.get("backend", "python") != language:
+            continue
         block = extract_function(port_text, info["blood_fn"])
         if block is None or normalize_block(block) == normalize_block(info["stub"]):
             skipped[key] = "stub not ported"
@@ -8250,10 +8253,10 @@ MCP_TOOLS = [
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "language": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
+    {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "language": {"type": "string"}}, "required": ["project"]}},
     {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
 ]
@@ -8408,11 +8411,11 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "coverage":
         return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False))))
     if name == "draft":
-        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), dry_run=bool(arguments.get("dry_run", False))))
+        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), language=arguments.get("language"), dry_run=bool(arguments.get("dry_run", False))))
     if name == "mutate":
         return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "bridge":
-        return capture_call(cmd_bridge, argparse.Namespace(project=str(project), json=True, timeout=120, unit=arguments.get("unit")))
+        return capture_call(cmd_bridge, argparse.Namespace(project=str(project), json=True, timeout=120, unit=arguments.get("unit"), language=arguments.get("language")))
     if name == "contracts":
         return capture_call(cmd_contracts, argparse.Namespace(project=str(project), json=True))
     if name == "fuzz":
@@ -11845,6 +11848,7 @@ def cmd_draft(args):
     if selected and selected not in state["units"]:
         print(f"draft failed: unknown unit {selected}")
         return 1
+    language = getattr(args, "language", None)
     drafted = []
     skipped = []
     limit = getattr(args, "limit", None)
@@ -11853,6 +11857,8 @@ def cmd_draft(args):
         if selected and key != selected:
             continue
         info = state["units"][key]
+        if language and info.get("backend", "python") != language:
+            continue
         block = extract_function(port_text, info["blood_fn"])
         if block is None:
             skipped.append((key, "function missing from port"))
@@ -12654,6 +12660,7 @@ def main(argv=None):
     bridge = sub.add_parser("bridge", help="build a C ABI shared library and Python wrapper for ported functions")
     bridge.add_argument("project")
     bridge.add_argument("--unit")
+    bridge.add_argument("--language", help="only bridge units from this backend")
     bridge.add_argument("--timeout", type=float, default=120)
     bridge.add_argument("--json", action="store_true")
     contracts = sub.add_parser("contracts", help="apply Blood requires/ensures clauses from .blood-anything/contracts.json")
