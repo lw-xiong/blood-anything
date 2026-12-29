@@ -678,6 +678,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual([row["name"] for row in payload["projects"]], ["large", "small"])
             self.assertGreaterEqual(payload["projects"][0]["units"], payload["projects"][1]["units"])
 
+    def test_projects_limit_caps_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("alpha", "beta"):
+                child = folder / name
+                child.mkdir()
+                (child / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--limit", "1", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["projects"]), 1)
+
     def test_projects_command_lists_child_projects(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
