@@ -4966,7 +4966,7 @@ class GoParser:
 
 
 RUST_TOKEN_RE = re.compile(
-    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||\.\.|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}]))"
+    r"(?:(?P<skip>\s+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\")|(?P<id>[A-Za-z_]\w*)|(?P<op>==|!=|<=|>=|&&|\|\||\.\.=|\.\.|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.{}]))"
 )
 
 
@@ -5143,6 +5143,12 @@ class RustParser:
         self.expect("in")
         start = self.expression()
         target = self.param_map.get(var, var)
+        if self.accept("..="):
+            stop = self.expression()
+            stop = ast.BinOp(left=stop, op=ast.Add(), right=ast.Constant(value=1))
+            self.expect("{")
+            body = self.block_items()
+            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
         if self.accept(".."):
             stop = self.expression()
             self.expect("{")
