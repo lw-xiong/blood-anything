@@ -170,3 +170,5 @@ MCP `scan` accepts `sort` (`key`, `file`, `language`).
 `map --language <backend>` filters map rows and adds `backend` to JSON rows.
 
 MCP `map` accepts `language`, `status`, `ready`, `open`, `search` and `limit` filters.
+
+`snippet --file -` reads stdin; `map --sort backend` orders rows by backend.
