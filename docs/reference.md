@@ -125,7 +125,7 @@ No. Blood Anything is an independent project. It is inspired by rust-anything, g
 `doctor --json` includes `toolchain_summary` with sorted `available` and `missing` built-in language toolchains.
 
 
-`languages --check --json` adds `toolchain_summary` with sorted `available` and `missing` backend names alongside per-row `toolchain` and `available` fields.
+`languages --check --json` adds `toolchain_summary` with sorted `available` and `missing` backend names alongside per-row `toolchain` and `available` fields; `--language`/`--ext` filters apply to the summary too.
 
 
 `analyze --json` summary includes `by_language` counts for discovered units.
