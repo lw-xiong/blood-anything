@@ -8224,13 +8224,13 @@ MCP_TOOLS = [
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "no_units": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
+    {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}, "filter": {"type": "string"}, "sort": {"type": "string"}, "limit": {"type": "integer"}, "language": {"type": "string"}, "min_units": {"type": "integer"}, "summary": {"type": "boolean"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
     {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "reverse": {"type": "boolean"}, "latest": {"type": "boolean"}, "count": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "drift", "description": "Re-ask the original for every recorded input and report behavior changes as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
-    {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
+    {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "errors": {"type": "boolean"}, "limit": {"type": "integer"}, "search": {"type": "string"}, "sort": {"type": "string"}, "result_type": {"type": "string"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
@@ -8288,7 +8288,7 @@ def mcp_tool_call(name, arguments, cwd):
         folder = Path(folder_arg)
         if not folder.is_absolute():
             folder = cwd / folder
-        return capture_call(cmd_projects, argparse.Namespace(folder=str(folder.resolve()), json=True))
+        return capture_call(cmd_projects, argparse.Namespace(folder=str(folder.resolve()), json=True, filter=arguments.get("filter"), sort=arguments.get("sort"), limit=arguments.get("limit"), language=arguments.get("language"), min_units=arguments.get("min_units"), summary=bool(arguments.get("summary", False))))
     if name == "snippet":
         source = arguments.get("source")
         language = arguments.get("language")
@@ -8325,11 +8325,11 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "setup":
         return capture_call(cmd_setup, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False))))
     if name == "history":
-        return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), json=True))
+        return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), reverse=bool(arguments.get("reverse", False)), latest=bool(arguments.get("latest", False)), count=bool(arguments.get("count", False)), json=True))
     if name == "drift":
         return capture_call(cmd_drift, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "cases":
-        return capture_call(cmd_cases, argparse.Namespace(project=str(project), unit=arguments.get("unit"), show=False, json=True))
+        return capture_call(cmd_cases, argparse.Namespace(project=str(project), unit=arguments.get("unit"), show=False, json=True, errors=bool(arguments.get("errors", False)), limit=arguments.get("limit"), search=arguments.get("search"), sort=arguments.get("sort"), result_type=arguments.get("result_type"), summary_only=bool(arguments.get("summary_only", False))))
     if name == "contract":
         return capture_call(cmd_contract, argparse.Namespace(project=str(project), json=True))
     if name == "next":
@@ -8580,9 +8580,11 @@ class PyTranslator:
                 r = self.as_f64(node.right, right) if rt == "i64" else right
                 return f"std.f64.pow({l}, {r})", "f64"
             if isinstance(node.op, ast.Mult) and lt == "str" and rt == "i64":
-                return f"(if {right} <= 0 {{ \"\" }} else {{ std.text.repeat({left}, {right}.to_u64()) }})", "str"
+                count = f"{right}i64" if isinstance(node.right, ast.Constant) and isinstance(node.right.value, int) else right
+                return f"(if {count} <= 0 {{ \"\" }} else {{ std.text.repeat({left}, {count}.to_u64()) }})", "str"
             if isinstance(node.op, ast.Mult) and lt == "i64" and rt == "str":
-                return f"(if {left} <= 0 {{ \"\" }} else {{ std.text.repeat({right}, {left}.to_u64()) }})", "str"
+                count = f"{left}i64" if isinstance(node.left, ast.Constant) and isinstance(node.left.value, int) else left
+                return f"(if {count} <= 0 {{ \"\" }} else {{ std.text.repeat({right}, {count}.to_u64()) }})", "str"
             if isinstance(node.op, ast.Add) and lt == "str" and rt == "str":
                 chunks = []
                 self.string_chunks(node.left, chunks)
@@ -11346,6 +11348,12 @@ class RustParser:
                 if name == "len" and self.accept("(") and self.accept(")"):
                     node = ast.Call(func=ast.Name(id="__rust_len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
+                if name == "repeat" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Rust repeat")
+                    node = ast.BinOp(left=node, op=ast.Mult(), right=values[0])
+                    continue
                 if name == "chars" and self.accept("(") and self.accept(")"):
                     self.expect(".")
                     kind, method = self.next()
@@ -11547,6 +11555,7 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.stripLeading\s*\(\s*\)", ".trimStart()", body)
     body = re.sub(r'\bString\.join\s*\(\s*("[^"]*")\s*,\s*([^()]+?)\s*\)', r"\2.join(\1)", body)
     body = re.sub(r"([A-Za-z_]\w*)\.concat\s*\(\s*([^()]+)\s*\)", r"(\1 + \2)", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.repeat\s*\(\s*([^()]+)\s*\)", r"(\1 * \2)", body)
     body = re.sub(r"\.stripTrailing\s*\(\s*\)", ".trimEnd()", body)
     body = re.sub(r"\.strip\s*\(\s*\)", ".trim()", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
