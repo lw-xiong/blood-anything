@@ -8362,6 +8362,42 @@ else:
             self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("ruby") and shutil.which("javac"), "ruby/javac not installed")
+    def test_ruby_delete_prefix_suffix_and_java_strip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rb").write_text("def drop_pre(s, p)\n  s.delete_prefix(p)\nend\n\ndef drop_suf(s, p)\n  s.delete_suffix(p)\nend\n")
+            (project / "App.java").write_text('public class App {\n    public static String strip_it(String s) { return s.strip(); }\n    public static String strip_l(String s) { return s.stripLeading(); }\n    public static String strip_r(String s) { return s.stripTrailing(); }\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 5)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_snippet_file_dash_reads_stdin_and_map_sort_backend(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            old_stdin = sys.stdin
+            sys.stdin = io.StringIO("def add(a: int, b: int) -> int:\n    return a + b\n")
+            try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(ba.main(["snippet", "--language", "python", "--file", "-", "--json"]), 0)
+            finally:
+                sys.stdin = old_stdin
+            self.assertEqual(json.loads(buf.getvalue())["language"], "python")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--sort", "backend", "--json"]), 0)
+            self.assertEqual([r["backend"] for r in json.loads(buf.getvalue())["units"]], ["python"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
