@@ -1223,6 +1223,9 @@ def cmd_next(args):
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
+    if getattr(args, "quiet", False):
+        print(payload["next_step"])
+        return 0
     print(f"next: {payload['next_step']}")
     if top:
         note = f" ({top['reason']})" if top.get("reason") else ""
@@ -8425,6 +8428,7 @@ def main(argv=None):
     next_cmd.add_argument("project")
     next_cmd.add_argument("--all", action="store_true", help="include all ranked units")
     next_cmd.add_argument("--limit", type=int, help="include at most this many ranked units")
+    next_cmd.add_argument("--quiet", action="store_true", help="print only the next step line")
     next_cmd.add_argument("--json", action="store_true")
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
