@@ -4906,6 +4906,17 @@ class FeatureTests(unittest.TestCase):
             (project / "cases.json").write_text('{"app:f": [[1, 2], [3, 4]]}')
             self.assertEqual(ba.load_extra(project, "cases.json"), {"app:f": [[1, 2], [3, 4]]})
 
+    def test_context_unit_filters_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["context", str(project), "--unit", "app:add"]), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["units"]), ["app:add"])
+
     def test_context_reports_backend_and_matches_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
