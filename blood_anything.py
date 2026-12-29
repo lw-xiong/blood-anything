@@ -1093,6 +1093,11 @@ def cmd_cases(args):
         payload = dict(payload)
         payload["units"] = dict(items)
         payload["sort"] = order
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote cases: {out_path}")
     if getattr(args, "summary_only", False):
         payload = dict(payload)
         payload.pop("units", None)
@@ -8656,6 +8661,7 @@ def main(argv=None):
     cases.add_argument("--sort", choices=["key", "records", "errors"], help="unit sort order")
     cases.add_argument("--result-type", help="keep units and records with this result type")
     cases.add_argument("--summary-only", action="store_true", help="omit per-unit rows")
+    cases.add_argument("--out", help="write cases JSON to this path")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
