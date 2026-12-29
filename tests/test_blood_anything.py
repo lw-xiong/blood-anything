@@ -4970,6 +4970,17 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_worth_it_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def slow(x: int) -> int:\n    total = 0\n    for _ in range(30000):\n        total += x\n    return x * 3\n")
+            (project / "run.py").write_text("import app\nprint(app.slow(2))\n")
+            text, failed = ba.mcp_tool_call("worth_it", {"project": str(project), "workload": ["python3", "run.py"], "target": 1.0}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertEqual(payload["hot_unit"], "app:slow")
+            self.assertTrue(payload["meets_target"])
+
     def test_mcp_profile_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
