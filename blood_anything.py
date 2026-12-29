@@ -3858,8 +3858,13 @@ class PyTranslator:
                 else_lines = self.branch(stmt.orelse)
                 lines.append(("expr", f"if {cond_code} {{\n        {body_lines}\n    }} else {{\n        {else_lines}\n    }}"))
                 return lines
-            if isinstance(stmt, ast.If) and not stmt.orelse and all(isinstance(s, (ast.If, ast.Return)) for s in stmts[index + 1:]):
-                combined = ast.If(test=stmt.test, body=stmt.body, orelse=stmts[index + 1:])
+            if (
+                isinstance(stmt, ast.If)
+                and stmts[index + 1:]
+                and all(isinstance(s, (ast.If, ast.Return, ast.Raise)) for s in stmts[index + 1:])
+                and not (stmt.orelse and self.terminates(stmt.orelse))
+            ):
+                combined = ast.If(test=stmt.test, body=stmt.body, orelse=stmt.orelse + stmts[index + 1:])
                 lines.extend(self.block([combined]))
                 return lines
             if isinstance(stmt, ast.If):
@@ -3883,6 +3888,16 @@ class PyTranslator:
         if not isinstance(exc, ast.Name) or not safe_str(exc.id):
             raise UnsupportedDraft("unsupported raise target")
         return f"fail PortError.Failed {{ kind: {blood_literal(exc.id)} }}"
+
+    def terminates(self, stmts):
+        if not stmts:
+            return False
+        last = stmts[-1]
+        if isinstance(last, (ast.Return, ast.Raise)):
+            return True
+        if isinstance(last, ast.If) and last.orelse:
+            return self.terminates(last.body) and self.terminates(last.orelse)
+        return False
 
     def branch(self, stmts):
         if len(stmts) == 1 and isinstance(stmts[0], ast.Raise):
