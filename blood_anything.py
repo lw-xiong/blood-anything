@@ -11080,6 +11080,11 @@ class RustParser:
                     mapped = {"starts_with": "startswith", "ends_with": "endswith", "contains": "contains", "replace": "replace"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
                     continue
+                if name in ("iter", "into_iter") and self.peek()[1] == "(":
+                    values = self.args()
+                    if values:
+                        raise UnsupportedDraft("unsupported Rust iter arguments")
+                    continue
                 if name == "split_whitespace" and self.peek()[1] == "(":
                     values = self.args()
                     if values:
