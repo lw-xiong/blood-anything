@@ -6101,6 +6101,20 @@ else:
                 self.assertEqual(ba.main(["log", str(project), "--out", str(target)]), 0)
             self.assertIn("entries", json.loads(target.read_text()))
 
+    def test_canary_flags_constant_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def one(x: int) -> int:\n    return 1\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["canary", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["units"][0]["status"], "weak")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["canary", str(project), "--strict"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
