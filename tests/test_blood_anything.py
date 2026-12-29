@@ -5439,6 +5439,18 @@ else:
             self.assertEqual(module.app_invert([True, False, True]), [False, True, False])
             self.assertEqual(module.app_invert([]), [])
 
+    def test_coverage_stale_lists_changed_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--stale", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["stale"], ["app:add"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
