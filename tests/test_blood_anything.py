@@ -5955,6 +5955,15 @@ else:
                 self.assertEqual(ba.main(["cases", str(project), "--sort", "errors", "--json"]), 0)
             self.assertEqual(json.loads(buf.getvalue())["sort"], "errors")
 
+    def test_map_limit_caps_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--limit", "1", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["units"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
