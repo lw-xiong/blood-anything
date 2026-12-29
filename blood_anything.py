@@ -2549,6 +2549,7 @@ def coverage_payload(project):
     percent = round((recorded_in_scan / total) * 100, 1) if total else (100.0 if recorded else 0.0)
     return {
         "project": str(project),
+        "schema": state.get("schema"),
         "discovered": total,
         "recorded": len(recorded),
         "recorded_in_scan": recorded_in_scan,
@@ -2562,6 +2563,8 @@ def coverage_payload(project):
 def cmd_coverage(args):
     project = Path(args.project).resolve()
     payload = coverage_payload(project)
+    if payload.get("schema") != SCHEMA:
+        print(f"warning: state schema {payload.get('schema')} is old; run `blood-anything transfuse {project} --refresh`", file=sys.stderr)
     threshold = getattr(args, "fail_under", None)
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
