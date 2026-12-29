@@ -2627,6 +2627,13 @@ def scan_lua_units(project):
     return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_lua_units(project)]
 
 
+def lua_samples_for(btype):
+    values = samples_for(btype)
+    if btype == "str":
+        return [value for value in values if value.isascii()]
+    return values
+
+
 def lua_groups_for_arity(arity):
     types = ["i64", "str", "bool", "f64"]
     list_types = ["list<i64>", "list<f64>", "list<str>", "list<bool>",
@@ -2635,7 +2642,7 @@ def lua_groups_for_arity(arity):
         return [{"types": [], "args": [[]]}]
     groups = []
     for btype in types + list_types:
-        lists = [samples_for(btype) for _ in range(arity)]
+        lists = [lua_samples_for(btype) for _ in range(arity)]
         combos = list(itertools.product(*lists))
         if len(combos) > 24:
             step = max(1, len(combos) // 24)
@@ -2645,7 +2652,7 @@ def lua_groups_for_arity(arity):
         for combo in itertools.product(types, repeat=arity):
             if len(set(combo)) == 1:
                 continue
-            lists = [samples_for(t)[:2] for t in combo]
+            lists = [lua_samples_for(t)[:2] for t in combo]
             mixed = list(itertools.product(*lists))
             if len(mixed) > 4:
                 mixed = mixed[:4]
@@ -6105,7 +6112,7 @@ def samples_for(btype):
     return {
         "i64": [0, 1, -1, 2, 10, 100],
         "f64": [0.0, 1.5, -2.5, 10.25],
-        "str": ["", "a", "hello", "a@b", "  padded  ", "Hello World"],
+        "str": ["", "a", "hello", "a@b", "  padded  ", "Hello World", "Café"],
         "bool": [True, False],
     }[btype]
 
