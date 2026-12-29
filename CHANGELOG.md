@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-29
+
+### feat: add built-in Go recording and drafting
+
+- Go source files are discovered, scanned, recorded through a generated `go test` harness, drafted with the Go parser, and gated without writing an adapter.
+
+### feat: add built-in C recording and drafting
+
+- C source files are discovered, scanned, recorded through a generated C harness, drafted with the existing C parser, and gated without writing an adapter.
+
+### feat: add built-in Rust recording and drafting
+
+- Rust source files are discovered, scanned, recorded through a generated `rustc` harness, drafted with the existing Rust parser, and gated without writing an adapter.
+
+### feat: add built-in Ruby recording and drafting
+
+- Ruby source files are discovered, scanned, recorded through a generated Ruby harness, drafted for simple expressions and `if`/`elsif`/`else` bodies, and gated without writing an adapter.
+
+### feat: add built-in C++ recording and drafting
+
+- C++ source files are discovered, scanned, recorded through the generated C++ harness, drafted with the existing C-family parser, and gated without writing an adapter.
+
+### feat: add built-in Java recording and drafting
+
+- Java classes with static scalar methods are discovered, scanned, recorded through a generated `javac` harness, drafted with the C-family parser, and gated without writing an adapter.
+
+### feat: draft Ruby while loops and local assignments
+
+- Ruby drafts now translate multi-statement bodies, local assignments, `while` loops, `break`/`continue`, and implicit final returns.
+
+### feat: add built-in Bash recording
+
+- Bash functions are discovered with argument arity inferred from `$N` usage and recorded through the shell harness as `str` arguments and `str` stdout results, without writing an adapter.
+
+### feat: record and draft Rust Vec arguments and results
+
+- Built-in Rust recording now supports one-level scalar `Vec<T>` arguments and return values, with `vec![...]` harness literals and JSON array results; scalar-returning Vec functions draft and gate.
+
+### feat: report built-in language toolchains in doctor
+
+- `doctor` now probes Python, JavaScript/TypeScript, Go, C, C++, Rust, Java, Ruby and Bash toolchains, includes a `toolchains` object in JSON output, and prints missing backends in human output.
+
+### feat: record and draft Rust string signatures
+
+- Built-in Rust discovery and recording now accept `String` and `&str` parameters and returns, with draft and gate support for simple string functions.
+
+### feat: record and draft C++ and Java string signatures
+
+- Built-in C++ discovery accepts `std::string` return types and parameters, and C++/Java string functions record through their harnesses, draft, and gate.
+
+### feat: record multi-file C++ and Java projects
+
+- C/C++ recording compiles sibling source files together (renaming each `main`), and Java recording passes `-sourcepath` so helper classes resolve during harness compilation.
+
+### feat: draft Ruby for ranges and times loops
+
+- Ruby drafts now translate `for i in 0...n`/`0..n`, `.times do |i|`, and `.each do |x|` loops, including nested `end` tracking in function extraction.
+
+### feat: add built-in Lua recording and drafting
+
+- Lua functions are discovered, scanned, recorded through a generated Lua harness with dynamic scalar probing, drafted for numeric/string expressions, conditionals, `while`, numeric `for`, and `local` assignments, and gated without writing an adapter.
+
+### feat: draft Go conversion calls and increment statements
+
+- Go drafts now translate `int64(...)` and related scalar conversion calls (with scalar identity casts) and standalone `++`/`--` statements, enabling real Go list/string functions to draft and gate.
+
+### feat: record Java array signatures
+
+- Java built-in recording now maps one-level scalar arrays (`long[]`, `double[]`, `boolean[]`, `String[]`) to Blood lists, passes array literals to the harness, and emits JSON array results.
+
+### feat: record and draft C++ vector signatures
+
+- Built-in C++ recording maps one-level scalar `std::vector<T>` arguments and returns to Blood lists, passes `std::vector<T>{...}` literals, emits JSON arrays, and drafts identity list functions with gate verification.
+
+### feat: draft C++ and Java range-for list loops
+
+- C-family drafts preprocess typed local declarations and enhanced `for (T x : xs)` loops into JavaScript-compatible forms, so C++ `std::vector<T>` and Java array sum/list functions draft and gate.
+
+### feat: record Ruby lists and maps and draft list loops
+
+- Ruby dynamic recording now probes one-level list and string-keyed map groups in addition to scalars, and Ruby `for`/`each` drafting handles list arguments and gate verification.
+
+### feat: record Lua table/list argument groups
+
+- Lua dynamic recording now probes one-level list and string-keyed map argument groups alongside scalars, and Lua drafts translate `#value` length expressions.
+
+### feat: draft Go map value range loops
+
+- Go drafts translate `for _, v := range m` over map arguments to Blood map `.values()` iteration, enabling map sum and map identity functions to draft and gate.
+
+### fix: translate Lua one-based indices in drafts
+
+- Lua drafts shift `xs[1]`/`xs[N]` indices to zero-based Blood list indices (`xs[0]`/`xs[N-1]`), so list functions with first-element access draft and gate.
+
+### feat: draft Lua numeric for loops with steps
+
+- Lua drafts now translate third-argument numeric `for` steps (including negative descending loops) into guarded Blood while loops with step updates.
+
+### feat: report toolchain availability with languages --check
+
+- `languages --check` adds per-backend `toolchain` and boolean `available` fields to JSON and prints availability in human output.
+
+
 ## [0.2.26] - 2026-12-29
 
 ### feat: refresh generated agent skill guidance
@@ -1908,7 +2011,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.26...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.27...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1937,3 +2040,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.24]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.24
 [0.2.25]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.25
 [0.2.26]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.26
+[0.2.27]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.27
