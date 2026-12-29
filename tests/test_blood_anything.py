@@ -8977,6 +8977,47 @@ else:
         for term in ("status", "--agent", "snippet", "mcp"):
             self.assertIn(term, docs)
 
+    @unittest.skipUnless(all(shutil.which(x) for x in ("rustc", "go", "cc")), "rust/go/c toolchains missing")
+    def test_bridge_generates_rust_and_go_bindings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef scale(x: float) -> float:\n    return x * 2.0\n")
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\npub fn app_scale(x: f64) -> f64 {\n    x * 2.0\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None)), 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            rust_path = Path(report["rust"])
+            go_path = Path(report["go"])
+            library_name = Path(report["library"]).name
+            self.assertTrue(rust_path.exists() and go_path.exists())
+            self.assertIn("pub fn app_add", rust_path.read_text())
+            self.assertIn("func AppAdd", go_path.read_text())
+            (project / "main.rs").write_text('#[path=".blood-anything/bridge.rs"] mod bridge;\nfn main(){ println!("{} {}", bridge::app_add(2,3), bridge::app_scale(1.5)); }\n')
+            build = subprocess.run(["rustc", "--edition", "2021", "main.rs", "-L", "native=.blood-anything", "-o", "rustbin"], cwd=project, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"))
+            run = subprocess.run([str(project / "rustbin")], cwd=project, capture_output=True, text=True, env=env)
+            self.assertEqual(run.stdout.strip(), "5 3")
+            gopath = project / "gohost"
+            (gopath / "bridge").mkdir(parents=True)
+            (gopath / "bridge/bridge.go").write_text(go_path.read_text())
+            (gopath / "bridge/bridge.h").write_text((project / ".blood-anything/bridge.h").read_text())
+            shutil.copy2(project / ".blood-anything" / library_name, gopath / "bridge" / library_name)
+            (gopath / "go.mod").write_text("module gohost\n\ngo 1.20\n")
+            (gopath / "main.go").write_text("package main\n\nimport (\n    \"fmt\"\n    \"gohost/bridge\"\n)\n\nfunc main() { fmt.Println(bridge.AppAdd(2, 3), bridge.AppScale(1.5)) }\n")
+            go_env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"))
+            go_run = subprocess.run(["go", "run", "."], cwd=gopath, capture_output=True, text=True, env=go_env)
+            self.assertEqual(go_run.returncode, 0, go_run.stderr)
+            self.assertEqual(go_run.stdout.strip(), "5 3")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
