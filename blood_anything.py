@@ -1255,6 +1255,12 @@ def cmd_next(args):
         payload["units"] = analyze["units"]
     elif getattr(args, "limit", None) is not None:
         payload["units"] = analyze["units"][:max(0, args.limit)]
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote next: {out_path}")
+            return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8656,6 +8662,7 @@ def main(argv=None):
     next_cmd.add_argument("--all", action="store_true", help="include all ranked units")
     next_cmd.add_argument("--limit", type=int, help="include at most this many ranked units")
     next_cmd.add_argument("--quiet", action="store_true", help="print only the next step line")
+    next_cmd.add_argument("--out", help="write next JSON to this path")
     next_cmd.add_argument("--json", action="store_true")
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
