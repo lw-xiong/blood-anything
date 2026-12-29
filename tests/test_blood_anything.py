@@ -6992,6 +6992,26 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:add", "app:clamp", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_builtin_lists_strings_convert_and_increment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func CountPos(xs []int64) int64 {\n\ttotal := int64(0)\n\tfor _, x := range xs {\n\t\tif x > 0 {\n\t\t\ttotal++\n\t\t}\n\t}\n\treturn total\n}\n\n"
+                "func Echo(s string) string {\n\treturn s\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:count_pos"]["arg_types"], ["list<i64>"])
+            self.assertEqual(state["units"]["app:echo"]["arg_types"], ["str"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_pos", "app:echo"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
