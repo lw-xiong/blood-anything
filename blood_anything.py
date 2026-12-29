@@ -659,6 +659,7 @@ def projects_payload(folder):
             "recorded": len((state or {}).get("units", {})),
             "skipped": len((state or {}).get("skipped") or {}),
             "mode": (state or {}).get("mode"),
+            "last_gate": (state or {}).get("last_gate"),
         })
     return {"folder": str(folder), "tool_version": __version__, "projects": rows}
 
