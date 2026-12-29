@@ -1866,6 +1866,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(empty[0]["result"], 0.0)
             self.assertEqual(empty[0]["result_type"], "f64")
 
+    def test_python_draft_translates_bool_conversions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def truthy(n: int) -> bool:\n"
+                "    return bool(n)\n\n"
+                "def nonzero(x: float) -> bool:\n"
+                "    return bool(x)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:nonzero", "app:truthy"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:nonzero", "app:truthy"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_variadic_min_max(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
