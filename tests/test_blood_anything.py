@@ -7712,6 +7712,22 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:ceil_it", "app:floor_it"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++"), "g++ not installed")
+    def test_cpp_builtin_std_min_max_abs_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text(
+                "#include <algorithm>\n\nlong long clamp2(long long x, long long lo, long long hi) {\n    return std::max(lo, std::min(x, hi));\n}\n\nlong long absv(long long x) {\n    return std::abs(x);\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:absv", "app:clamp2"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
