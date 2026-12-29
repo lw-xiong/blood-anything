@@ -8338,6 +8338,13 @@ def canary_payload(project, unit=None):
 def cmd_canary(args):
     project = Path(args.project).resolve()
     payload = canary_payload(project, getattr(args, "unit", None))
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote canary: {out_path}")
+        warnings_fail = getattr(args, "strict", False) and payload["summary"]["warnings"]
+        return 1 if payload["summary"]["errors"] or warnings_fail else 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -8553,6 +8560,7 @@ def main(argv=None):
     canary.add_argument("project")
     canary.add_argument("--unit", help="check only this unit key")
     canary.add_argument("--strict", action="store_true", help="exit 1 on weak but non-empty units")
+    canary.add_argument("--out", help="write canary JSON to this path")
     canary.add_argument("--json", action="store_true")
     verifier = sub.add_parser("verifier", help="verify state, port and test integrity")
     verifier.add_argument("project")
