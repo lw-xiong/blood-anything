@@ -10917,7 +10917,7 @@ class GoParser:
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
-                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith"}
+                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix"}
                 if name in binary and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "ReplaceAll" and len(args) == 3:
@@ -11316,6 +11316,11 @@ class RustParser:
                     return value
                 if tok == "String" and member == "new":
                     self.expect("(")
+                    self.expect(")")
+                    return ast.Constant(value="")
+                if tok == "String" and member == "with_capacity":
+                    self.expect("(")
+                    self.expression()
                     self.expect(")")
                     return ast.Constant(value="")
                 raise UnsupportedDraft(f"unsupported Rust {tok}::{member}")
