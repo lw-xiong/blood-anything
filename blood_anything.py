@@ -3801,6 +3801,25 @@ class PyTranslator:
             if (
                 isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Name)
+                and stmt.value.func.id == "sorted"
+                and len(stmt.value.args) == 1
+                and not stmt.value.keywords
+            ):
+                seq_code, seq_type = self.expr(stmt.value.args[0])
+                if isinstance(seq_type, str) and seq_type in ("list<i64>", "list<str>"):
+                    if name in self.declared and self.types.get(name) != seq_type:
+                        raise UnsupportedDraft("sorted assignment type mismatch")
+                    if name not in self.declared:
+                        self.declared.add(name)
+                        self.types[name] = seq_type
+                        return f"let {name} = {seq_code}.clone()\n{name}.sort()"
+                    temp = "sorted_tmp"
+                    while temp in self.types or temp in self.params:
+                        temp += "_"
+                    return f"let {temp} = {seq_code}.clone()\n{temp}.sort()\n{name} = {temp}"
+            if (
+                isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Name)
                 and stmt.value.func.id == "sum"
                 and len(stmt.value.args) == 1
                 and not stmt.value.keywords
