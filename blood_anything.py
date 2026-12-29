@@ -666,6 +666,52 @@ def cmd_projects(args):
     return 0
 
 
+def cmd_worth_it(args):
+    project = Path(args.project).resolve()
+    matched, total = profile_workload(project, args.workload, args.timeout)
+    if not matched:
+        raise SystemExit("worth-it: no project function matched the workload")
+    rows = []
+    for item in matched[: max(1, getattr(args, "limit", 5))]:
+        remaining = total - item["tottime"]
+        ceiling = round(total / remaining, 2) if remaining > 0 else None
+        unit = item["unit"]
+        rows.append({
+            "key": unit["key"],
+            "file": unit["file"],
+            "line": unit.get("line"),
+            "time_ms": round(item["tottime"] * 1000, 3),
+            "share_percent": round(item["tottime"] / total * 100, 1) if total else 0.0,
+            "ceiling_speedup": ceiling,
+        })
+    hot = rows[0]
+    target = getattr(args, "target", 1.5)
+    payload = {
+        "project": str(project),
+        "tool_version": __version__,
+        "workload": args.workload,
+        "target": target,
+        "hot_unit": hot["key"],
+        "hot_time_ms": hot["time_ms"],
+        "hot_share_percent": hot["share_percent"],
+        "project_time_ms": round(sum(item["tottime"] for item in matched) * 1000, 3),
+        "workload_time_ms": round(total * 1000, 3),
+        "ceiling_speedup": hot["ceiling_speedup"],
+        "meets_target": bool(hot["ceiling_speedup"] is not None and hot["ceiling_speedup"] >= target),
+        "candidates": rows,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    ceiling = "unbounded" if payload["ceiling_speedup"] is None else f"{payload['ceiling_speedup']}x"
+    print(f"hot unit: {payload['hot_unit']} ({payload['hot_time_ms']} ms, {payload['hot_share_percent']}% of project time)")
+    print(f"ceiling speedup if {payload['hot_unit']} becomes free: {ceiling}; target {target}x: {'met' if payload['meets_target'] else 'not met'}")
+    for row in rows:
+        row_ceiling = "unbounded" if row["ceiling_speedup"] is None else f"{row['ceiling_speedup']}x"
+        print(f"  {row['time_ms']:9.3f} ms  {row['share_percent']:5.1f}%  {row_ceiling:>10}  {row['key']}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -2091,7 +2137,7 @@ def stale_units(project, state):
     return stale
 
 
-def profile_hot_candidates(project, workload, timeout=60):
+def profile_workload(project, workload, timeout=60):
     if not workload:
         raise SystemExit("profile needs a workload command after --")
     interpreter = Path(workload[0]).name
@@ -2112,7 +2158,9 @@ def profile_hot_candidates(project, workload, timeout=60):
         profile_file.unlink(missing_ok=True)
     project_real = str(project.resolve())
     candidates = []
+    total_tottime = 0.0
     for (filename, _line, funcname), (_cc, _nc, tottime, _ct, _callers) in stats.stats.items():
+        total_tottime += tottime
         resolved = str(Path(filename).resolve())
         if not resolved.startswith(project_real + os.sep):
             continue
@@ -2125,6 +2173,11 @@ def profile_hot_candidates(project, workload, timeout=60):
             if (unit["func"] == funcname or unit.get("method") == funcname) and str((project / unit["file"]).resolve()) == filename:
                 matched.append({"unit": unit, "tottime": tottime, "func": funcname, "file": unit["file"]})
                 break
+    return matched, total_tottime
+
+
+def profile_hot_candidates(project, workload, timeout=60):
+    matched, _total = profile_workload(project, workload, timeout)
     return matched
 
 
@@ -6914,6 +6967,13 @@ def main(argv=None):
     projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
     projects.add_argument("folder")
     projects.add_argument("--json", action="store_true")
+    worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
+    worth_it.add_argument("project")
+    worth_it.add_argument("--timeout", type=float, default=60)
+    worth_it.add_argument("--target", type=float, default=1.5)
+    worth_it.add_argument("--limit", type=int, default=5)
+    worth_it.add_argument("--json", action="store_true")
+    worth_it.add_argument("workload", nargs="*")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6968,6 +7028,8 @@ def main(argv=None):
         return cmd_report(args)
     if args.command == "projects":
         return cmd_projects(args)
+    if args.command == "worth-it":
+        return cmd_worth_it(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
