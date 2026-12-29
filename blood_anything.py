@@ -3443,7 +3443,12 @@ class PyTranslator:
             inner = parts[0][1]
             if inner.startswith("list<") or any(btype != inner for _, btype in parts):
                 raise UnsupportedDraft("unsupported list element types")
-            return "[" + ", ".join(code for code, _ in parts) + "]", f"list<{inner}>"
+            codes = []
+            for (code, _btype), element in zip(parts, node.elts):
+                if inner == "str" and not isinstance(element, ast.Constant):
+                    code = f"{code}.clone()"
+                codes.append(code)
+            return "[" + ", ".join(codes) + "]", f"list<{inner}>"
         if isinstance(node, ast.Tuple):
             if len(node.elts) < 2:
                 raise UnsupportedDraft("tuple literals need at least two elements")
