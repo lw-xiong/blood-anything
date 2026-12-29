@@ -7859,6 +7859,23 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:parts"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_builtin_iter_loops_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text(
+                "fn sum_vec(xs: Vec<i64>) -> i64 {\n    let mut total = 0;\n    for x in xs.iter() {\n        total += x;\n    }\n    total\n}\n\n"
+                "fn sum_into(xs: Vec<i64>) -> i64 {\n    let mut total = 0;\n    for x in xs.into_iter() {\n        total += x;\n    }\n    total\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:sum_into", "app:sum_vec"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
