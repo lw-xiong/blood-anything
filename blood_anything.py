@@ -1406,6 +1406,9 @@ def cmd_scan(args):
     exclude = getattr(args, "exclude", None)
     if include or exclude:
         units = [unit for unit in units if (not include or include in f"{unit['key']} {unit.get('file') or ''}") and not (exclude and exclude in f"{unit['key']} {unit.get('file') or ''}")]
+    language = getattr(args, "language", None)
+    if language:
+        units = [unit for unit in units if unit.get("language") == language]
     limit = getattr(args, "limit", None)
     if limit is not None:
         units = units[:max(0, limit)]
@@ -8106,6 +8109,7 @@ def main(argv=None):
     scan.add_argument("--exclude", help="drop units whose key or file contains this text")
     scan.add_argument("--summary", action="store_true", help="print counts by language instead of each unit")
     scan.add_argument("--limit", type=int, help="show at most this many units")
+    scan.add_argument("--language", help="keep only units in this language")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
