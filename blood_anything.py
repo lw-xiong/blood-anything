@@ -3236,6 +3236,14 @@ class PyTranslator:
             if name == "abs" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code, btype = args[0]
                 return f"(if {code} < 0 {{ (-{code}) }} else {{ {code} }})", btype
+            if name in ("floor", "ceil") and len(args) == 1:
+                if args[0][1] == "i64":
+                    return args[0][0], "i64"
+                if args[0][1] == "f64":
+                    return f"({args[0][0]}.{name}().to_i64())", "i64"
+            if name == "sqrt" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
+                return f"({code}.sqrt())", "f64"
             if name in ("min", "max") and len(args) == 2 and args[0][1] == args[1][1] and args[0][1] in ("i64", "f64", "str"):
                 op = "<" if name == "min" else ">"
                 return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
@@ -4003,7 +4011,7 @@ class JsParser:
             if tok == "Math":
                 self.expect(".")
                 kind2, op = self.next()
-                if kind2 != "id" or op not in ("abs", "min", "max"):
+                if kind2 != "id" or op not in ("abs", "min", "max", "floor", "ceil", "sqrt"):
                     raise UnsupportedDraft(f"unsupported Math.{op}")
                 values = self.args()
                 return ast.Call(func=ast.Name(id=op, ctx=ast.Load()), args=values, keywords=[])
