@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.33] - 2026-12-29
+
+### feat: draft Java String.concat
+
+- Java drafts translate `s.concat(t)` into Blood string concatenation.
+
+### feat: filter coverage by language
+
+- `coverage --language <backend>` and MCP `coverage` filter units, files, counts and percents to one backend.
+
+### feat: filter report by language
+
+- `report --language <backend>` and MCP `report` filter unit rows and recompute summary counts.
+
+### feat: expose coverage modes through MCP
+
+- MCP `coverage` accepts `stale`, `missing`, `skipped`, `recorded` and `files` boolean modes.
+
+### feat: add MCP report options
+
+- MCP `report` accepts `language` and `no_units`; report CLI accepts `--language`.
+
+### feat: add language filter to analyze CLI
+
+- `analyze --language <backend>` filters ranked units by language.
+
+### feat: add filters to MCP analyze
+
+- MCP `analyze` accepts `language`, `status`, `ready`, `limit` and `summary_only`.
+
+### feat: add language filter to next CLI
+
+- `next --language <backend>` selects the top-ranked unit from that backend.
+
+### feat: add options to MCP next
+
+- MCP `next` accepts `language`, `all` and `limit` arguments.
+
+### feat: add language filter to status CLI
+
+- `status --language <backend>` filters rows and summary counts to one backend.
+
+### feat: add language filter to MCP status
+
+- MCP `status` accepts `language` and returns matching rows/summary.
+
+### feat: add status filter to report CLI
+
+- `report --status <status>` filters rows and recomputes summary counts.
+
+### feat: add status filter to MCP report
+
+- MCP `report` accepts `status`.
+
+### feat: add status filter to next CLI
+
+- `next --status <status>` selects the top-ranked unit with that status.
+
+### feat: add status filter to MCP next
+
+- MCP `next` accepts `status`.
+
+### feat: add language filter to draft CLI
+
+- `draft <project> --language <backend>` drafts only stubs from that backend.
+
+### feat: add language filter to MCP draft
+
+- MCP `draft` accepts `language`.
+
+### feat: add language filter to bridge CLI
+
+- `bridge --language <backend>` exports only matching backend units.
+
+### feat: add language filter to MCP bridge
+
+- MCP `bridge` accepts `language`.
+
+### fix: repair README hero assets and remove duplicate tagline
+
+- Rebuilt `banner.gif` and `banner.mp4` as valid 12-frame animations from `banner-still.svg` and removed the duplicated tagline in `README.md`.
+
+### feat: draft Rust str::repeat
+
+- Rust drafts translate `.repeat(n)` into Blood string repetition; integer literals get explicit i64 suffixes in repeat expressions.
+
+### feat: draft Java String.repeat
+
+- Java drafts translate `s.repeat(n)` into Blood string repetition.
+
+### feat: add filters to MCP projects tool
+
+- MCP `projects` accepts `filter`, `sort`, `limit`, `language`, `min_units` and `summary`.
+
+### feat: add flags to MCP history tool
+
+- MCP `history` accepts `reverse`, `latest` and `count` alongside `limit`.
+
+### feat: add filters to MCP cases tool
+
+- MCP `cases` accepts `errors`, `limit`, `search`, `sort`, `result_type` and `summary_only`.
+
+
 ## [0.2.32] - 2026-12-29
 
 ### feat: add sort option to scan CLI
@@ -2531,7 +2634,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.32...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.33...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2566,3 +2669,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.30]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.30
 [0.2.31]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.31
 [0.2.32]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.32
+[0.2.33]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.33
