@@ -3606,6 +3606,8 @@ class PyTranslator:
                 raise UnsupportedDraft(f"unsupported map method {method}")
             if isinstance(recv_type, str) and recv_type.startswith("list<") and recv_type.endswith(">"):
                 method = node.func.attr
+                if method == "copy" and not node.args and not node.keywords:
+                    return f"{recv_code}.clone()", recv_type
                 if method == "contains" and len(node.args) == 1:
                     arg_code, arg_type = self.expr(node.args[0])
                     inner = recv_type[5:-1]
