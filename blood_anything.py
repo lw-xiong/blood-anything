@@ -3251,6 +3251,24 @@ class PyTranslator:
         chunks.append(("expr", code))
 
     def call(self, node):
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "math"
+            and "math" not in self.types
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            method = node.func.attr
+            code, btype = self.expr(node.args[0])
+            if method in ("floor", "ceil") and btype in ("i64", "f64"):
+                if btype == "i64":
+                    return code, "i64"
+                return f"({code}.{method}().to_i64())", "i64"
+            if method == "sqrt" and btype in ("i64", "f64"):
+                value = code if btype == "f64" else f"({code}.to_f64())"
+                return f"({value}.sqrt())", "f64"
+            raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
