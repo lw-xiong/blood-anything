@@ -11348,6 +11348,11 @@ def cmd_snippet(args):
             "blood": port_text,
             "tool_version": __version__,
         }
+        if getattr(args, "gate", False):
+            gate_out = io.StringIO()
+            with contextlib.redirect_stdout(gate_out):
+                gate_rc = run_gate(project, load_state(project), timeout=getattr(args, "timeout", 60), held_out=4, seed=0)
+            payload["gate"] = {"passed": gate_rc == 0, "output": gate_out.getvalue().strip()}
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -11355,6 +11360,10 @@ def cmd_snippet(args):
         print(payload["blood"])
         for key, reason in payload["skipped"].items():
             print(f"skipped {key}: {reason}")
+        if "gate" in payload:
+            print(payload["gate"]["output"])
+    if payload.get("gate") and not payload["gate"]["passed"]:
+        return 1
     return 0
 
 
@@ -12140,6 +12149,7 @@ def main(argv=None):
     snippet = sub.add_parser("snippet", help="record and draft a function pasted on stdin")
     snippet.add_argument("--language", required=True, choices=sorted(SNIPPET_FILES), help="source language")
     snippet.add_argument("--timeout", type=float, default=60)
+    snippet.add_argument("--gate", action="store_true", help="run the verification gate on the temporary project")
     snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
