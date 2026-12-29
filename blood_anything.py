@@ -4019,6 +4019,29 @@ description: Move code from any language into Blood with verified recordings and
 def cmd_setup(args):
     project = Path(args.project).resolve()
     skill_path = project / ".agents/skills/blood-anything/SKILL.md"
+    if getattr(args, "check", False):
+        issues = []
+        if not skill_path.exists():
+            issues.append(f"skill missing: {skill_path}")
+        elif skill_path.read_text() != SETUP_SKILL:
+            issues.append(f"skill differs from current template: {skill_path}")
+        mcp_path = project / ".mcp.json"
+        expected = {"command": "blood-anything", "args": ["mcp"]}
+        if not mcp_path.exists():
+            issues.append(f"mcp config missing: {mcp_path}")
+        else:
+            try:
+                data = json.loads(mcp_path.read_text())
+            except json.JSONDecodeError:
+                issues.append(f"mcp config is not valid JSON: {mcp_path}")
+            else:
+                if (data.get("mcpServers") or {}).get("blood-anything") != expected:
+                    issues.append(f"mcp config differs: {mcp_path}")
+        for issue in issues:
+            print(f"setup check: {issue}")
+        if not issues:
+            print("setup check: ok")
+        return 1 if issues else 0
     if not skill_path.exists():
         write_text(skill_path, SETUP_SKILL)
         print(f"wrote {skill_path}")
@@ -8290,6 +8313,7 @@ def main(argv=None):
     setup = sub.add_parser("setup", aliases=["setup-agent", "init"], help="install the agent skill and print MCP config (init writes .mcp.json)")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
+    setup.add_argument("--check", action="store_true", help="exit 1 when the skill or MCP config is missing or stale")
     analyze = sub.add_parser("analyze", aliases=["plan"], help="rank candidate functions into a migration plan")
     analyze.add_argument("project")
     analyze.add_argument("--adapter", help="adapter command for other languages")
