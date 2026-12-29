@@ -3715,6 +3715,28 @@ class PyTranslator:
             self.declared.add(name)
             self.types[name] = btype
             return f"let {name}: {blood_type(btype)} = {code}"
+        if (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Subscript)
+            and isinstance(stmt.targets[0].value, ast.Name)
+            and not isinstance(stmt.targets[0].slice, ast.Slice)
+        ):
+            name = stmt.targets[0].value.id
+            map_type = self.types.get(name)
+            if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
+                inner = map_type[9:-1]
+                key_code, key_type = self.expr(stmt.targets[0].slice)
+                if key_type != "str":
+                    raise UnsupportedDraft("map key must be str")
+                value_code, value_type = self.expr(stmt.value)
+                if value_type != inner:
+                    raise UnsupportedDraft("map item type mismatch")
+                if not isinstance(stmt.targets[0].slice, ast.Constant):
+                    key_code = f"{key_code}.clone()"
+                if inner == "str" and not isinstance(stmt.value, ast.Constant):
+                    value_code = f"{value_code}.clone()"
+                return f"{name}.insert({key_code}, {value_code})"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
             if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
