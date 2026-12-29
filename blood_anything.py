@@ -2421,7 +2421,15 @@ def cmd_status(args):
         if not getattr(args, "json", False):
             print(f"{mark:7} {key} ({len(info.get('records', []))} cases, {len(info.get('errors', []))} errors, {info.get('return_type')})")
     if getattr(args, "json", False):
-        print(json.dumps({"schema": state.get("schema"), "stale": sorted(stale), "units": rows}, indent=2, sort_keys=True))
+        print(json.dumps({
+            "project": str(project),
+            "tool_version": __version__,
+            "backend_version": BLOOD_BACKEND_VERSION,
+            "schema": state.get("schema"),
+            "compiler": state.get("compiler"),
+            "stale": sorted(stale),
+            "units": rows,
+        }, indent=2, sort_keys=True))
     return 0
 
 
