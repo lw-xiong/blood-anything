@@ -7055,6 +7055,28 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:echo_vec"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++") and shutil.which("javac") and shutil.which("java"), "g++/JDK not installed")
+    def test_cpp_and_java_range_for_list_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text(
+                "#include <vector>\n\nlong long sum_vec(const std::vector<long long>& xs) {\n    long long total = 0;\n    for (long long x : xs) {\n        total += x;\n    }\n    return total;\n}\n\n"
+                "std::vector<long long> echo_vec(const std::vector<long long>& xs) {\n    return xs;\n}\n"
+            )
+            (project / "App.java").write_text(
+                "public class App {\n"
+                "    public static long sum(long[] xs) {\n        long total = 0;\n        for (long x : xs) {\n            total += x;\n        }\n        return total;\n    }\n\n"
+                "    public static long[] echoList(long[] xs) {\n        return xs;\n    }\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["App:echoList", "App:sum", "app:echo_vec", "app:sum_vec"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
