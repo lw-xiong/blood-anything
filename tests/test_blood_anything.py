@@ -7012,6 +7012,27 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_pos", "app:echo"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
+    def test_java_builtin_arrays_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text(
+                "public class App {\n"
+                "    public static long sum(long[] xs) {\n        long total = 0;\n        for (long x : xs) total += x;\n        return total;\n    }\n\n"
+                "    public static long[] echoList(long[] xs) {\n        return xs;\n    }\n}\n"
+            )
+            units = ba.discover_java_units(project)
+            self.assertEqual([(u["key"], u["arg_types"], u["return_type"]) for u in units],
+                             [("App:sum", ["list<i64>"], "i64"), ("App:echoList", ["list<i64>"], "list<i64>")])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            sum_unit = state["units"]["App:sum"]
+            echo_unit = state["units"]["App:echoList"]
+            self.assertEqual(sum_unit["arg_types"], ["list<i64>"])
+            self.assertEqual(echo_unit["return_type"], "list<i64>")
+            self.assertTrue(any(record["result"] == [1, 0] for record in echo_unit["records"]))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
