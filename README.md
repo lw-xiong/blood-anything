@@ -218,7 +218,7 @@ blood-anything gate examples/godemo
 - **C/C++/Java**: sibling sources in the same directory compile together so helper functions and classes resolve during recording.
 - C++ built-in recording supports one-level scalar `std::vector<T>` signatures as Blood lists.
 - C++ and Java drafts translate typed local declarations and range-for loops over vector/array parameters.
-- Lua recording probes scalar, one-level list, and map groups; Lua drafts translate `#xs` as list length and shift one-based list indices to zero-based Blood indices.
+- Lua recording probes scalar, one-level list, and map groups; Lua drafts translate `#xs` as list length and shift one-based list indices to zero-based Blood indices. Numeric `for` steps are drafted as guarded while loops.
 - Java built-in recording supports one-level scalar array signatures (`long[]`, `double[]`, `boolean[]`, `String[]`) as Blood lists.
 - **Rust**: `.rs` modules with scalar, `String`/`&str`, and one-level scalar `Vec<T>` signatures are discovered, scanned, recorded through a generated `rustc` harness, drafted for supported functions, and gated. `Vec<T>` arguments/returns record as Blood lists.
 - **Benchmark**: `bench` compiles a temporary Blood binary and compares process time against the original backend (Python, Node or adapter). Times and speedup include process startup; for Python and Node, `original_startup_ms` shows how long loading the module takes without the call. `--all` benches every ported success-only unit and returns a JSON array. Map arguments are constructed with `Map.new` before invocation.
