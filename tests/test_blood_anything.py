@@ -683,6 +683,19 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["confidence", str(project)]), 0)
             self.assertIn("confidence: unverified", buf.getvalue())
 
+    def test_rules_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "rule one"]), 0)
+                self.assertEqual(ba.main(["rules", str(project), "--add", "rule two"]), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["rules", str(project), "--remove", "rule one", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["removed"], "rule one")
+            self.assertEqual(payload["rules"], ["rule two"])
+
     def test_rules_command_add_and_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
