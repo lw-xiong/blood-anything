@@ -660,6 +660,24 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_explain_command_topics_and_errors(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain"]), 0)
+        self.assertIn("stale_recordings", buf.getvalue())
+        self.assertIn("ownership", buf.getvalue())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "stale_recordings", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["tool_version"], ba.__version__)
+        self.assertEqual(payload["topic"], "stale_recordings")
+        self.assertIn("--refresh", payload["text"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "nope"]), 1)
+        self.assertIn("unknown topic", buf.getvalue())
+
     def test_contract_command_prints_digest_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
