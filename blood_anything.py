@@ -1799,7 +1799,7 @@ def find_ruby_function(project, info):
             body_lines.append(stripped)
             continue
         word = stripped.split()[0]
-        if word in ("def", "class", "module", "case", "begin") or re.match(r"^(if|unless|while|until)\b", stripped) or stripped.endswith(" do") or " do |" in stripped:
+        if word in ("def", "class", "module", "case", "begin", "for") or re.match(r"^(if|unless|while|until)\b", stripped) or stripped.endswith(" do") or " do |" in stripped:
             depth += 1
         elif word == "end":
             depth -= 1
@@ -1851,6 +1851,37 @@ def ruby_parse_lines(lines, i=0, stop=None):
             if i < len(lines) and lines[i].strip() == "end":
                 i += 1
             nodes.append(("if", [("!(" + cond + ")", body)], else_body))
+        elif re.match(r"^.+?\.times\s+do\s+\|[^|]+\|$", line):
+            match = re.match(r"^(.+?)\.times\s+do\s+\|([^|]+)\|$", line)
+            expr, var = match.group(1).strip(), match.group(2).strip()
+            i += 1
+            body, i = ruby_parse_lines(lines, i, {"end"})
+            if i < len(lines) and lines[i].strip() == "end":
+                i += 1
+            nodes.append(("for_range", var, "0", expr, False, body))
+        elif re.match(r"^.+?\.each\s+do\s+\|[^|]+\|$", line):
+            match = re.match(r"^(.+?)\.each\s+do\s+\|([^|]+)\|$", line)
+            expr, var = match.group(1).strip(), match.group(2).strip()
+            i += 1
+            body, i = ruby_parse_lines(lines, i, {"end"})
+            if i < len(lines) and lines[i].strip() == "end":
+                i += 1
+            nodes.append(("for_each", var, expr, body))
+        elif word == "for":
+            match = re.match(r"^for\s+([A-Za-z_]\w*)\s+in\s+(.+)$", line)
+            if not match:
+                i += 1
+                continue
+            var, expr = match.group(1), match.group(2).strip()
+            range_match = re.match(r"^(.+?)(\.\.\.|\.\.)(.+)$", expr)
+            i += 1
+            body, i = ruby_parse_lines(lines, i, {"end"})
+            if i < len(lines) and lines[i].strip() == "end":
+                i += 1
+            if range_match:
+                nodes.append(("for_range", var, range_match.group(1).strip(), range_match.group(3).strip(), range_match.group(2) == "..", body))
+            else:
+                nodes.append(("for_each", var, expr, body))
         elif word == "while":
             cond = line[5:].strip()
             i += 1
@@ -1887,6 +1918,15 @@ def ruby_render_nodes(nodes, params, declared, return_last):
         elif kind == "while":
             body_js = ruby_render_nodes(node[2], params, declared, False)
             parts.append(f"while ({node[1]}) {{ {body_js} }}")
+        elif kind == "for_range":
+            _, var, start, stop, inclusive, body = node
+            body_js = ruby_render_nodes(body, params, declared, False)
+            op = "<=" if inclusive else "<"
+            parts.append(f"for (let {var} = {start}; {var} {op} {stop}; {var}++) {{ {body_js} }}")
+        elif kind == "for_each":
+            _, var, expr, body = node
+            body_js = ruby_render_nodes(body, params, declared, False)
+            parts.append(f"for (const {var} of {expr}) {{ {body_js} }}")
         elif kind == "return":
             parts.append("return " + node[1] + ";")
         elif kind == "jump":
