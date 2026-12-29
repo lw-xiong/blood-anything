@@ -571,6 +571,31 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["ci", str(project), "--write", "--force"]), 0)
             self.assertIn("blood-anything gate .", target.read_text())
 
+    def test_report_command_markdown_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project)]), 0)
+            markdown = buf.getvalue()
+            self.assertIn("# Blood Anything report:", markdown)
+            self.assertIn("app:add", markdown)
+            self.assertIn("Last gate: not run", markdown)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["summary"]["stubs"], 1)
+            self.assertEqual(payload["coverage"]["percent"], 100.0)
+            out = project / "REPORT.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
+            self.assertIn("app:add", out.read_text())
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
