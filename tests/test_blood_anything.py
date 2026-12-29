@@ -1584,6 +1584,35 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:bang"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_map_items_iteration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sum_pairs(m: dict[str, int]) -> int:\n"
+                "    total = 0\n"
+                "    for k, v in m.items():\n"
+                "        total += v + 1\n"
+                "    return total\n\n"
+                "def count_long(m: dict[str, int]) -> int:\n"
+                "    count = 0\n"
+                "    for k, v in m.items():\n"
+                "        if len(k) > 1:\n"
+                "            count += v\n"
+                "    return count\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:count_long", "app:sum_pairs"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_long", "app:sum_pairs"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_map_keys_and_values_calls(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
