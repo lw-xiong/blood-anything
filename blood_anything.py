@@ -8205,6 +8205,11 @@ def cmd_obligations(args):
         empty = [row["unit"] for row in payload["obligations"] if not row["requires"] and not row["ensures"]]
         payload["check"] = {"ok": not missing and not empty, "missing_units": missing, "empty": empty}
         code = 0 if payload["check"]["ok"] else 1
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote obligations: {out_path}")
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return code
@@ -8594,6 +8599,7 @@ def main(argv=None):
     obligations.add_argument("project")
     obligations.add_argument("--check", action="store_true", help="fail when a contract names a unit not in state or has no clauses")
     obligations.add_argument("--filter", help="keep only units whose key contains this text")
+    obligations.add_argument("--out", help="write obligations JSON to this path")
     obligations.add_argument("--json", action="store_true")
     log = sub.add_parser("log", help="print recent migration events from state")
     log.add_argument("project")
