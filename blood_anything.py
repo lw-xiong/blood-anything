@@ -3128,7 +3128,7 @@ MCP_TOOLS = [
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
-    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -3187,7 +3187,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "coverage":
         return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True))
     if name == "draft":
-        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False))
+        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), dry_run=bool(arguments.get("dry_run", False))))
     if name == "mutate":
         return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), json=True))
     if name == "bridge":
@@ -5220,9 +5220,15 @@ def cmd_draft(args):
         print("draft failed: blood/port.blood missing")
         return 1
     port_text = port_path.read_text()
+    selected = getattr(args, "only", None)
+    if selected and selected not in state["units"]:
+        print(f"draft failed: unknown unit {selected}")
+        return 1
     drafted = []
     skipped = []
     for key in sorted(state["units"]):
+        if selected and key != selected:
+            continue
         info = state["units"][key]
         block = extract_function(port_text, info["blood_fn"])
         if block is None:
@@ -5598,6 +5604,7 @@ def main(argv=None):
     draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
     draft.add_argument("project")
     draft.add_argument("--dry-run", action="store_true")
+    draft.add_argument("--only", help="draft only this unit key (module:func)")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
     mutate.add_argument("project")
