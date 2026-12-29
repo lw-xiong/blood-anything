@@ -7401,6 +7401,10 @@ def context_payload(project):
             "ported": key not in unported,
             "stale": key in stale,
         }
+    by_language = {}
+    for info in state["units"].values():
+        backend = info.get("backend", "python")
+        by_language[backend] = by_language.get(backend, 0) + 1
     return {
         "project": str(project),
         "schema": state.get("schema"),
@@ -7419,6 +7423,7 @@ def context_payload(project):
         "skipped": state.get("skipped") or {},
         "confidence": confidence_payload(project)["level"],
         "rules": load_rules(project),
+        "by_language": dict(sorted(by_language.items())),
         "units": units,
     }
 

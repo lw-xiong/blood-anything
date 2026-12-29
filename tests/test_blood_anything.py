@@ -8020,6 +8020,14 @@ else:
             self.assertEqual(ba.main(["explain", "snippet"]), 0)
         self.assertIn("Pasted snippets", buf.getvalue())
 
+    def test_context_includes_by_language(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None))
+            self.assertEqual(ba.context_payload(project)["by_language"], {"python": 1})
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
