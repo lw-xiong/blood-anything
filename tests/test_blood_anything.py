@@ -535,7 +535,9 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_scan(argparse.Namespace(project=str(project), adapter=None, json=True)), 0)
-            self.assertEqual(len(json.loads(buf.getvalue())["units"]), len(units))
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(len(payload["units"]), len(units))
 
     def test_gate_json_report(self):
         with tempfile.TemporaryDirectory() as tmp:
