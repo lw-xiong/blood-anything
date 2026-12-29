@@ -61,3 +61,6 @@ Blood Anything discovers Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby,
 
 
 For a compact machine handoff, run `blood-anything status <project> --agent`: it prints one line of JSON with summary counts, port/test/state paths, unported keys, skipped reasons and the suggested next command.
+
+
+The generated skill recommends `status <project> --agent` as the compact handoff payload alongside `context`.
