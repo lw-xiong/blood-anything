@@ -7130,6 +7130,22 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:echo_map", "app:sum_map"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("lua") or shutil.which("lua5.4") or shutil.which("lua5.3"), "lua not installed")
+    def test_lua_draft_translates_one_based_indices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.lua").write_text(
+                "function first_len(xs)\n  if #xs == 0 then\n    return 0\n  end\n  return #xs + xs[1]\nend\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:first_len"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
