@@ -5914,6 +5914,15 @@ else:
             payload = json.loads(text)
             self.assertIn("unrecorded", [item["code"] for item in payload["findings"]])
 
+    def test_mcp_obligations_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".blood-anything").mkdir()
+            (project / ".blood-anything/contracts.json").write_text(json.dumps({"app:f": {"requires": ["x >= 0"]}}))
+            text, failed = ba.mcp_tool_call("obligations", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            self.assertEqual(json.loads(text)["obligations"][0]["requires"], ["x >= 0"])
+
     def test_mcp_confidence_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
