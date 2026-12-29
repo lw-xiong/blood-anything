@@ -557,6 +557,72 @@ def cmd_ci(args):
     return 0
 
 
+def report_payload(project):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("report failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    analyze = analyze_payload(project)
+    coverage = coverage_payload(project)
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "mode": state.get("mode"),
+        "schema": state.get("schema"),
+        "summary": analyze["summary"],
+        "coverage": {
+            "percent": coverage["percent"],
+            "discovered": coverage["discovered"],
+            "recorded": coverage["recorded"],
+            "recorded_in_scan": coverage["recorded_in_scan"],
+        },
+        "last_gate": state.get("last_gate"),
+        "skipped": coverage["skipped"],
+        "units": analyze["units"],
+    }
+
+
+def report_markdown(payload):
+    summary = payload["summary"]
+    coverage = payload["coverage"]
+    lines = [
+        f"# Blood Anything report: {payload['project']}",
+        "",
+        f"- Tool: blood-anything {payload['tool_version']} (schema {payload['schema']})",
+        f"- Mode: {payload['mode'] or 'unknown'}",
+        f"- Units: {summary['total']} total, {summary['ported']} ported, {summary['stubs']} stubs, {summary['stale']} stale, {summary['unrecorded']} unrecorded, {summary['skipped']} skipped",
+        f"- Coverage: {coverage['percent']}% ({coverage['recorded_in_scan']}/{coverage['discovered']} discovered units recorded; {coverage['recorded']} total recorded)",
+    ]
+    gate = payload.get("last_gate")
+    if gate:
+        lines.append(f"- Last gate: {gate.get('tests') or 'passed'} (seed {gate.get('seed')}, held-out {gate.get('held_out')})")
+    else:
+        lines.append("- Last gate: not run")
+    lines += ["", "| Status | Readiness | Unit | Location | Cases | Errors | Reason |", "| --- | --- | --- | --- | ---: | ---: | --- |"]
+    for row in payload["units"]:
+        location = f"{row['file']}:{row['line']}" if row.get("file") else ""
+        lines.append(f"| {row['status']} | {row['readiness']} | `{row['key']}` | {location} | {row['cases']} | {row['errors']} | {row.get('reason') or ''} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def cmd_report(args):
+    project = Path(args.project).resolve()
+    payload = report_payload(project)
+    if getattr(args, "json", False):
+        text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    else:
+        text = report_markdown(payload)
+    out = getattr(args, "out", None)
+    if out:
+        target = Path(out).resolve()
+        write_text(target, text)
+        print(f"wrote {target}")
+        return 0
+    sys.stdout.write(text)
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -6798,6 +6864,10 @@ def main(argv=None):
     ci.add_argument("project")
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
+    report = sub.add_parser("report", help="print a Markdown or JSON migration report")
+    report.add_argument("project")
+    report.add_argument("--json", action="store_true")
+    report.add_argument("--out", help="write the report to this path")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6848,6 +6918,8 @@ def main(argv=None):
         return cmd_profile(args)
     if args.command == "ci":
         return cmd_ci(args)
+    if args.command == "report":
+        return cmd_report(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
