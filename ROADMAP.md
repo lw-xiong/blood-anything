@@ -4,7 +4,7 @@ Blood Anything supports twelve built-in backends — Python, JavaScript, TypeScr
 
 ## Next
 
-- Record class constructors with required arguments and capture instance state transitions.
+- [x] Record class constructors with required arguments and capture instance state transitions.
 - Support runtime `None` values and `None` defaults, nested collections and non-string map keys.
 - [x] Record variadic parameters and test default values as omitted calls (`*args`, `**kwargs`, Blood default params).
 - [x] Bridge map and string-list signatures; generated Python, C, Rust and Go host bindings.

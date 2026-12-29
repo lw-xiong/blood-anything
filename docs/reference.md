@@ -214,3 +214,5 @@ WebAssembly checks: `gate --wasm` and `upgrade --wasm` (and MCP `wasm: true`) bu
 Bridge bindings now generate `bridge.py`, `bridge.h`, `bridge.rs` and `bridge.go`; Rust and Go wrappers cover scalar i64/f64/bool exports.
 
 Python recorder supports `*args` (`Vec<T>`), `**kwargs` (`Map<str, T>`), and scalar default parameters; defaulted functions generate omitted-call test cases and Blood signatures keep the defaults.
+
+Class instance methods include required/defaulted constructor parameters before method parameters; instance snapshot changes are recorded under `state_transitions` in state units.
