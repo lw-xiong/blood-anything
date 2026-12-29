@@ -2139,6 +2139,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:high3", "app:low3"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_clones_indexed_strings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def first_word(text: str) -> str:\n"
+                "    parts = text.split(\",\")\n"
+                "    return parts[0]\n\n"
+                "def second(xs: list[str]) -> str:\n"
+                "    if len(xs) == 0:\n"
+                "        return \"\"\n"
+                "    return xs[0]\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:first_word", "app:second"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:first_word", "app:second"])
+            self.assertIn("parts[0u64].clone()", (project / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_skips_negative_list_indexes(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
