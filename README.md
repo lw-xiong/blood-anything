@@ -196,7 +196,7 @@ blood-anything gate examples/godemo
 
 A permanent regression corpus lives under `corpus/` (arithmetic with tuples and lists, recorded exceptions, string-keyed maps and class methods) and is gated by `tests/test_corpus.py`; semantic tests cover integer boundaries, floats, strings, lists, maps and exceptions. Every `gate` checks the installed Blood compiler version against the supported range (0.0.x, >= 0.0.24, tested 0.0.24 through 0.0.26) and records compiler and backend provenance in `.blood-anything/state.json`; a passing gate also snapshots the last good port and tests under `.blood-anything/last-good/`.
 
-Not yet: constructors with required arguments, nested collections and non-string map keys, optional values, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
+Not yet: constructors with required arguments, nested collections and non-string map keys, runtime `None` values, async functions, string APIs in drafts, bridges for maps or string lists, generated bindings beyond Python and C/C++ hosts, and complex TypeScript syntax. See [ROADMAP.md](ROADMAP.md).
 
 ## Compared with other tools
 
