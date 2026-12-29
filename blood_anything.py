@@ -4033,6 +4033,10 @@ def cmd_coverage(args):
     if threshold is not None and payload["percent"] < threshold:
         print(f"coverage failed: {payload['percent']}% is below required {threshold}%", file=sys.stderr)
         return 1
+    minimum = getattr(args, "min_recorded", None)
+    if minimum is not None and payload["recorded_in_scan"] < minimum:
+        print(f"coverage failed: {payload['recorded_in_scan']} recorded units is below required {minimum}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -8391,6 +8395,7 @@ def main(argv=None):
     coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
     coverage.add_argument("project")
     coverage.add_argument("--fail-under", type=float, default=None)
+    coverage.add_argument("--min-recorded", type=int, default=None, help="exit 1 when fewer than this many discovered units are recorded")
     coverage.add_argument("--stale", action="store_true", help="only show stale units")
     coverage.add_argument("--missing", action="store_true", help="only show unrecorded units")
     coverage.add_argument("--skipped", action="store_true", help="only show skipped units and reasons")
