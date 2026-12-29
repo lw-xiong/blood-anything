@@ -623,6 +623,49 @@ def cmd_report(args):
     return 0
 
 
+def projects_payload(folder):
+    folder = Path(folder).resolve()
+    rows = []
+    for child in sorted(folder.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        units = scan_units(child)
+        state_path = child / STATE_DIR / STATE_FILE
+        state = None
+        if state_path.exists():
+            try:
+                state = load_state(child)
+            except SystemExit:
+                state = None
+        if not units and state is None:
+            continue
+        languages = sorted({unit.get("language", "unknown") for unit in units})
+        rows.append({
+            "name": child.name,
+            "path": str(child),
+            "units": len(units),
+            "languages": languages,
+            "recorded": len((state or {}).get("units", {})),
+            "skipped": len((state or {}).get("skipped") or {}),
+            "mode": (state or {}).get("mode"),
+        })
+    return {"folder": str(folder), "tool_version": __version__, "projects": rows}
+
+
+def cmd_projects(args):
+    payload = projects_payload(args.folder)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["projects"]:
+        print(f"projects: no projects found under {payload['folder']}")
+        return 0
+    for row in payload["projects"]:
+        langs = ",".join(row["languages"]) or "unknown"
+        print(f"{row['name']:24} {row['units']:4} units  {row['recorded']:4} recorded  {row['skipped']:3} skipped  {langs}  {row['path']}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -6868,6 +6911,9 @@ def main(argv=None):
     report.add_argument("project")
     report.add_argument("--json", action="store_true")
     report.add_argument("--out", help="write the report to this path")
+    projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
+    projects.add_argument("folder")
+    projects.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6920,6 +6966,8 @@ def main(argv=None):
         return cmd_ci(args)
     if args.command == "report":
         return cmd_report(args)
+    if args.command == "projects":
+        return cmd_projects(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
