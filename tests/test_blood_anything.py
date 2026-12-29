@@ -7637,6 +7637,21 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:shout", "app:slen", "app:whisper"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_snippet_out_writes_blood_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "port.blood"
+            old_stdin = sys.stdin
+            sys.stdin = io.StringIO("def double(x: int) -> int:\n    return x * 2\n")
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(ba.main(["snippet", "--language", "python", "--out", str(out), "--json"]), 0)
+            finally:
+                sys.stdin = old_stdin
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["out"], str(out.resolve()))
+            self.assertIn("pub fn app_double", out.read_text())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
