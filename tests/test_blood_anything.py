@@ -670,6 +670,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(payload["summary"]["unrecorded"], 2)
+            self.assertIn("transfuse", payload["next_step"])
             self.assertEqual([row["key"] for row in payload["units"]], ["app:add", "app:sub"])
             self.assertEqual({row["readiness"] for row in payload["units"]}, {"ready"})
             with contextlib.redirect_stdout(io.StringIO()):
@@ -684,6 +685,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["analyze", str(project), "--json"]), 0)
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["summary"]["stubs"], 2)
+            self.assertIn("draft", payload["next_step"])
             self.assertEqual(payload["units"][0]["status"], "stub")
             port.write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\n" + sub_stub + "\n")
             buf = io.StringIO()
