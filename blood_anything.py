@@ -2933,7 +2933,7 @@ def lua_expr_to_js(text):
     text = re.sub(r"\band\b", "&&", text)
     text = re.sub(r"\bor\b", "||", text)
     text = re.sub(r"\bnot\b", "!", text)
-    text = re.sub(r"\bmath\.(abs|min|max|floor|ceil|sqrt|trunc)\b", r"Math.\1", text)
+    text = re.sub(r"\bmath\.(abs|min|max|floor|ceil|sqrt|trunc|sin|cos|tan)\b", r"Math.\1", text)
     text = re.sub(r"\bstring\.upper\s*\(\s*([^()]+?)\s*\)", r"String(\1).toUpperCase()", text)
     text = re.sub(r"\bstring\.lower\s*\(\s*([^()]+?)\s*\)", r"String(\1).toLowerCase()", text)
     text = re.sub(r"\bstring\.len\s*\(\s*([^()]+?)\s*\)", r"String(\1).length", text)
@@ -8226,7 +8226,7 @@ def cmd_contracts(args):
 
 MCP_TOOLS = [
     {"name": "snippet", "description": "Record a pasted function from source text and return drafted Blood as JSON.", "inputSchema": {"type": "object", "properties": {"source": {"type": "string"}, "language": {"type": "string"}, "only": {"type": "string"}, "gate": {"type": "boolean"}, "timeout": {"type": "number"}, "out": {"type": "string"}}, "required": ["source", "language"]}},
-    {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "limit": {"type": "integer"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "limit": {"type": "integer"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "blocked": {"type": "boolean"}, "sort": {"type": "string"}, "summary_only": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "no_units": {"type": "boolean"}, "no_history": {"type": "boolean"}, "title": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
@@ -8235,15 +8235,16 @@ MCP_TOOLS = [
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
     {"name": "bundle", "description": "Create a tar.gz archive of a project or list files inside an existing archive.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}, "list": {"type": "string"}}}},
     {"name": "selftest", "description": "Run the built-in selftest against the Blood compiler.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "bleed", "description": "Profile a workload and record only the hot functions it executes.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "inputs": {"type": "string"}, "adapter": {"type": "string"}, "refresh": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "check": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "reverse": {"type": "boolean"}, "latest": {"type": "boolean"}, "count": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "reverse": {"type": "boolean"}, "latest": {"type": "boolean"}, "count": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "drift", "description": "Re-ask the original for every recorded input and report behavior changes as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
-    {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "errors": {"type": "boolean"}, "limit": {"type": "integer"}, "search": {"type": "string"}, "sort": {"type": "string"}, "result_type": {"type": "string"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "cases", "description": "List recorded cases and errors from state as JSON, optionally filtered by unit.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "errors": {"type": "boolean"}, "limit": {"type": "integer"}, "search": {"type": "string"}, "sort": {"type": "string"}, "result_type": {"type": "string"}, "summary_only": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}, "check": {"type": "string"}, "diff": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}, "search": {"type": "string"}, "count": {"type": "boolean"}}}},
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}, "sort": {"type": "string"}, "errors": {"type": "boolean"}, "cases_min": {"type": "integer"}, "summary": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
-    {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "unit": {"type": "string"}, "category": {"type": "string"}, "summary": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "unit": {"type": "string"}, "category": {"type": "string"}, "summary": {"type": "boolean"}, "failures_out": {"type": "string"}, "write_known_failures": {"type": "string"}, "known_failures": {"type": "string"}, "prune_known_failures": {"type": "string"}}, "required": ["project"]}},
     {"name": "rules", "description": "List, add, remove, clear, export, import or query project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}, "remove": {"type": "string"}, "clear": {"type": "boolean"}, "export": {"type": "string"}, "import": {"type": "string"}, "has": {"type": "string"}, "count": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "confidence", "description": "Return the evidence/confidence summary as JSON: level and counts of units, records, errors, coverage and passing gates.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "min": {"type": "string"}, "units": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "audit", "description": "Return migration health findings for stale, unported, unrecorded and skipped units.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "strict": {"type": "boolean"}, "summary_only": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
@@ -8260,7 +8261,7 @@ MCP_TOOLS = [
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}, "strict": {"type": "boolean"}, "unit": {"type": "string"}, "sort": {"type": "string"}, "stale_only": {"type": "boolean"}, "summary_only": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
-    {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "min_recorded": {"type": "integer"}, "max_skipped": {"type": "integer"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "min_recorded": {"type": "integer"}, "max_skipped": {"type": "integer"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
@@ -8321,7 +8322,7 @@ def mcp_tool_call(name, arguments, cwd):
         project = cwd / project
     project = project.resolve()
     if name == "analyze":
-        return capture_call(cmd_analyze, argparse.Namespace(project=str(project), adapter=arguments.get("adapter"), language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), limit=arguments.get("limit"), summary_only=bool(arguments.get("summary_only", False)), json=True))
+        return capture_call(cmd_analyze, argparse.Namespace(project=str(project), adapter=arguments.get("adapter"), language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), limit=arguments.get("limit"), include=arguments.get("include"), exclude=arguments.get("exclude"), blocked=bool(arguments.get("blocked", False)), sort=arguments.get("sort"), summary_only=bool(arguments.get("summary_only", False)), out=arguments.get("out"), json=True))
     if name == "profile":
         workload = list(arguments.get("workload") or [])
         if workload and workload[0] == "--":
@@ -8336,6 +8337,11 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=arguments.get("out"), language=arguments.get("language"), status=arguments.get("status"), no_units=bool(arguments.get("no_units", False)), no_history=bool(arguments.get("no_history", False)), title=arguments.get("title")))
     if name == "ci":
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
+    if name == "bleed":
+        workload = arguments.get("workload") or []
+        if not isinstance(workload, list):
+            return "workload must be a list of strings", True
+        return capture_call(cmd_bleed, argparse.Namespace(project=str(project), unit=arguments.get("unit"), workload=[str(item) for item in workload], inputs=arguments.get("inputs"), adapter=arguments.get("adapter"), refresh=bool(arguments.get("refresh", False)), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "setup":
         return capture_call(cmd_setup, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), check=bool(arguments.get("check", False))))
     if name == "bundle":
@@ -8343,11 +8349,11 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "selftest":
         return capture_call(cmd_selftest, argparse.Namespace())
     if name == "history":
-        return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), reverse=bool(arguments.get("reverse", False)), latest=bool(arguments.get("latest", False)), count=bool(arguments.get("count", False)), json=True))
+        return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), reverse=bool(arguments.get("reverse", False)), latest=bool(arguments.get("latest", False)), count=bool(arguments.get("count", False)), out=arguments.get("out"), json=True))
     if name == "drift":
         return capture_call(cmd_drift, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "cases":
-        return capture_call(cmd_cases, argparse.Namespace(project=str(project), unit=arguments.get("unit"), show=False, json=True, errors=bool(arguments.get("errors", False)), limit=arguments.get("limit"), search=arguments.get("search"), sort=arguments.get("sort"), result_type=arguments.get("result_type"), summary_only=bool(arguments.get("summary_only", False))))
+        return capture_call(cmd_cases, argparse.Namespace(project=str(project), unit=arguments.get("unit"), show=False, json=True, errors=bool(arguments.get("errors", False)), limit=arguments.get("limit"), search=arguments.get("search"), sort=arguments.get("sort"), result_type=arguments.get("result_type"), summary_only=bool(arguments.get("summary_only", False)), out=arguments.get("out")))
     if name == "contract":
         return capture_call(cmd_contract, argparse.Namespace(project=str(project), json=True, out=arguments.get("out"), check=arguments.get("check"), diff=arguments.get("diff")))
     if name == "next":
@@ -8355,7 +8361,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "map":
         return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), open=bool(arguments.get("open", False)), search=arguments.get("search"), limit=arguments.get("limit"), sort=arguments.get("sort"), errors=bool(arguments.get("errors", False)), cases_min=arguments.get("cases_min"), summary=bool(arguments.get("summary", False)), out=arguments.get("out")))
     if name == "diff":
-        return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), unit=arguments.get("unit"), category=arguments.get("category"), summary=bool(arguments.get("summary", False)), json=True))
+        return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), unit=arguments.get("unit"), category=arguments.get("category"), summary=bool(arguments.get("summary", False)), failures_out=arguments.get("failures_out"), write_known_failures=arguments.get("write_known_failures"), known_failures=arguments.get("known_failures"), prune_known_failures=arguments.get("prune_known_failures"), json=True))
     if name == "rules":
         return capture_call(cmd_rules, argparse.Namespace(project=str(project), add=arguments.get("add"), remove=arguments.get("remove"), clear=bool(arguments.get("clear", False)), export=arguments.get("export"), import_path=arguments.get("import"), has=arguments.get("has"), count=bool(arguments.get("count", False)), json=True))
     if name == "confidence":
@@ -8457,7 +8463,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "status":
         return capture_call(cmd_status, argparse.Namespace(project=str(project), json=True, agent=bool(arguments.get("agent", False)), language=arguments.get("language"), strict=bool(arguments.get("strict", False)), unit=arguments.get("unit"), sort=arguments.get("sort"), stale_only=bool(arguments.get("stale_only", False)), summary_only=bool(arguments.get("summary_only", False)), out=arguments.get("out")))
     if name == "coverage":
-        return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), min_recorded=arguments.get("min_recorded"), max_skipped=arguments.get("max_skipped"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False))))
+        return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), min_recorded=arguments.get("min_recorded"), max_skipped=arguments.get("max_skipped"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False)), out=arguments.get("out")))
     if name == "draft":
         return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), language=arguments.get("language"), limit=arguments.get("limit"), dry_run=bool(arguments.get("dry_run", False))))
     if name == "mutate":
@@ -8834,6 +8840,9 @@ class PyTranslator:
             if method == "sqrt" and btype in ("i64", "f64"):
                 value = code if btype == "f64" else f"({code}.to_f64())"
                 return f"({value}.sqrt())", "f64"
+            if method in ("sin", "cos", "tan") and btype in ("i64", "f64"):
+                value = code if btype == "f64" else f"({code}.to_f64())"
+                return f"({value}.{method}())", "f64"
             if method == "trunc" and btype in ("i64", "f64"):
                 return (code if btype == "i64" else f"({code}.to_i64())"), "i64"
             if method == "fabs" and btype in ("i64", "f64"):
@@ -8875,6 +8884,9 @@ class PyTranslator:
             if name == "sqrt" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
                 return f"({code}.sqrt())", "f64"
+            if name in ("sin", "cos", "tan") and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
+                return f"({code}.{name}())", "f64"
             if name in ("min", "max") and len(args) >= 2 and all(arg[1] == args[0][1] for arg in args) and args[0][1] in ("i64", "f64", "str"):
                 op = "<" if name == "min" else ">"
                 expr = args[0][0]
@@ -10563,13 +10575,27 @@ class JsParser:
             if tok == "Math":
                 self.expect(".")
                 kind2, op = self.next()
-                if kind2 != "id" or op not in ("abs", "min", "max", "floor", "ceil", "sqrt", "trunc", "pow"):
+                if kind2 != "id" or op not in ("abs", "min", "max", "floor", "ceil", "sqrt", "trunc", "pow", "signum", "hypot", "sin", "cos", "tan"):
                     raise UnsupportedDraft(f"unsupported Math.{op}")
                 values = self.args()
                 if op == "pow":
                     if len(values) != 2:
                         raise UnsupportedDraft("unsupported Math.pow")
                     return ast.BinOp(left=values[0], op=ast.Pow(), right=values[1])
+                if op == "signum":
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Math.signum")
+                    x = values[0]
+                    gt = ast.Compare(left=x, ops=[ast.Gt()], comparators=[ast.Constant(value=0.0)])
+                    lt = ast.Compare(left=x, ops=[ast.Lt()], comparators=[ast.Constant(value=0.0)])
+                    return ast.IfExp(test=gt, body=ast.Constant(value=1.0), orelse=ast.IfExp(test=lt, body=ast.Constant(value=-1.0), orelse=ast.Constant(value=0.0)))
+                if op == "hypot":
+                    if len(values) != 2:
+                        raise UnsupportedDraft("unsupported Math.hypot")
+                    x, y = values
+                    sqx = ast.BinOp(left=x, op=ast.Mult(), right=x)
+                    sqy = ast.BinOp(left=y, op=ast.Mult(), right=y)
+                    return ast.Call(func=ast.Name(id="sqrt", ctx=ast.Load()), args=[ast.BinOp(left=sqx, op=ast.Add(), right=sqy)], keywords=[])
                 return ast.Call(func=ast.Name(id=op, ctx=ast.Load()), args=values, keywords=[])
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
         if tok == "(":
@@ -11432,6 +11458,21 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust powi")
                     node = ast.BinOp(left=node, op=ast.Pow(), right=ast.Constant(value=float(values[0].value)))
                     continue
+                if name in ("sin", "cos", "tan") and self.accept("(") and self.accept(")"):
+                    node = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name == "recip" and self.accept("(") and self.accept(")"):
+                    node = ast.BinOp(left=ast.Constant(value=1.0), op=ast.Div(), right=node)
+                    continue
+                if name == "trunc" and self.accept("(") and self.accept(")"):
+                    inner = ast.Call(func=ast.Name(id="trunc", ctx=ast.Load()), args=[node], keywords=[])
+                    node = ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[inner], keywords=[])
+                    continue
+                if name == "fract" and self.accept("(") and self.accept(")"):
+                    inner = ast.Call(func=ast.Name(id="trunc", ctx=ast.Load()), args=[node], keywords=[])
+                    truncated = ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[inner], keywords=[])
+                    node = ast.BinOp(left=node, op=ast.Sub(), right=truncated)
+                    continue
                 if name in ("abs", "floor", "ceil") and self.accept("(") and self.accept(")"):
                     call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node], keywords=[])
                     if name in ("floor", "ceil"):
@@ -11670,6 +11711,11 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\bstd::floor\s*\(\s*([A-Za-z_]\w*)\s*\)", r"float(Math.floor(\1))", body)
     body = re.sub(r"\bstd::ceil\s*\(\s*([A-Za-z_]\w*)\s*\)", r"float(Math.ceil(\1))", body)
     body = re.sub(r"\bstd::pow\s*\(", "Math.pow(", body)
+    body = re.sub(r"\bstd::(sin|cos|tan)\s*\(", r"Math.\1(", body)
+    body = re.sub(r"\bstd::trunc\s*\(\s*([A-Za-z_]\w*)\s*\)", r"float(Math.trunc(\1))", body)
+    body = re.sub(r"\bstd::hypot\s*\(", "Math.hypot(", body)
+    body = re.sub(r"\bstd::fmax\s*\(", "max(", body)
+    body = re.sub(r"\bstd::fmin\s*\(", "min(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
     body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
