@@ -1206,6 +1206,12 @@ def cmd_explain(args):
         if search:
             needle = search.lower()
             topics = [name for name in topics if needle in name.lower() or needle in EXPLAIN_TOPICS[name][0].lower() or needle in EXPLAIN_TOPICS[name][1].lower()]
+        if getattr(args, "count", False):
+            if getattr(args, "json", False):
+                print(json.dumps({"tool_version": __version__, "count": len(topics)}, indent=2, sort_keys=True))
+            else:
+                print(len(topics))
+            return 0
         if getattr(args, "json", False):
             payload = {"tool_version": __version__, "topics": topics}
             if search:
@@ -8586,6 +8592,7 @@ def main(argv=None):
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
     explain.add_argument("--search", help="filter the topic list by title, text or name")
+    explain.add_argument("--count", action="store_true", help="print the number of matching topics")
     explain.add_argument("--json", action="store_true")
     next_cmd = sub.add_parser("next", help="print the next command to run for a project")
     next_cmd.add_argument("project")
