@@ -164,3 +164,5 @@ MCP `scan` accepts `files: true` for per-file counts.
 `explain languages` summarizes built-in language coverage and toolchain checking.
 
 MCP `scan` accepts `sort` (`key`, `file`, `language`).
+
+`scan --sort key|file|language` matches MCP scan sorting before limiting.
