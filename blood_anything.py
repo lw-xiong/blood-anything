@@ -7627,6 +7627,118 @@ def cmd_bench(args):
     return 0
 
 
+def audit_payload(project):
+    analyze = analyze_payload(project)
+    findings = []
+    for row in analyze["units"]:
+        status = row["status"]
+        if status == "stale":
+            findings.append({"code": "stale_source", "severity": "error", "unit": row["key"], "detail": "recorded source changed"})
+        elif status in ("stub", "missing"):
+            findings.append({"code": "unported", "severity": "error", "unit": row["key"], "detail": status})
+        elif status == "unrecorded":
+            findings.append({"code": "unrecorded", "severity": "warning", "unit": row["key"], "detail": "no recording yet"})
+        elif status == "skipped":
+            findings.append({"code": "skipped", "severity": "info", "unit": row["key"], "detail": row.get("reason") or "skipped"})
+    try:
+        history = history_payload(project, 1)["history"]
+    except SystemExit:
+        history = []
+    if not history:
+        findings.append({"code": "no_gate", "severity": "warning", "unit": None, "detail": "no passing gate recorded"})
+    errors = sum(1 for item in findings if item["severity"] == "error")
+    warnings = sum(1 for item in findings if item["severity"] == "warning")
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "summary": {"findings": len(findings), "errors": errors, "warnings": warnings},
+        "findings": findings,
+    }
+
+
+def cmd_audit(args):
+    project = Path(args.project).resolve()
+    payload = audit_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        summary = payload["summary"]
+        print(f"audit: {summary['errors']} errors, {summary['warnings']} warnings, {summary['findings']} findings")
+        for item in payload["findings"]:
+            unit = item["unit"] or "-"
+            print(f"{item['severity']:7} {item['code']:14} {unit:24} {item['detail']}")
+    return 1 if payload["summary"]["errors"] else 0
+
+
+def obligations_payload(project):
+    path = project / STATE_DIR / "contracts.json"
+    rows = []
+    if path.exists():
+        try:
+            data = json.loads(path.read_text())
+        except json.JSONDecodeError as error:
+            raise SystemExit(f"obligations failed: invalid JSON in {path}: {error}")
+        if not isinstance(data, dict):
+            raise SystemExit("obligations failed: contracts.json must map unit keys to contract objects")
+        for key, spec in sorted(data.items()):
+            if not isinstance(spec, dict):
+                raise SystemExit(f"obligations failed: contract for {key} must be an object")
+            requires = spec.get("requires") or []
+            ensures = spec.get("ensures") or []
+            if isinstance(requires, str):
+                requires = [requires]
+            if isinstance(ensures, str):
+                ensures = [ensures]
+            rows.append({"unit": key, "requires": requires, "ensures": ensures})
+    return {"project": str(project), "tool_version": __version__, "obligations": rows}
+
+
+def cmd_obligations(args):
+    project = Path(args.project).resolve()
+    payload = obligations_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["obligations"]:
+        print("obligations: none recorded")
+        return 0
+    for row in payload["obligations"]:
+        print(f"{row['unit']}: {len(row['requires'])} requires, {len(row['ensures'])} ensures")
+        for clause in row["requires"]:
+            print(f"  requires: {clause}")
+        for clause in row["ensures"]:
+            print(f"  ensures: {clause}")
+    return 0
+
+
+def log_payload(project, limit=20):
+    history = history_payload(project, limit)
+    entries = []
+    for entry in history["history"]:
+        entries.append({
+            "event": "gate_passed",
+            "seed": entry.get("seed"),
+            "held_out": entry.get("held_out"),
+            "tool_version": entry.get("tool_version"),
+            "tests": entry.get("tests"),
+        })
+    return {"project": str(project), "tool_version": __version__, "entries": entries}
+
+
+def cmd_log(args):
+    project = Path(args.project).resolve()
+    payload = log_payload(project, getattr(args, "limit", 20))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["entries"]:
+        print("log: no events recorded yet")
+        return 0
+    for entry in payload["entries"]:
+        print(f"gate seed={entry['seed']} held_out={entry['held_out']} tool={entry['tool_version']} tests={entry['tests']}")
+    return 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -7739,6 +7851,16 @@ def main(argv=None):
     ci.add_argument("project")
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
+    audit = sub.add_parser("audit", help="report findings for stale, unported, unrecorded or skipped units")
+    audit.add_argument("project")
+    audit.add_argument("--json", action="store_true")
+    obligations = sub.add_parser("obligations", help="list contracts from .blood-anything/contracts.json")
+    obligations.add_argument("project")
+    obligations.add_argument("--json", action="store_true")
+    log = sub.add_parser("log", help="print recent migration events from state")
+    log.add_argument("project")
+    log.add_argument("--limit", type=int, default=20)
+    log.add_argument("--json", action="store_true")
     report = sub.add_parser("report", help="print a Markdown or JSON migration report")
     report.add_argument("project")
     report.add_argument("--json", action="store_true")
@@ -7859,6 +7981,12 @@ def main(argv=None):
         return cmd_profile(args)
     if args.command == "ci":
         return cmd_ci(args)
+    if args.command == "audit":
+        return cmd_audit(args)
+    if args.command == "obligations":
+        return cmd_obligations(args)
+    if args.command == "log":
+        return cmd_log(args)
     if args.command == "report":
         return cmd_report(args)
     if args.command == "projects":
