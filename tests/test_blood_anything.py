@@ -1331,6 +1331,26 @@ class FeatureTests(unittest.TestCase):
             with self.assertRaises(ba.UnsupportedDraft):
                 translator.translate(tree.body[0])
 
+    def test_draft_only_filters_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def mul(a: int, b: int) -> int:\n    return a * b\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True, only="app:add"))
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:add"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ba.cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=True, only="app:nope"))
+            self.assertEqual(rc, 1)
+            self.assertIn("draft failed: unknown unit app:nope", buf.getvalue())
+
     def test_python_draft_translates_elif_chain_with_final_return(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
