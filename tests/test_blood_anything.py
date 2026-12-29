@@ -6492,6 +6492,20 @@ else:
             self.assertEqual(payload["summary"]["total"], 1)
             self.assertNotIn("units", payload)
 
+    def test_projects_summary_totals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("alpha", "beta"):
+                child = folder / name
+                child.mkdir()
+                (child / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--summary", "--json"]), 0)
+            summary = json.loads(buf.getvalue())["summary"]
+            self.assertEqual(summary["projects"], 2)
+            self.assertEqual(summary["units"], 2)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
