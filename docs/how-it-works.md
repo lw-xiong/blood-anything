@@ -100,7 +100,7 @@ CI runs the suite and example migrations against Blood 0.0.26 and 0.0.25; the Bl
 
 ## Intermediate representation
 
-State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-anything ir <project>` prints it). Each unit carries normalized source metadata, SHA-256 provenance, typed signature, success cases, error cases, skipped count and assigned Blood function name; the envelope records tool version, backend version, stdlib profile and the skipped-unit reasons. Recording backends produce typed cases; Blood-facing generators consume unit data through shared helpers rather than backend-specific record shapes.
+State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-anything ir <project>` prints it). Each unit carries normalized source metadata, SHA-256 provenance, typed signature, success cases, error cases, skipped count and assigned Blood function name; the envelope records tool version, backend version, stdlib profile, the recorded compiler provenance, the last gate summary and the skipped-unit reasons. Recording backends produce typed cases; Blood-facing generators consume unit data through shared helpers rather than backend-specific record shapes.
 
 `upgrade` also compares the recorded compiler's stdlib profile with the current compiler profile and reports renamed or changed mappings under `stdlib.changes`.
 
