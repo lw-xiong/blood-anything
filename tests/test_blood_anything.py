@@ -4944,6 +4944,7 @@ else:
                 code = ba.cmd_mutate(argparse.Namespace(project=str(project), limit=1, timeout=60, json=True))
             report = json.loads(buf.getvalue())
             self.assertEqual(report["mutants"], 1)
+            self.assertEqual(report["tool_version"], ba.__version__)
             self.assertIn(code, (0, 1))
             self.assertEqual(report["passed"], report["survived"] == 0)
             buf = io.StringIO()
