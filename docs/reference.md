@@ -178,3 +178,5 @@ Coverage JSON includes `by_language`; `explain go` and `explain rust` summarize 
 `coverage --language <backend>` and `report --language <backend>` filter to one backend; MCP `coverage` supports stale/missing/skipped/recorded/files modes and MCP `report` supports language/no_units.
 
 `analyze --language`, `next --language`, and MCP `analyze`/`next` language filters select one backend; MCP `analyze` also supports status/ready/limit/summary_only and MCP `next` all/limit.
+
+`status --language`, `report --status`, `next --status` and MCP `status`/`report`/`next` matching filters narrow rows and summaries.
