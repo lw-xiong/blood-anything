@@ -588,6 +588,7 @@ def report_payload(project):
             "recorded_in_scan": coverage["recorded_in_scan"],
         },
         "last_gate": state.get("last_gate"),
+        "gate_history": list(state.get("gate_history") or []),
         "skipped": coverage["skipped"],
         "units": analyze["units"],
     }
