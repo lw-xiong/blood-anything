@@ -6234,6 +6234,17 @@ else:
                 self.assertEqual(ba.main(["contract", str(project), "--diff", str(manifest), "--json"]), 1)
             self.assertEqual(json.loads(buf.getvalue())["diff"]["changed"], ["app.py"])
 
+    def test_coverage_recorded_lists_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--recorded", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["recorded"], ["app:add"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
