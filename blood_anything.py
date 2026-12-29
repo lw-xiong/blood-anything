@@ -8160,7 +8160,37 @@ def cmd_bridge(args):
         print((completed.stderr or completed.stdout).strip())
         return 1
     write_text(artifact_dir / "bridge.py", "\n".join(wrapper).rstrip() + "\n")
-    report = {"built": True, "library": str(lib_path), "module": str(artifact_dir / "bridge.py"), "exported": [info["blood_fn"] for info in exported], "skipped": skipped, "tool_version": __version__}
+    scalar_c = {"i64": "int64_t", "f64": "double", "bool": "bool"}
+    rust_lines = ["#![allow(non_snake_case)]", "#[link(name = \"bridge\")]", "extern \"C\" {"]
+    rust_wrappers = []
+    go_lines = ["package bridge", "", "/*", "#cgo LDFLAGS: -L${SRCDIR} -lbridge", "#include \"bridge.h\"", "*/", "import \"C\"", ""]
+    for info in exported:
+        arg_types = info.get("arg_types") or []
+        ret_type = info.get("return_type")
+        if ret_type not in scalar_c or any(t not in scalar_c for t in arg_types):
+            continue
+        blood_fn = info["blood_fn"]
+        params = [(name, btype) for name, btype in zip(info["params"], arg_types)]
+        rust_args = ", ".join(f"{name}: {btype}" for name, btype in params)
+        rust_call = ", ".join(name for name, _ in params)
+        rust_lines.append(f"    fn ba_{blood_fn}({rust_args}) -> {ret_type};")
+        rust_wrappers.append(f"pub fn {blood_fn}({rust_args}) -> {ret_type} {{ unsafe {{ ba_{blood_fn}({rust_call}) }} }}")
+        go_name = "".join(part[:1].upper() + part[1:] for part in blood_fn.split("_") if part)
+        c_args = ", ".join(f"C.{scalar_c[btype]}({name})" for name, btype in params)
+        c_call = f"C.ba_{blood_fn}({c_args})"
+        if ret_type == "bool":
+            c_call = f"bool({c_call})"
+        elif ret_type == "f64":
+            c_call = f"float64({c_call})"
+        else:
+            c_call = f"int64({c_call})" if ret_type == "i64" else c_call
+        go_args = ", ".join(f"{name} {('int64' if btype == 'i64' else 'float64' if btype == 'f64' else 'bool')}" for name, btype in params)
+        go_lines.extend([f"func {go_name}({go_args}) {('int64' if ret_type == 'i64' else 'float64' if ret_type == 'f64' else 'bool')} {{", f"\treturn {c_call}", "}", ""])
+    rust_lines.append("}")
+    rust_lines.extend(rust_wrappers)
+    write_text(artifact_dir / "bridge.rs", "\n".join(rust_lines) + "\n")
+    write_text(artifact_dir / "bridge.go", "\n".join(go_lines).rstrip() + "\n")
+    report = {"built": True, "library": str(lib_path), "module": str(artifact_dir / "bridge.py"), "rust": str(artifact_dir / "bridge.rs"), "go": str(artifact_dir / "bridge.go"), "exported": [info["blood_fn"] for info in exported], "skipped": skipped, "tool_version": __version__}
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
