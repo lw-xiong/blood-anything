@@ -3589,6 +3589,8 @@ class PyTranslator:
             if isinstance(recv_type, str) and recv_type.startswith("map<str, ") and recv_type.endswith(">"):
                 method = node.func.attr
                 inner = recv_type[9:-1]
+                if method == "copy" and not node.args and not node.keywords:
+                    return f"{recv_code}.clone()", recv_type
                 if method == "keys" and not node.args:
                     return f"{recv_code}.keys()", "list<str>"
                 if method == "values" and not node.args and inner in ("i64", "f64", "bool"):
