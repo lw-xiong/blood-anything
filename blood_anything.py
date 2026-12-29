@@ -7953,7 +7953,7 @@ def main(argv=None):
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--journal", help="append a JSON line describing this run to the journal file")
     fuzz.add_argument("--json", action="store_true")
-    draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
+    draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
     draft.add_argument("project")
     draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--only", help="draft only this unit key (module:func)")
@@ -8126,7 +8126,7 @@ def main(argv=None):
         return cmd_coverage(args)
     if args.command == "fuzz":
         return cmd_fuzz(args)
-    if args.command == "draft":
+    if args.command in ("draft", "translate"):
         return cmd_draft(args)
     if args.command == "mutate":
         return cmd_mutate(args)
