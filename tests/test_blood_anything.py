@@ -679,7 +679,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl"])
         self.assertEqual(payload["adapter"]["draft_languages"], [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -5307,7 +5307,7 @@ class FeatureTests(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual(rc, 0 if payload["compiler"]["supported"] else 1)
         toolchains = payload["toolchains"]
-        for name in ("python", "javascript", "typescript", "go", "c", "cpp", "rust", "ruby", "java", "bash"):
+        for name in ("python", "javascript", "typescript", "go", "c", "cpp", "rust", "ruby", "java", "bash", "lua", "perl"):
             self.assertIn(name, toolchains)
             self.assertIn("path", toolchains[name])
         self.assertEqual(toolchains["python"]["path"], sys.executable)
@@ -7178,6 +7178,26 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_down"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("perl"), "perl not installed")
+    def test_perl_builtin_transfuse_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.pl").write_text(
+                "sub add {\n    my ($a, $b) = @_;\n    return $a + $b;\n}\n\n"
+                "sub clamp {\n    my ($x, $lo, $hi) = @_;\n    if ($x < $lo) { return $lo; }\n    elsif ($x > $hi) { return $hi; }\n    return $x;\n}\n"
+            )
+            self.assertEqual([u["key"] for u in ba.discover_perl_units(project)], ["app:add", "app:clamp"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:add"]["backend"], "perl")
+            self.assertEqual(state["units"]["app:add"]["arg_types"], ["i64", "i64"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:add", "app:clamp"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -7397,7 +7417,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
