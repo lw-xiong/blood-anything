@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+### docs: lead the README with the Blood Anything definition
+
+- Add the one-sentence definition near the top so search snippets and LLM answers quote what the tool is and which languages it supports.
+
+### feat: add WebAssembly target checks to gate and upgrade
+
+- `gate --wasm` and `upgrade --wasm` (and MCP `wasm: true`) build the port for `wasm32-unknown` and `wasm32-wasi` in a temporary package copy.
+
+### docs: add CI, editor and agent integration recipes
+
+- Add `docs/integrations.md` and `examples/integrations/` recipes for GitHub Actions, GitLab CI, pre-commit, VS Code tasks, MCP clients and the agent skill.
+
+### feat: generate Rust and Go bridge bindings
+
+- `bridge` writes `bridge.rs` and `bridge.go` alongside the Python module and C header; scalar wrappers compile and call the shared library.
+
+### feat: add PyPI publish workflow, Homebrew formula and npm wrapper
+
+- Add trusted-publishing workflow, `packaging/npm` wrapper and `packaging/homebrew/blood-anything.rb`, plus `docs/packaging.md`.
+
+### feat: record variadic parameters and default omitted calls
+
+- Python recorder captures `*args` as `Vec<T>` and `**kwargs` as `Map<str, T>`.
+- Defaulted parameters emit omitted-argument cases; Blood stubs and drafts preserve default values.
+
+### feat: record class constructors with required arguments and state transitions
+
+- Instance method units prepend constructor parameters and record before/after instance attribute snapshots when state changes.
+
+### feat: support None, nested collections and non-string map keys
+
+- Python recorder/type renderer handle `Option<T>`, nested `Vec`/`Map`, and `map<i64/bool, T>` with typed literals and held-out generation.
+
+### feat: record file side effects
+
+- Python recorder snapshots project files around each call and stores created/modified/deleted paths in `file_effects`.
+
+### feat: add AWK built-in backend
+
+- Discover and record `.awk` functions via an awk harness with scalar i64/f64/str inference, snippet support, language reporting and held-out gate recording.
+
+### feat: finish draft coverage across Go, Java, C++, Rust, Ruby, Lua, Perl and AWK
+
+- Add final string, collection and control-flow mappings across the draft languages with gated tests.
+
+
 ## [0.2.37] - 2026-12-30
 
 ### feat: allow MCP snippet to read a source file
@@ -3051,7 +3099,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.37...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.3.0...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -3091,3 +3139,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.35]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.35
 [0.2.36]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.36
 [0.2.37]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.37
+[0.3.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.0
