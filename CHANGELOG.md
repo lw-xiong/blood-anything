@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.32] - 2026-12-29
+
+### feat: add sort option to scan CLI
+
+- `scan --sort key|file|language` orders matching units before `--limit` and JSON output.
+
+### feat: draft Ruby first and last list access
+
+- Ruby drafts translate `xs.first` and `xs.last` into Blood list indexing.
+
+### feat: draft Go strings.Count
+
+- Go drafts translate `strings.Count(s, sub)` into Blood string count.
+
+### feat: draft Go strconv.FormatInt base 10
+
+- Go drafts translate `strconv.FormatInt(x, 10)` into Blood string conversion.
+
+### feat: draft Rust Vec::default and String::default
+
+- Rust drafts translate default constructors into empty Blood lists and strings.
+
+### feat: draft Java String.isBlank
+
+- Java drafts translate `s.isBlank()` into a trimmed empty-string check.
+
+### feat: add language filter to map CLI
+
+- `map` rows include `backend`; `map --language <backend>` filters rows by backend.
+
+### feat: draft Go strings.EqualFold
+
+- Go drafts translate `strings.EqualFold(a, b)` into case-insensitive string equality.
+
+### feat: draft Ruby chomp
+
+- Ruby drafts translate `.chomp` into removing a trailing newline; JsParser accepts removeprefix/removesuffix.
+
+### feat: add filters to MCP map tool
+
+- MCP `map` accepts `language`, `status`, `ready`, `open`, `search` and `limit` filters.
+
+### feat: draft Ruby between?
+
+- Ruby drafts translate `x.between?(a, b)` into inclusive range comparisons.
+
+### feat: draft Ruby clamp
+
+- Ruby drafts translate `x.clamp(lo, hi)` into nested Math.max/Math.min bounds.
+
+### feat: draft Ruby delete_prefix and delete_suffix
+
+- Ruby drafts map `delete_prefix`/`delete_suffix` to Blood removeprefix/removesuffix.
+
+### feat: draft Java String strip methods
+
+- Java drafts translate `strip`, `stripLeading` and `stripTrailing` into Blood trim methods.
+
+### feat: accept - for stdin in snippet --file
+
+- `snippet --file -` reads source from stdin, matching stdin defaults.
+
+### feat: allow map --sort backend
+
+- `map --sort backend` orders rows by backend then key.
+
+### feat: draft Rust vec! macro lists
+
+- Rust drafts translate `vec![..]` literals into Blood list literals; tokenizer accepts Rust brackets.
+
+### feat: draft Go strings.SplitN with constant limit
+
+- Go drafts translate `strings.SplitN(s, sep, n)` for literal limits including 0 and negative.
+
+### feat: draft Ruby String#index
+
+- Ruby drafts translate `.index(pattern)` into Blood string find.
+
+### feat: draft Rust ASCII case conversions
+
+- Rust drafts translate `to_ascii_uppercase`/`to_ascii_lowercase` into Blood string case methods.
+
+### feat: draft Rust Vec::from array literals
+
+- Rust drafts translate array literals and `Vec::from([..])` into Blood lists.
+
+### feat: draft Java String.join
+
+- Java drafts translate `String.join(delim, array)` into Blood list join.
+
+### feat: include by_language counts in coverage payload
+
+- Coverage JSON now includes per-language unit counts across discovered, recorded and skipped rows.
+
+### feat: draft Go strings.Repeat
+
+- Go drafts translate `strings.Repeat(s, n)` into Blood string repetition.
+
+### feat: add Go and Rust explain topics
+
+- `explain go` and `explain rust` summarize each backend and its drafting support.
+
+
 ## [0.2.31] - 2026-12-29
 
 ### feat: draft Go strings.Join
@@ -2428,7 +2531,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.31...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.32...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2462,3 +2565,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.29]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.29
 [0.2.30]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.30
 [0.2.31]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.31
+[0.2.32]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.32
