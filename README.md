@@ -25,6 +25,8 @@ https://github.com/user-attachments/assets/92c53b70-9ff9-4110-96d5-97cc9335decf
 
 </div>
 
+**Blood Anything** is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box; any other language plugs in through a small JSON adapter.
+
 ## Before and after
 
 Python input:
