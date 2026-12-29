@@ -3616,8 +3616,12 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name == "len" and len(args) == 1 and (args[0][1] == "str" or str(args[0][1]).startswith(("list<", "map<"))):
-                return f"({args[0][0]}.len().to_i64())", "i64"
+            if name == "len" and len(args) == 1:
+                parts = tuple_parts(args[0][1])
+                if parts is not None:
+                    return str(len(parts)), "i64"
+                if args[0][1] == "str" or str(args[0][1]).startswith(("list<", "map<")):
+                    return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64", "str"):
                 code, btype = args[0]
                 if btype == "str":
