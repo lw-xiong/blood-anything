@@ -5612,6 +5612,19 @@ else:
                 self.assertEqual(ba.main(["obligations", str(project)]), 0)
             self.assertIn("app:clamp: 1 requires, 1 ensures", buf.getvalue())
 
+    def test_coverage_missing_lists_unrecorded_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            with (project / "app.py").open("a") as handle:
+                handle.write("\ndef extra(x: int) -> int:\n    return x\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--missing", "--json"]), 0)
+            self.assertIn("app:extra", json.loads(buf.getvalue())["missing"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
