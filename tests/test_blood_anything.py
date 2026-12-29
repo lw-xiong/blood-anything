@@ -1657,6 +1657,32 @@ class FeatureTests(unittest.TestCase):
             self.assertIn("let d = Map.new<str, i64>()", (project / "blood/port.blood").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_map_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def merge(m: dict[str, int], k: str, v: int) -> dict[str, int]:\n"
+                "    out = m.copy()\n"
+                "    out.update({\"x\": 1, \"y\": v})\n"
+                "    return out\n\n"
+                "def label(m: dict[str, str], s: str) -> dict[str, str]:\n"
+                "    out = m.copy()\n"
+                "    out.update({s: \"v\"})\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:label", "app:merge"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:label", "app:merge"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_map_item_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
