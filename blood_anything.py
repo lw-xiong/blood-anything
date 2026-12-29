@@ -3501,6 +3501,11 @@ class PyTranslator:
                 return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
             if name == "str" and len(args) == 1 and args[0][1] == "i64":
                 return blood_interp([("expr", args[0][0])]), "str"
+            if name == "int" and len(args) == 1 and args[0][1] == "f64":
+                return f"({args[0][0]}.to_i64())", "i64"
+            if name == "float" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code = args[0][0] if args[0][1] == "f64" else f"({args[0][0]}.to_f64())"
+                return code, "f64"
             raise UnsupportedDraft(f"unsupported call {name}")
         if isinstance(node.func, ast.Attribute):
             recv_code, recv_type = self.expr(node.func.value)
