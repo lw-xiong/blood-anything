@@ -7501,6 +7501,17 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:llen", "app:slen"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_doctor_reports_toolchain_summary(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ba.main(["doctor", "--json"])
+        payload = json.loads(buf.getvalue())
+        summary = payload["toolchain_summary"]
+        self.assertEqual(set(summary["available"]) | set(summary["missing"]), set(payload["toolchains"]))
+        self.assertFalse(set(summary["available"]) & set(summary["missing"]))
+        self.assertIn("python", summary["available"])
+        self.assertEqual(rc, 0 if payload["compiler"]["supported"] else 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
