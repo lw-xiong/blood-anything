@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import argparse
 import ast
+import contextlib
 import copy
 import hashlib
 import importlib.util
 import inspect
+import io
 import itertools
 import json
 import math
@@ -11297,6 +11299,65 @@ def draft_unit(project, info):
     return None, "draft supports Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Lua and Perl functions"
 
 
+SNIPPET_FILES = {
+    "python": "app.py",
+    "javascript": "app.js",
+    "typescript": "app.ts",
+    "go": "app.go",
+    "c": "app.c",
+    "cpp": "app.cpp",
+    "rust": "app.rs",
+    "ruby": "app.rb",
+    "java": "App.java",
+    "bash": "app.sh",
+    "lua": "app.lua",
+    "perl": "app.pl",
+}
+
+
+def cmd_snippet(args):
+    language = args.language.lower()
+    if language not in SNIPPET_FILES:
+        raise SystemExit(f"snippet failed: unsupported language {language}")
+    source = sys.stdin.read()
+    if not source.strip():
+        raise SystemExit("snippet failed: stdin is empty")
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp)
+        write_text(project / SNIPPET_FILES[language], source)
+        recorded = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(recorded):
+                cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=getattr(args, "timeout", 60), only=None))
+        except SystemExit:
+            detail = recorded.getvalue().strip()
+            raise SystemExit(f"snippet failed: {detail or 'could not record snippet'}")
+        draft_out = io.StringIO()
+        with contextlib.redirect_stdout(draft_out):
+            cmd_draft(argparse.Namespace(project=str(project), json=True, dry_run=False, only=None, limit=None))
+        try:
+            drafted_payload = json.loads(draft_out.getvalue())
+        except json.JSONDecodeError:
+            raise SystemExit(f"snippet failed: draft output was not JSON: {draft_out.getvalue().strip()}")
+        port_path = project / "blood/port.blood"
+        port_text = port_path.read_text() if port_path.exists() else ""
+        payload = {
+            "language": language,
+            "drafted": drafted_payload.get("drafted", []),
+            "skipped": drafted_payload.get("skipped", {}),
+            "blood": port_text,
+            "tool_version": __version__,
+        }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"drafted {len(payload['drafted'])} units: {', '.join(payload['drafted']) if payload['drafted'] else 'none'}")
+        print(payload["blood"])
+        for key, reason in payload["skipped"].items():
+            print(f"skipped {key}: {reason}")
+    return 0
+
+
 def cmd_draft(args):
     project = Path(args.project).resolve()
     state = load_state(project)
@@ -12076,6 +12137,10 @@ def main(argv=None):
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--journal", help="append a JSON line describing this run to the journal file")
     fuzz.add_argument("--json", action="store_true")
+    snippet = sub.add_parser("snippet", help="record and draft a function pasted on stdin")
+    snippet.add_argument("--language", required=True, choices=sorted(SNIPPET_FILES), help="source language")
+    snippet.add_argument("--timeout", type=float, default=60)
+    snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
     draft.add_argument("--dry-run", action="store_true")
@@ -12311,6 +12376,8 @@ def main(argv=None):
         return cmd_coverage(args)
     if args.command == "fuzz":
         return cmd_fuzz(args)
+    if args.command == "snippet":
+        return cmd_snippet(args)
     if args.command in ("draft", "translate"):
         return cmd_draft(args)
     if args.command == "mutate":
