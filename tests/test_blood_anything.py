@@ -596,6 +596,30 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
             self.assertIn("app:add", out.read_text())
 
+    def test_projects_command_lists_child_projects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            one = folder / "alpha"
+            two = folder / "beta"
+            one.mkdir()
+            two.mkdir()
+            (one / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (two / "app.py").write_text("def sub(a: int, b: int) -> int:\n    return a - b\n\ndef mul(a: int, b: int) -> int:\n    return a * b\n")
+            (folder / "empty").mkdir()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual([row["name"] for row in payload["projects"]], ["alpha", "beta"])
+            self.assertEqual([row["units"] for row in payload["projects"]], [1, 2])
+            self.assertEqual(payload["projects"][0]["languages"], ["python"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder)]), 0)
+            self.assertIn("alpha", buf.getvalue())
+            self.assertIn("beta", buf.getvalue())
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
