@@ -2160,7 +2160,14 @@ else:
             self.assertEqual(payload["discovered"], 1)
             self.assertEqual(payload["recorded_in_scan"], 1)
             self.assertEqual(payload["percent"], 100.0)
+            self.assertEqual(payload["schema"], ba.SCHEMA)
             self.assertIn("app:weird", payload["skipped"])
+            state["schema"] = 1
+            ba.save_state(project, state)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                ba.cmd_coverage(argparse.Namespace(project=str(project), json=False, fail_under=None))
+            self.assertIn("warning: state schema 1 is old", err.getvalue())
 
     def test_mcp_returns_error_instead_of_exiting(self):
         with tempfile.TemporaryDirectory() as tmp:
