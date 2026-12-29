@@ -1268,6 +1268,40 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:capped"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_list_sort_reverse_and_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sorted_desc(xs: list[int]) -> list[int]:\n"
+                "    out = []\n"
+                "    for x in xs:\n"
+                "        out.append(x)\n"
+                "    out.sort()\n"
+                "    out.reverse()\n"
+                "    return out\n\n"
+                "def cleared(xs: list[str]) -> list[str]:\n"
+                "    out = []\n"
+                "    for x in xs:\n"
+                "        out.append(x)\n"
+                "    if len(out) > 100:\n"
+                "        out.clear()\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:cleared", "app:sorted_desc"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["drafted"], ["app:cleared", "app:sorted_desc"])
+            self.assertEqual(payload["skipped"], {})
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_shadows_reassigned_scalar_parameters(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
