@@ -3602,6 +3602,7 @@ MCP_TOOLS = [
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -3669,6 +3670,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
     if name == "setup":
         return capture_call(cmd_setup, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False))))
+    if name == "history":
+        return capture_call(cmd_history, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 10)), json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
