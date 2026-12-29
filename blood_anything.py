@@ -3842,6 +3842,28 @@ class PyTranslator:
                 if isinstance(stmt.value, ast.ListComp):
                     lines.extend(self.listcomp_return(stmt.value))
                     return lines
+                if (
+                    isinstance(stmt.value, ast.BinOp)
+                    and isinstance(stmt.value.op, ast.Add)
+                    and isinstance(self.ret, str)
+                    and self.ret.startswith("list<")
+                    and self.ret.endswith(">")
+                    and isinstance(stmt.value.right, ast.List)
+                ):
+                    left_code, left_type = self.expr(stmt.value.left)
+                    if left_type != self.ret:
+                        raise UnsupportedDraft("list concatenation type mismatch")
+                    inner = self.ret[5:-1]
+                    lines.append(("stmt", f"let out = {left_code}.clone()"))
+                    for element in stmt.value.right.elts:
+                        element_code, element_type = self.expr(element)
+                        if element_type != inner:
+                            raise UnsupportedDraft("list concatenation element type mismatch")
+                        if inner == "str":
+                            element_code = f"{element_code}.clone()"
+                        lines.append(("stmt", f"out.push({element_code})"))
+                    lines.append(("expr", "out"))
+                    return lines
                 if isinstance(stmt.value, ast.Dict):
                     if not (isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">")):
                         raise UnsupportedDraft("return type mismatch")
