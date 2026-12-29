@@ -3662,6 +3662,33 @@ class PyTranslator:
                 self.declared.add(name)
                 self.types[name] = self.ret
                 return f"let {name} = Vec.new<{blood_type(self.ret[5:-1])}>()"
+            if isinstance(stmt.value, ast.Dict) and name not in self.declared:
+                entries = []
+                inner = None
+                for key_node, value_node in zip(stmt.value.keys, stmt.value.values):
+                    if key_node is None:
+                        raise UnsupportedDraft("dict unpacking is unsupported")
+                    key_code, key_type = self.expr(key_node)
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    val_code, val_type = self.expr(value_node)
+                    if val_type not in ("i64", "f64", "bool", "str"):
+                        raise UnsupportedDraft("unsupported map value type in draft")
+                    if inner is None:
+                        inner = val_type
+                    elif inner != val_type:
+                        raise UnsupportedDraft("map value type mismatch")
+                    key_value = f"{key_code}.clone()" if key_type == "str" and not isinstance(key_node, ast.Constant) else key_code
+                    item_value = f"{val_code}.clone()" if val_type == "str" and not isinstance(value_node, ast.Constant) else val_code
+                    entries.append((key_value, item_value))
+                if inner is None:
+                    raise UnsupportedDraft("empty map literal")
+                code_lines = [f"let {name} = Map.new<str, {blood_type(inner)}>()"]
+                for key_value, item_value in entries:
+                    code_lines.append(f"{name}.insert({key_value}, {item_value})")
+                self.declared.add(name)
+                self.types[name] = f"map<str, {inner}>"
+                return "\n".join(code_lines)
             code, btype = self.expr(stmt.value)
             if name in self.declared:
                 if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
