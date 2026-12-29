@@ -152,3 +152,5 @@ MCP `scan` accepts optional `language` and `limit` filters and returns `tool_ver
 Markdown `report` output includes a Languages line with per-language unit counts.
 
 `explain snippet`, `explain convert` and `explain agent_status` cover the pasted-snippet, one-shot conversion and compact agent-status workflows.
+
+`context` JSON includes `by_language` counts alongside unit signatures and ported status.
