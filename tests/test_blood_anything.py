@@ -8645,6 +8645,28 @@ else:
             out, bad = ba.mcp_tool_call("coverage", {"project": str(project), "min_recorded": 0}, project)
             self.assertFalse(bad)
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("rustc"), "go/rustc not installed")
+    def test_rust_sqrt_powf_go_fields_and_mcp_draft_scan_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text("fn root(x: f64) -> f64 { x.sqrt() }\nfn power(x: f64, y: f64) -> f64 { x.powf(y) }\n")
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc fields(s string) []string { return strings.Fields(s) }\n')
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            out, bad = ba.mcp_tool_call("draft", {"project": str(project), "limit": 1}, project)
+            self.assertFalse(bad)
+            self.assertIn("drafted 1 units", out)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            scan_out = project / "scan.json"
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "out": str(scan_out)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(scan_out.exists())
+            self.assertEqual(json.loads(out)["out"], str(scan_out.resolve()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
