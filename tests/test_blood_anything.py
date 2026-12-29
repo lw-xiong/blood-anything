@@ -660,6 +660,25 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_map_command_lists_units_with_blood_fns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["units"][0]["key"], "app:add")
+            self.assertEqual(payload["units"][0]["blood_fn"], "app_add")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project)]), 0)
+            self.assertIn("app:add", buf.getvalue())
+            self.assertIn("app_add", buf.getvalue())
+
     def test_next_command_prints_next_step(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
