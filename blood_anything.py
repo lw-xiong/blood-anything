@@ -2292,32 +2292,53 @@ def cmd_upgrade(args):
     return finish()
 
 
-def cmd_doctor(_args):
-    print(f"blood: {blood_bin()}")
-    version = subprocess.run([blood_bin(), "--version"], capture_output=True, text=True).stdout.strip()
-    print(version)
-    print(f"python: {sys.version.split()[0]}")
+def cmd_doctor(args):
+    blood = blood_bin()
+    version = subprocess.run([blood, "--version"], capture_output=True, text=True).stdout.strip()
     node = shutil.which("node")
+    node_version = None
+    typescript = None
     if node:
         node_version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
-        print(f"node: {node_version} ({node})")
         parts = node_version.lstrip("v").split(".")
         try:
-            supported = (int(parts[0]), int(parts[1])) >= (22, 18)
+            ts_supported = (int(parts[0]), int(parts[1])) >= (22, 18)
         except (IndexError, ValueError):
-            supported = False
-        print(f"typescript: {'native type stripping available' if supported else 'needs Node 22.18+'}")
-    else:
-        print("node: not found (needed for JavaScript projects)")
+            ts_supported = False
+        typescript = "native type stripping available" if ts_supported else "needs Node 22.18+"
     cc = shutil.which("cc") or shutil.which("gcc")
-    print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
+    compiler = {"supported": False}
+    code = 1
     try:
         supported = check_compiler()
-        print(f"compiler check: supported ({supported}, backend {BLOOD_BACKEND_VERSION}, stdlib profile {stdlib_profile(supported)['text_push_i64']})")
-        return 0
+        compiler = {"supported": True, "version": supported, "backend": BLOOD_BACKEND_VERSION, "stdlib_profile": stdlib_profile(supported)["text_push_i64"]}
+        code = 0
     except BaseException as error:
-        print(f"compiler check: unsupported ({error})")
-        return 1
+        compiler = {"supported": False, "error": str(error)}
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "blood": blood,
+            "version": version,
+            "python": sys.version.split()[0],
+            "node": {"path": node, "version": node_version, "typescript": typescript} if node else None,
+            "cc": cc,
+            "compiler": compiler,
+        }, indent=2, sort_keys=True))
+        return code
+    print(f"blood: {blood}")
+    print(version)
+    print(f"python: {sys.version.split()[0]}")
+    if node:
+        print(f"node: {node_version} ({node})")
+        print(f"typescript: {typescript}")
+    else:
+        print("node: not found (needed for JavaScript projects)")
+    print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
+    if compiler["supported"]:
+        print(f"compiler check: supported ({compiler['version']}, backend {compiler['backend']}, stdlib profile {compiler['stdlib_profile']})")
+    else:
+        print(f"compiler check: unsupported ({compiler['error']})")
+    return code
 
 
 def record_one(project, unit, extra, adapter=None, timeout=60):
@@ -5929,7 +5950,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="blood-anything", description="Move code into Blood, verified against the original.")
     parser.add_argument("--version", action="version", version=f"blood-anything {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor", help="check blood, python, node and C compiler")
+    doctor = sub.add_parser("doctor", help="check blood, python, node and C compiler")
+    doctor.add_argument("--json", action="store_true")
     ir = sub.add_parser("ir", help="print the language-independent migration IR as JSON")
     ir.add_argument("project")
     upgrade = sub.add_parser("upgrade", help="check an existing migration against the current Blood compiler and report compatibility")
