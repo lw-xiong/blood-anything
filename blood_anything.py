@@ -4340,6 +4340,7 @@ MCP_TOOLS = [
     {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
     {"name": "confidence", "description": "Return the evidence/confidence summary as JSON: level and counts of units, records, errors, coverage and passing gates.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "audit", "description": "Return migration health findings for stale, unported, unrecorded and skipped units.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "obligations", "description": "List requires and ensures clauses from contracts.json as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -4429,6 +4430,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_confidence, argparse.Namespace(project=str(project), json=True))
     if name == "audit":
         return capture_call(cmd_audit, argparse.Namespace(project=str(project), json=True))
+    if name == "obligations":
+        return capture_call(cmd_obligations, argparse.Namespace(project=str(project), json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
