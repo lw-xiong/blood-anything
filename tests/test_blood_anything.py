@@ -5202,6 +5202,10 @@ else:
             self.assertTrue((project / ".agents/skills/blood-anything/SKILL.md").exists())
             config = json.loads((project / ".mcp.json").read_text())
             self.assertIn("blood-anything", config["mcpServers"])
+            skill_text = (project / ".agents/skills/blood-anything/SKILL.md").read_text()
+            self.assertIn("analyze", skill_text)
+            self.assertIn("worth-it", skill_text)
+            self.assertIn("report", skill_text)
             self.assertIn("wrote", buf.getvalue())
 
     def test_setup_writes_skill_and_mcp_config(self):
