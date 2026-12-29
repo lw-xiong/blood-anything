@@ -944,6 +944,21 @@ def cmd_cases(args):
         for info in payload["units"].values():
             info["records"] = info["records"][:max(0, limit)]
             info["errors"] = info["errors"][:max(0, limit)]
+    search = getattr(args, "search", None)
+    if search:
+        needle = search.lower()
+        units = {}
+        for key, info in payload["units"].items():
+            hay = key + " " + json.dumps({"records": info["records"], "errors": info["errors"]}, sort_keys=True)
+            if needle in hay.lower():
+                units[key] = info
+        payload = dict(payload)
+        payload["units"] = units
+        payload["summary"] = {
+            "units": len(units),
+            "records": sum(info["counts"]["records"] for info in units.values()),
+            "errors": sum(info["counts"]["errors"] for info in units.values()),
+        }
     if getattr(args, "errors", False):
         units = {key: info for key, info in payload["units"].items() if info["counts"]["errors"] > 0}
         payload = dict(payload)
@@ -7971,6 +7986,7 @@ def main(argv=None):
     cases.add_argument("--unit")
     cases.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     cases.add_argument("--limit", type=int, help="show at most this many records/errors per unit")
+    cases.add_argument("--search", help="keep units whose key or cases contain this text")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
