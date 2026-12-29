@@ -6,6 +6,137 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-29
+
+### improvement: draft Python enumerate loops
+
+- Python drafts translate `for i, x in enumerate(xs)` into an index loop over `0..xs.len()` that binds `i` and the element (cloning string elements) before the body statements.
+- Covered by drafted and gated `weighted_total` (list of ints) and `indexed_names` (list of strings) functions.
+
+### improvement: draft Python math.floor, math.ceil and math.sqrt calls
+
+- Python drafts translate `math.floor(x)` and `math.ceil(x)` (integer arguments pass through, floats get `.floor()`/`.ceil().to_i64()`) and `math.sqrt(x)` (`.sqrt()`, converting integers with `.to_f64()`).
+- Negative `math.sqrt` inputs record as `ValueError` exceptions and therefore stay manual unless explicit raises match; covered by drafted and gated positive functions.
+
+### improvement: bridge C ABI string-list arguments
+
+- `bridge` now accepts `list<str>` arguments: the C ABI receives a flat UTF-8 `[u8]` slice plus a `[u64]` length slice per string, and the generated wrapper rebuilds a `Vec<str>`; the Python ctypes wrapper joins and splits the buffers for callers.
+- String-list returns, maps and recorded errors remain skipped with reasons. Covered by a gated `total_len(parts: list[str])` bridge called from Python for normal, empty and empty-string inputs.
+
+### improvement: bridge C ABI string-list returns
+
+- `bridge` now exports functions returning `list<str>`: the wrapped call fills caller-supplied UTF-8 and length buffers and returns the count, or the negated combined requirement so the wrapper retries with larger buffers.
+- The Python ctypes wrapper splits the result buffers back into strings. Covered by a bridged `shout_all(parts: list[str]) -> list[str]` with empty, padded and 300-byte inputs.
+
+### improvement: bridge C ABI string-keyed map arguments
+
+- `bridge` now accepts `map<str, i64>`, `map<str, f64>` and `map<str, bool>` arguments: the C ABI receives flat UTF-8 key bytes, a `u64` key-length slice and a value slice, and the wrapper inserts each entry into a Blood `Map`; the Python ctypes wrapper packs dict items in order.
+- Covered by a bridged `get_price(prices: dict[str, int], key: str, default: int)` called from Python with hits, misses and an empty-string key.
+
+### improvement: bridge C ABI string-keyed map returns
+
+- `bridge` now exports functions returning `map<str, i64>`, `map<str, f64>` and `map<str, bool>`: the wrapper iterates `Map.entries()` into caller-supplied key-byte, key-length and value buffers, returning the entry count or the negated combined requirement for retry.
+- Covered by a bridged `add_fee(prices: dict[str, int], fee: int) -> dict[str, int]` with hits, empty maps, empty keys and a 300-byte key.
+
+### improvement: record and gate maps in JavaScript and TypeScript
+
+- The Node recorder now samples flat string-keyed objects (`map<str, i64>`, `map<str, f64>`, `map<str, bool>`, `map<str, str>`), classifies homogeneous object results as `map<str, T>` and resolves empty objects against non-empty cases.
+- TypeScript annotations map `Record<string, T>` (and `Readonly<Record<...>>`) to map hints, and annotation parsing splits parameter lists only on top-level commas so generic annotations are not cut in half.
+- Covered by TypeScript `lookup(scores: Record<string, number>, key: string)` and `wrap(n): Record<string, number>` recording and gating against handwritten Blood ports.
+
+### fix: record zero-argument JavaScript functions
+
+- `record_js_units` treated an empty recorded argument-type list as missing (`not raw_types`), rejecting every zero-argument function as "mixed argument types"; it now only rejects `None`, so `export function answer() { return 42; }` records and gates.
+- Covered by a zero-argument JavaScript function recording and gating through a handwritten Blood port.
+
+### improvement: draft JavaScript and TypeScript object-literal map returns
+
+- The JS/TS parser accepts `{ key: value }` object literals and lowers returns of them to Blood `Map.new<str, T>()` plus `out.insert(...)` entries, with string or identifier keys.
+- Covered by a drafted and gated `wrap(n): Record<string, number>` returning `{ value: n }`.
+
+### fix: skip JavaScript functions whose only results are empty collections
+
+- A JavaScript function returning only `[]` or `{}` recorded with return type `list<unknown>`/`map<unknown>`, which produced invalid Blood stubs; such units are now skipped with reason `unresolved return type`.
+- Covered by list, object and list-builder-only functions asserting the skip reason and empty infos.
+
+### improvement: expose compiler and last gate provenance in context
+
+- `context` (CLI and MCP) now includes the recorded `compiler` block and `last_gate` summary next to schema, mode and units so agents can see migration freshness without opening state.
+- Covered by key assertions in the context payload test.
+
+### improvement: expose upgrade over MCP
+
+- The MCP server lists an `upgrade` tool wrapping `blood-anything upgrade --json`, accepting optional `repair`, `timeout`, `held_out` and `seed` arguments and returning the compatibility report.
+- Covered by a test listing the tool and calling it on a stub migration, checking the JSON report and error flag.
+
+### improvement: draft Python str(i64) conversion
+
+- Python drafts translate `str(n)` for integer values into Blood interpolation (`"${n}"`), both standalone and inside string concatenation or f-string chunks.
+- Non-integer `str()` arguments (floats and booleans format differently) report an unsupported reason. Covered by drafted and gated `label` and `plain` functions.
+
+### improvement: draft Python int() and float() numeric conversions
+
+- Python drafts translate `int(x)` on floats to `.to_i64()` (truncation toward zero, saturating outside the i64 range) and `float(n)` on integers to `.to_f64()`; `float` on floats passes through.
+- Covered by drafted and gated `truncate` and `widen` functions.
+
+### improvement: expose bench over MCP
+
+- The MCP server lists a `bench` tool wrapping `blood-anything bench --json` with optional `unit`, `runs`, `timeout` and `all` arguments.
+- Covered by a test benching a ported unit through the MCP handler.
+
+### fix: label TypeScript units as typescript in scan output
+
+- `scan_js_units` labelled every `.ts`/`.mts` unit as `javascript`; it now reports `typescript`, so coverage rows and scan output distinguish the two.
+- Covered by a test scanning one `.ts` and one `.js` file.
+
+### improvement: draft Python elif chains with a final return
+
+- Python drafts previously failed on `if/elif` chains without an `else` followed by a final `return` ("unsupported loop statement"); the block builder now folds the trailing `if`/`return`/`raise` statements into the `else` branch when the existing `else` does not terminate.
+- Covered by a drafted and gated `band(n)` function with `n < 0` / `n == 0` branches and a fallback `return 1`.
+
+### fix: draft Python parameter reassignment through a local shadow copy
+
+- Python drafts that reassigned a scalar parameter emitted `n = n - 1` against the read-borrow parameter, which Blood rejected with `cannot_mutate_immutable_borrow`; the draft now prepends `let n = n` for reassigned scalar parameters and skips functions that reassign non-scalar parameters.
+- Covered by a drafted and gated `count_down(n)` and an assertion that reassigning a `str` parameter raises `UnsupportedDraft`.
+
+### fix: keep non-returning Python if statements separate from a trailing return
+
+- The `elif`-chain folding rule folded any trailing `if` followed by `return` into an `else` expression branch, so `if total > 100: total = 0` followed by `return total` failed with "unsupported branch body"; folding now requires the `if` body to terminate (return or raise).
+- Covered by a drafted and gated `capped(xs)` function with a mid-function assignment `if`.
+
+### improvement: draft Python list sort, reverse and clear plus string element pushes
+
+- Python drafts translate `xs.sort()` (for `i64` and `str` element lists), `xs.reverse()` and `xs.clear()` on local lists into Blood `Vec` calls.
+- Appending a `str` value now emits `.push(value.clone())` because `Vec.push` takes ownership and loop variables are read borrows.
+- Covered by drafted and gated `sorted_desc` and `cleared` functions.
+
+### improvement: draft --only module:func and MCP draft arguments
+
+- `draft` accepts `--only KEY` to draft a single unit and fails clearly on an unknown key; the MCP `draft` tool accepts `only` and `dry_run`.
+- README FAQ bridge answer now lists the full bridged type set.
+- Covered by a test drafting one of two functions in dry-run mode and checking the unknown-key error.
+
+### improvement: draft Python return statements inside loop and if branches
+
+- Python drafts rejected `return` inside a loop or statement `if` body ("unsupported loop statement"/"unsupported return placement"), so early-exit search functions were skipped; `stmt_lines` now translates `return <value>` with the return-type and ownership checks used by final returns.
+- Covered by drafted and gated `any_positive` and `first_found` functions.
+
+### improvement: draft Python enumerate with a start offset
+
+- Python drafts now translate `enumerate(xs, start)` and `enumerate(xs, start=base)` by binding the start once before the loop and adding it to the loop index; non-`i64` starts are rejected.
+- Covered by drafted and gated `positions` (keyword start parameter) and `offset` (literal positional start) functions.
+
+### improvement: draft Python list concatenation returns
+
+- A returned `xs + [e1, e2]` for a `list<T>` return type now drafts as `let out = xs.clone()` with `out.push(...)` per element (`str` elements are cloned) and `out` as the result.
+- Covered by drafted and gated `with_one` and `tagged` functions.
+
+### fix: skip async JavaScript exports with a clear reason
+
+- The Node recorder invoked `async` exports and classified their Promise result, reporting a misleading `unresolved return type` and risking unhandled rejections; the harness now marks `AsyncFunction` exports without calling them and the Python side skips them with `async functions are not recorded`.
+- Covered by a JavaScript module with one `async` and one plain export.
+
+
 ## [0.2.14] - 2026-12-29
 
 ### fix: validate the --inputs cases file shape
@@ -534,7 +665,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.15...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -551,3 +682,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.12]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.12
 [0.2.13]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.13
 [0.2.14]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.14
+[0.2.15]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.15
