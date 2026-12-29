@@ -673,6 +673,9 @@ def report_markdown(payload):
 def cmd_report(args):
     project = Path(args.project).resolve()
     payload = report_payload(project)
+    if getattr(args, "no_history", False):
+        payload = dict(payload)
+        payload.pop("gate_history", None)
     if getattr(args, "title", None):
         payload = dict(payload)
         payload["title"] = args.title
@@ -8366,6 +8369,7 @@ def main(argv=None):
     report.add_argument("--json", action="store_true")
     report.add_argument("--no-units", action="store_true", help="omit the per-unit table and units key")
     report.add_argument("--title", help="custom report title")
+    report.add_argument("--no-history", action="store_true", help="omit gate_history from JSON output")
     report.add_argument("--out", help="write the report to this path")
     projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
     projects.add_argument("folder")
