@@ -641,7 +641,7 @@ def report_markdown(payload):
     else:
         lines.append("- Last gate: not run")
     lines += ["", "| Status | Readiness | Unit | Location | Cases | Errors | Reason |", "| --- | --- | --- | --- | ---: | ---: | --- |"]
-    for row in payload["units"]:
+    for row in payload.get("units") or []:
         location = f"{row['file']}:{row['line']}" if row.get("file") else ""
         lines.append(f"| {row['status']} | {row['readiness']} | `{row['key']}` | {location} | {row['cases']} | {row['errors']} | {row.get('reason') or ''} |")
     lines.append("")
@@ -651,6 +651,9 @@ def report_markdown(payload):
 def cmd_report(args):
     project = Path(args.project).resolve()
     payload = report_payload(project)
+    if getattr(args, "no_units", False):
+        payload = dict(payload)
+        payload.pop("units", None)
     if getattr(args, "json", False):
         text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     else:
@@ -8005,6 +8008,7 @@ def main(argv=None):
     report = sub.add_parser("report", help="print a Markdown or JSON migration report")
     report.add_argument("project")
     report.add_argument("--json", action="store_true")
+    report.add_argument("--no-units", action="store_true", help="omit the per-unit table and units key")
     report.add_argument("--out", help="write the report to this path")
     projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
     projects.add_argument("folder")
