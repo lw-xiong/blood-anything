@@ -10486,6 +10486,19 @@ def find_c_function(project, info):
     raise UnsupportedDraft("unterminated C function")
 
 
+def c_like_body_to_js(body):
+    body = re.sub(
+        r"(?m)^([ \t]*)(?:const\s+)?(?:long\s+long|long|int|short|double|float|bool|boolean|String|std::string|int64_t)\s+([A-Za-z_]\w*)\s*=",
+        r"\1let \2 =",
+        body,
+    )
+    body = re.sub(
+        r"(?m)^([ \t]*)for\s*\(\s*(?:const\s+)?(?:long\s+long|long|int|double|float|bool|boolean|String|std::string|auto)\s+([A-Za-z_]\w*)\s*:\s*([^)]+)\)\s*\{",
+        r"\1for (const \2 of \3) {",
+        body,
+    )
+    return body
+
 def draft_unit(project, info):
     backend = info.get("backend", "python")
     if info.get("errors") and backend != "python":
@@ -10560,7 +10573,7 @@ def draft_unit(project, info):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
         try:
-            stmts = JsParser(body, param_map).program()
+            stmts = JsParser(c_like_body_to_js(body), param_map).program()
             template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
             template.body = stmts
             type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
