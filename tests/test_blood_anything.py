@@ -6506,6 +6506,17 @@ else:
             self.assertEqual(summary["projects"], 2)
             self.assertEqual(summary["units"], 2)
 
+    def test_analyze_summary_only_omits_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--summary-only", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["summary"]["total"], 1)
+            self.assertNotIn("units", payload)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
