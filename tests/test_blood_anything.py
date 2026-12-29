@@ -685,6 +685,7 @@ class FeatureTests(unittest.TestCase):
             report = json.loads(buf.getvalue())
             self.assertTrue(report["built"])
             self.assertEqual(report["exported"], ["app_add"])
+            self.assertEqual(report["tool_version"], ba.__version__)
             spec = importlib.util.spec_from_file_location("bridge_probe", report["module"])
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
