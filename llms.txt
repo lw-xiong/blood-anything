@@ -40,6 +40,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything languages` | Lists built-in backends and adapter support. `--json` supported. |
 | `blood-anything init <project>` | Installs the agent skill and merges `.mcp.json` (same as `setup --write`). |
 | `blood-anything scan <project>` | Lists Python, JavaScript and TypeScript candidates without executing code. `--json` supported. |
+| `blood-anything` workflow flags | Core filters and checks: `analyze --include/--exclude/--limit/--ready`, `scan --include/--exclude/--summary`, `map --status/--ready`, `rules --remove/--clear`, `cases --errors/--limit`, `contract --out/--check`, `confidence --min`, `next --all`, `explain --search`, `status --strict`, `projects --filter/--sort`, `gate --history --limit`, `coverage --stale`, `diff --failures-out`, `fuzz --journal`, `context --unit`, `languages --language`. |
 | `blood-anything draft <project>` | Auto-fills supported Python, JavaScript and TypeScript stubs with translated Blood drafts; gate verifies them. `--json` supported. |
 | `blood-anything mutate <project>` | Runs operator mutation testing on the port and reports survivors. `--json` supported. |
 | `blood-anything fuzz <project> --cases N --seed S` | Runs seeded held-out cases from the live original through the gate. |
