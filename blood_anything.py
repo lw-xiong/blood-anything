@@ -2915,6 +2915,7 @@ def lua_expr_to_js(text):
     text = re.sub(r"\band\b", "&&", text)
     text = re.sub(r"\bor\b", "||", text)
     text = re.sub(r"\bnot\b", "!", text)
+    text = re.sub(r"\bmath\.(abs|min|max|floor|ceil|sqrt|trunc)\b", r"Math.\1", text)
     return text
 
 
@@ -8092,7 +8093,7 @@ MCP_TOOLS = [
     {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
     {"name": "setup", "description": "Install the agent skill and optionally merge .mcp.json into a project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "history", "description": "Return passing gate history from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "drift", "description": "Re-ask the original for every recorded input and report behavior changes as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -8144,7 +8145,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "doctor":
         return capture_call(cmd_doctor, argparse.Namespace(json=True))
     if name == "languages":
-        return capture_call(cmd_languages, argparse.Namespace(json=True))
+        return capture_call(cmd_languages, argparse.Namespace(json=True, check=bool(arguments.get("check", False))))
     if name == "explain":
         return capture_call(cmd_explain, argparse.Namespace(topic=arguments.get("topic"), json=True))
     if name == "projects":
@@ -8249,7 +8250,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "context":
         return json.dumps(context_payload(project), indent=2, sort_keys=True), False
     if name == "status":
-        return capture_call(cmd_status, argparse.Namespace(project=str(project)))
+        return capture_call(cmd_status, argparse.Namespace(project=str(project), json=True))
     if name == "coverage":
         return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under")))
     if name == "draft":
