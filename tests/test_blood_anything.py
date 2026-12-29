@@ -6576,6 +6576,15 @@ else:
                 self.assertEqual(ba.main(["scan", str(project), "--out", str(target)]), 0)
             self.assertEqual(json.loads(target.read_text())["summary"]["total"], 1)
 
+    def test_map_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            target = project / "map.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["map", str(project), "--out", str(target)]), 0)
+            self.assertEqual(json.loads(target.read_text())["units"][0]["key"], "app:add")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
