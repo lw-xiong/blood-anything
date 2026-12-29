@@ -7224,6 +7224,7 @@ else:
         for name in ("Python", "JavaScript", "TypeScript", "Go", "C++", "Rust", "Ruby", "Java", "Bash", "Lua", "Perl"):
             self.assertIn(name, guidance)
         self.assertIn("languages --check", guidance)
+        self.assertIn("status <project> --agent", guidance)
         scan_tool = next(tool for tool in ba.MCP_TOOLS if tool["name"] == "scan")
         self.assertIn("built-in languages", scan_tool["description"])
         self.assertIn("Perl", ba.EXPLAIN_TOPICS["draft"][1])
