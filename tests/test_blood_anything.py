@@ -1326,6 +1326,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(len(payload["units"]), 1)
             self.assertEqual(payload["summary"]["total"], 1)
 
+    def test_scan_language_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (project / "app.js").write_text("export function twice(x) { return x * 2; }\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["scan", str(project), "--language", "javascript", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["units"])
+            self.assertTrue(all(unit["language"] == "javascript" for unit in payload["units"]))
+
     def test_scan_does_not_execute(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
