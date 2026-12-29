@@ -2878,6 +2878,12 @@ def find_lua_function(project, info):
 
 def lua_expr_to_js(text):
     text = re.sub(r"#([A-Za-z_]\w*)", r"\1.length", text)
+    def shift_index(match):
+        name, expr = match.group(1), match.group(2).strip()
+        if re.fullmatch(r"\d+", expr):
+            return f"{name}[{max(0, int(expr) - 1)}]"
+        return f"{name}[({expr}) - 1]"
+    text = re.sub(r"\b([A-Za-z_]\w*)\s*\[\s*([^\]]+)\]", shift_index, text)
     text = re.sub(r"~=", "!=", text)
     text = re.sub(r"\band\b", "&&", text)
     text = re.sub(r"\bor\b", "||", text)
