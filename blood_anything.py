@@ -13377,6 +13377,12 @@ def write_json_out(path, payload):
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
+    argv = list(argv)
+    workload = None
+    if "--" in argv:
+        split = argv.index("--")
+        workload = argv[split + 1:]
+        argv = argv[:split]
     if argv and argv[0] == "__record__" and len(argv) >= 2:
         python_worker_main(argv[1])
         return 0
@@ -13700,6 +13706,10 @@ def main(argv=None):
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
+    if workload is not None:
+        if not hasattr(args, "workload"):
+            parser.error(f"unrecognized arguments: -- {' '.join(workload)}")
+        args.workload = workload
     if getattr(args, "workload", None) and args.workload and args.workload[0] == "--":
         args.workload = args.workload[1:]
     if args.command == "doctor":
