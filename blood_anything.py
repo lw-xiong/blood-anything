@@ -5638,6 +5638,18 @@ def type_name(value):
     return None
 
 
+def snapshot_instance(instance):
+    try:
+        data = vars(instance)
+    except TypeError:
+        return None
+    snapshot = {}
+    for key, value in data.items():
+        if isinstance(key, str) and type_name(value) is not None and safe_value(value):
+            snapshot[key] = value
+    return snapshot or None
+
+
 def tuple_parts(btype):
     if isinstance(btype, str) and btype.startswith("tuple<") and btype.endswith(">"):
         inner = btype[6:-1]
@@ -5791,7 +5803,39 @@ def record_unit(project, unit, extra, samples=True):
         if isinstance(error, (KeyboardInterrupt, SystemExit)) and isinstance(error, KeyboardInterrupt):
             raise
         return None, f"import failed: {type(error).__name__}"
-    call_target = None
+    params = []
+    snapshots = []
+    return_annotation = inspect.Parameter.empty
+
+    def parse_params(sig, drop_first=False):
+        entries = list(sig.parameters.values())
+        if drop_first and entries and entries[0].name in ("self", "cls"):
+            entries = entries[1:]
+        return entries
+
+    def split_values(param_list, values):
+        positional = []
+        keywords = {}
+        for index, param in enumerate(param_list):
+            if index < len(values):
+                value = values[index]
+            elif param.default is not inspect.Parameter.empty:
+                value = param.default
+            else:
+                raise TypeError("missing argument")
+            if param.kind is param.VAR_POSITIONAL:
+                positional.extend(value)
+            elif param.kind is param.VAR_KEYWORD:
+                keywords.update(value)
+            elif param.kind is param.KEYWORD_ONLY:
+                keywords[param.name] = value
+            else:
+                positional.append(value)
+        return positional, keywords
+
+    owner = None
+    method_name = None
+    kind = None
     if unit.get("class"):
         owner = getattr(module, unit["class"], None)
         method_name = unit.get("method")
@@ -5801,50 +5845,53 @@ def record_unit(project, unit, extra, samples=True):
         kind = unit.get("kind", "instance")
         if kind == "instance":
             try:
-                sig_source = getattr(owner(), method_name)
-            except Exception:
-                return None, "constructor failed"
-            if not callable(sig_source):
-                return None, "not callable"
+                ctor_params = list(inspect.signature(owner).parameters.values())
+            except (TypeError, ValueError):
+                ctor_params = []
+            try:
+                method_sig = inspect.signature(method_attr)
+            except (TypeError, ValueError):
+                return None, "no signature"
+            method_params = parse_params(method_sig, drop_first=True)
+            return_annotation = method_sig.return_annotation
+            params = ctor_params + method_params
 
-            def call_target(positional, keywords):
-                instance = owner()
-                return getattr(instance, method_name)(*positional, **keywords)
+            def invoke(values):
+                ctor_values = values[:len(ctor_params)]
+                method_values = values[len(ctor_params):]
+                ctor_pos, ctor_kw = split_values(ctor_params, ctor_values)
+                method_pos, method_kw = split_values(method_params, method_values)
+                instance = owner(*ctor_pos, **ctor_kw)
+                before = snapshot_instance(instance)
+                result = getattr(instance, method_name)(*method_pos, **method_kw)
+                after = snapshot_instance(instance)
+                snapshots.append((before, after))
+                return result
         else:
-            sig_source = method_attr
+            try:
+                sig = inspect.signature(method_attr)
+            except (TypeError, ValueError):
+                return None, "no signature"
+            params = parse_params(sig, drop_first=False)
+            return_annotation = sig.return_annotation
 
-            def call_target(positional, keywords):
+            def invoke(values):
+                positional, keywords = split_values(params, values)
                 return method_attr(*positional, **keywords)
-        fn = method_attr
     else:
         fn = getattr(module, unit["func"], None)
         if fn is None or not callable(fn):
             return None, "not callable"
-        sig_source = fn
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return None, "no signature"
+        params = parse_params(sig, drop_first=False)
+        return_annotation = sig.return_annotation
 
-        def call_target(positional, keywords):
+        def invoke(values):
+            positional, keywords = split_values(params, values)
             return fn(*positional, **keywords)
-    try:
-        signature = inspect.signature(sig_source)
-    except (TypeError, ValueError):
-        return None, "no signature"
-    params = list(signature.parameters.values())
-
-    def call_fn(values):
-        positional = []
-        keywords = {}
-        for index, param in enumerate(params):
-            value = values[index] if index < len(values) else param.default
-            if param.kind is param.VAR_POSITIONAL:
-                positional.extend(value)
-            elif param.kind is param.VAR_KEYWORD:
-                keywords.update(value)
-            elif param.kind is param.KEYWORD_ONLY:
-                keywords[param.name] = value
-            else:
-                positional.append(value)
-        return call_target(positional, keywords)
-
     param_types = []
     for param in params:
         inner = type_from_annotation(param.annotation)
@@ -5929,6 +5976,7 @@ def record_unit(project, unit, extra, samples=True):
         seen = set()
         records = []
         errors = []
+        transitions = []
         skipped = 0
         for args in combos:
             if not isinstance(args, tuple):
@@ -5950,7 +5998,11 @@ def record_unit(project, unit, extra, samples=True):
                 continue
             seen.add(key)
             try:
-                result = call_fn(args)
+                result = invoke(args)
+                if snapshots:
+                    before_state, after_state = snapshots.pop()
+                    if before_state is not None and after_state is not None and before_state != after_state:
+                        transitions.append({"args": list(args), "before": before_state, "after": after_state})
             except Exception as exc:
                 kind = type(exc).__name__
                 if safe_str(kind):
@@ -6012,7 +6064,7 @@ def record_unit(project, unit, extra, samples=True):
         explicit_types = {"f64"}
     if len(explicit_types) > 1:
         return None, "mixed return types"
-    annotated_return = type_from_annotation(signature.return_annotation)
+    annotated_return = type_from_annotation(return_annotation)
     if explicit_types:
         return_type = explicit_types.pop()
         if any(record["result_type"] in unknown_results for record in records) and not return_type.startswith(("list<", "map<")):
@@ -6028,6 +6080,7 @@ def record_unit(project, unit, extra, samples=True):
         "arg_types": arg_types,
         "return_type": return_type,
         "param_defaults": param_defaults,
+        "state_transitions": transitions,
         "records": records,
         "errors": errors,
         "skipped": skipped,
@@ -6268,6 +6321,7 @@ def prepare(project, state, unit, info):
         "arg_types": info["arg_types"],
         "return_type": info["return_type"],
         "param_defaults": info.get("param_defaults", {}),
+        "state_transitions": info.get("state_transitions", []),
         "records": info.get("records", []),
         "errors": info.get("errors", []),
         "cases": len(info.get("records", [])),
