@@ -1249,14 +1249,23 @@ def confidence_payload(project):
 def cmd_confidence(args):
     project = Path(args.project).resolve()
     payload = confidence_payload(project)
+    minimum = getattr(args, "min", None)
+    below = False
+    if minimum:
+        rank = {"unverified": 0, "partial": 1, "gated": 2}
+        below = rank[payload["level"]] < rank[minimum]
+        payload["required_level"] = minimum
+        payload["meets_minimum"] = not below
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
+        return 1 if below else 0
     ev = payload["evidence"]
     print(f"confidence: {payload['level']}")
     print(f"  units: {ev['units']} total, {ev['ported']} ported, {ev['stubs']} stubs, {ev['stale']} stale, {ev['unrecorded']} unrecorded, {ev['skipped']} skipped")
     print(f"  evidence: {ev['records']} records, {ev['errors']} errors, coverage {ev['coverage_percent']}%, {ev['passing_gates']} passing gates")
-    return 0
+    if below:
+        print(f"confidence failed: {payload['level']} is below required {minimum}")
+    return 1 if below else 0
 
 
 def cmd_scan(args):
@@ -7700,6 +7709,7 @@ def main(argv=None):
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
+    confidence.add_argument("--min", choices=["unverified", "partial", "gated"], help="exit 1 when confidence is below this level")
     confidence.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
