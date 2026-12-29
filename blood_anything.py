@@ -3705,6 +3705,8 @@ class PyTranslator:
                 simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end", "upper": "upper", "lower": "lower"}
                 if method in simple and not args:
                     return f"({recv_code}.{simple[method]}())", "str"
+                if method == "strip" and len(args) == 1 and args[0][1] == "str":
+                    return f"std.text.trim_matches({recv_code}, {args[0][0]})", "str"
                 if method in ("startswith", "endswith") and len(args) == 1 and args[0][1] == "str":
                     fn = "starts_with" if method == "startswith" else "ends_with"
                     return f"({recv_code}.{fn}({args[0][0]}))", "bool"
