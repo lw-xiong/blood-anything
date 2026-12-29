@@ -172,3 +172,5 @@ MCP `scan` accepts `sort` (`key`, `file`, `language`).
 MCP `map` accepts `language`, `status`, `ready`, `open`, `search` and `limit` filters.
 
 `snippet --file -` reads stdin; `map --sort backend` orders rows by backend.
+
+Coverage JSON includes `by_language`; `explain go` and `explain rust` summarize those backends.
