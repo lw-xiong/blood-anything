@@ -660,6 +660,28 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_drift_detects_behavior_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["drift", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertFalse(payload["changed"])
+            self.assertEqual(payload["summary"]["units"], 1)
+            self.assertGreater(payload["summary"]["checked_cases"], 0)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["drift", str(project), "--json"]), 1)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["changed"])
+            self.assertTrue(payload["units"][0]["changed"])
+            self.assertTrue(payload["units"][0]["differences"])
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
