@@ -8522,6 +8522,31 @@ else:
             self.assertFalse(bad)
             self.assertIsNotNone(json.loads(out)["top_unit"])
 
+    def test_draft_and_bridge_language_filters_cli_and_mcp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (project / "app.go").write_text("package app\n\nfunc inc(x int) int { return x + 1 }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["draft", str(project), "--language", "go", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:inc"])
+            out, bad = ba.mcp_tool_call("draft", {"project": str(project), "language": "python"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertIn("calc:add", out)
+            self.assertNotIn("app:inc", out)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["draft", str(project), "--json"]), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["bridge", str(project), "--language", "python", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["exported"], ["calc_add"])
+            out, bad = ba.mcp_tool_call("bridge", {"project": str(project), "language": "go"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["exported"], ["app_inc"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
