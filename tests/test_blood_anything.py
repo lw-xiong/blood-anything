@@ -1969,6 +1969,27 @@ else:
             self.assertAlmostEqual(module.app_scale(1.25), 2.5)
             self.assertFalse(module.app_negate(True))
 
+    def test_bridge_skips_units_with_needs_or_fails_clauses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def ok(a: int) -> int:\n    return a\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, _ = ba.record_python_units(project, [unit], {}, 30)
+            ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_ok(a: i64) -> i64 needs { std.sys.Stdio } {\n    a\n}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=60, unit=None))
+            report = json.loads(buf.getvalue())
+            self.assertEqual(code, 1)
+            self.assertFalse(report["built"])
+            self.assertIn("needs or fails", report["skipped"]["app:ok"])
+
     def test_bridge_exports_c_host_header(self):
         compiler = shutil.which("cc") or shutil.which("gcc")
         if not compiler:
