@@ -4616,6 +4616,8 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(payload["units"]["app:add"]["backend"], "python")
             self.assertIn("compiler", payload)
             self.assertIn("last_gate", payload)
+            self.assertEqual(payload["confidence"], "unverified")
+            self.assertEqual(payload["rules"], [])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["context", str(project)]), 0)
