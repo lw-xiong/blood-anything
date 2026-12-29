@@ -6530,6 +6530,16 @@ else:
             self.assertEqual(payload["summary"]["units"], 1)
             self.assertNotIn("units", payload)
 
+    def test_explain_count_prints_topic_count(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "--count"]), 0)
+        self.assertEqual(buf.getvalue().strip(), str(len(ba.EXPLAIN_TOPICS)))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "--search", "stale", "--count", "--json"]), 0)
+        self.assertGreaterEqual(json.loads(buf.getvalue())["count"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
