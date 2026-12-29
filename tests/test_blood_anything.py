@@ -6585,6 +6585,17 @@ else:
                 self.assertEqual(ba.main(["map", str(project), "--out", str(target)]), 0)
             self.assertEqual(json.loads(target.read_text())["units"][0]["key"], "app:add")
 
+    def test_context_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            target = project / "ctx.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["context", str(project), "--out", str(target)]), 0)
+            self.assertIn("app:add", json.loads(target.read_text())["units"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
