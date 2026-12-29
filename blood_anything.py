@@ -2365,7 +2365,10 @@ def cmd_bleed(args):
     else:
         unit = profile_hot(project, args.workload, timeout)
     if unit["key"] in state["units"] and not args.refresh and not args.inputs:
-        print(f"{unit['key']} already prepared")
+        if getattr(args, "json", False):
+            print(json.dumps({"key": unit["key"], "already_prepared": True}, indent=2, sort_keys=True))
+        else:
+            print(f"{unit['key']} already prepared")
         return 0
     info, reason = record_one(project, unit, extra, adapter, timeout)
     if info is None:
@@ -2374,7 +2377,19 @@ def cmd_bleed(args):
         record_adapter_meta(project, state, adapter)
     prepare(project, state, unit, info)
     save_state(project, state)
-    fn = state["units"][unit["key"]]["blood_fn"]
+    entry = state["units"][unit["key"]]
+    fn = entry["blood_fn"]
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "key": unit["key"],
+            "blood_fn": fn,
+            "cases": len(info["records"]),
+            "errors": len(info.get("errors", [])),
+            "skipped": info.get("skipped", 0),
+            "port": str(project / "blood/port.blood"),
+            "tests": str(project / "blood/port_tests.blood"),
+        }, indent=2, sort_keys=True))
+        return 0
     print(f"bled {unit['key']} ({len(info['records'])} cases, {len(info.get('errors', []))} errors, {info['skipped']} skipped)")
     print(f"port:  {project / 'blood/port.blood'}")
     print(f"tests: {project / 'blood/port_tests.blood'}")
@@ -5798,6 +5813,7 @@ def main(argv=None):
     bleed.add_argument("--adapter", help="adapter command for other languages")
     bleed.add_argument("--refresh", action="store_true")
     bleed.add_argument("--timeout", type=float, default=60)
+    bleed.add_argument("--json", action="store_true")
     bleed.add_argument("workload", nargs="*")
     transfuse = sub.add_parser("transfuse", help="port every function to Blood")
     transfuse.add_argument("project")
