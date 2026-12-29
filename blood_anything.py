@@ -3401,6 +3401,7 @@ def perl_body_to_js(body, param_map=None):
             continue
         line = re.sub(r"\bmy\s+\$", "let ", line)
         line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
+        line = re.sub(r"^unless\s*\((.*)\)\s*\{$", r"if (!(\1)) {", line)
         line = re.sub(r"\belsif\b", "else if", line)
         if not line.endswith((";", "{", "}")):
             line += ";"
