@@ -8667,6 +8667,20 @@ else:
             self.assertTrue(scan_out.exists())
             self.assertEqual(json.loads(out)["out"], str(scan_out.resolve()))
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_float_abs_floor_ceil_minmax_clamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text("fn absv(x: f64) -> f64 { x.abs() }\nfn floorv(x: f64) -> f64 { x.floor() }\nfn ceilv(x: f64) -> f64 { x.ceil() }\nfn maxf(x: f64, y: f64) -> f64 { x.max(y) }\nfn minf(x: f64, y: f64) -> f64 { x.min(y) }\nfn clampf(x: f64) -> f64 { x.clamp(0.0, 1.0) }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 6)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
