@@ -3638,7 +3638,7 @@ class PyTranslator:
             return None
         call = stmt.value
         method = call.func.attr
-        if not isinstance(call.func.value, ast.Name) or method not in ("append", "clear", "reverse", "sort"):
+        if not isinstance(call.func.value, ast.Name) or method not in ("append", "extend", "clear", "reverse", "sort"):
             return None
         name = call.func.value.id
         list_type = self.types.get(name)
@@ -3654,6 +3654,15 @@ class PyTranslator:
             if inner == "str":
                 arg_code = f"{arg_code}.clone()"
             return f"{name}.push({arg_code})"
+        if method == "extend" and len(call.args) == 1:
+            arg_code, arg_type = self.expr(call.args[0])
+            if arg_type != list_type:
+                raise UnsupportedDraft("extend element type mismatch")
+            item_var = "extend_item"
+            while item_var in self.types or item_var in self.params:
+                item_var += "_"
+            item = f"{item_var}.clone()" if inner == "str" else item_var
+            return f"for {item_var} in {arg_code} {{\n    {name}.push({item})\n}}"
         if method in ("clear", "reverse") and not call.args:
             return f"{name}.{method}()"
         if method == "sort" and not call.args and inner in ("i64", "str"):
