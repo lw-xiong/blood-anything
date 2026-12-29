@@ -10745,7 +10745,7 @@ class GoParser:
                 return ast.Constant(value=False)
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
-            if tok == "len" and self.peek()[1] == "(":
+            if tok in ("len", "cap") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id="__go_len", ctx=ast.Load()), args=self.args(), keywords=[])
             conversions = {"int": "int", "int8": "int", "int16": "int", "int32": "int", "int64": "int", "uint": "int", "uint8": "int", "uint16": "int", "uint32": "int", "uint64": "int", "uintptr": "int", "float32": "float", "float64": "float", "string": "str", "bool": "bool"}
             if tok in conversions and self.peek()[1] == "(":
