@@ -4970,6 +4970,14 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_setup_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            text, failed = ba.mcp_tool_call("setup", {"project": str(project), "write": True}, project)
+            self.assertFalse(failed)
+            self.assertTrue((project / ".agents/skills/blood-anything/SKILL.md").exists())
+            self.assertTrue((project / ".mcp.json").exists())
+
     def test_mcp_languages_tool(self):
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
