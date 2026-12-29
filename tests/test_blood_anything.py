@@ -8493,6 +8493,35 @@ else:
             self.assertFalse(bad)
             self.assertEqual(len(json.loads(out)["units"]), 1)
 
+    def test_status_report_next_language_and_status_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (project / "app.go").write_text("package app\n\nfunc inc(x int) int { return x + 1 }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["status", str(project), "--language", "go", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["summary"]["total"], 1)
+            out, bad = ba.mcp_tool_call("status", {"project": str(project), "language": "python"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["summary"]["total"], 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--status", "stub", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["summary"]["total"], 2)
+            out, bad = ba.mcp_tool_call("report", {"project": str(project), "status": "stub"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["summary"]["total"], 2)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project), "--status", "stub", "--json"]), 0)
+            self.assertIsNotNone(json.loads(buf.getvalue())["top_unit"])
+            out, bad = ba.mcp_tool_call("next", {"project": str(project), "status": "stub"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertIsNotNone(json.loads(out)["top_unit"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
