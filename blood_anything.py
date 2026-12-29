@@ -3553,6 +3553,8 @@ class PyTranslator:
                 index_code = f"{node.slice.value}u64"
             else:
                 index_code = f"{index_code}.to_u64()"
+            if base_type[5:-1] == "str":
+                return f"({base_code}[{index_code}].clone())", "str"
             return f"({base_code}[{index_code}])", base_type[5:-1]
         raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
 
