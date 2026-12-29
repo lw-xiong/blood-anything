@@ -1440,6 +1440,21 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:offset", "app:positions"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_records_mixed_int_float_results_as_f64(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sum_floats(xs: list[float]) -> float:\n    return sum(xs)\n"
+            )
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:sum_floats"], reasons)
+            info = infos["app:sum_floats"]
+            self.assertEqual(info["return_type"], "f64")
+            empty = [record for record in info["records"] if record["args"] == [[]]]
+            self.assertEqual(empty[0]["result"], 0.0)
+            self.assertEqual(empty[0]["result_type"], "f64")
+
     def test_python_draft_translates_map_key_iteration(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
