@@ -5975,6 +5975,20 @@ else:
             self.assertEqual([row["key"] for row in payload["units"]], ["app:alpha", "app:zeta"])
             self.assertEqual(payload["sort"], "key")
 
+    def test_diff_category_filters_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.main(["diff", str(project), "--category", "syntax", "--json"])
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["category"], "syntax")
+            self.assertTrue(all(item.get("category") == "syntax" for item in payload["diagnostics"]))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
