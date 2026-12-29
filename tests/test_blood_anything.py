@@ -869,6 +869,21 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             rows = json.loads(buf.getvalue())["units"]
             self.assertEqual([row["key"] for row in rows], ["app:risky"])
 
+    def test_map_cases_min_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--cases-min", "1", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["units"]), 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--cases-min", "999", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["units"], [])
+
     def test_map_command_lists_units_with_blood_fns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
