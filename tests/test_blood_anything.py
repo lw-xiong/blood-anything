@@ -8001,6 +8001,17 @@ else:
             self.assertFalse(bad)
             self.assertEqual(json.loads(out)["units"], [])
 
+    def test_report_includes_language_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.main(["report", str(project)])
+            self.assertIn("Languages: python: 1", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

@@ -3735,6 +3735,9 @@ def report_markdown(payload):
         f"- Coverage: {coverage['percent']}% ({coverage['recorded_in_scan']}/{coverage['discovered']} discovered units recorded; {coverage['recorded']} total recorded)",
         f"- Confidence: {payload.get('confidence')}",
     ]
+    by_language = summary.get("by_language") or {}
+    if by_language:
+        lines.append("- Languages: " + ", ".join(f"{name}: {count}" for name, count in sorted(by_language.items())))
     gate = payload.get("last_gate")
     if gate:
         lines.append(f"- Last gate: {gate.get('tests') or 'passed'} (seed {gate.get('seed')}, held-out {gate.get('held_out')})")
