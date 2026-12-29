@@ -2508,7 +2508,7 @@ def record_bash_units(project, extra, timeout=60, only=None, samples=True):
             seen.add(marker)
             script = f"source {shlex.quote(str((project / unit['file']).resolve()))}\n{shlex.quote(unit['func'])}" + "".join(" " + shlex.quote(arg) for arg in args) + "\n"
             try:
-                completed = subprocess.run([bash, "-c", script], cwd=project, capture_output=True, text=True, timeout=timeout)
+                completed = subprocess.run([bash, "-c", script], cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
             except subprocess.TimeoutExpired:
                 skipped += 1
                 continue

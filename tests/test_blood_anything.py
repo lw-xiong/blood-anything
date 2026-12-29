@@ -5296,7 +5296,7 @@ class FeatureTests(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
-            payload = ba.context_payload(project)
+            payload = ba.context_payload(project.resolve())
             self.assertEqual(payload["units"]["app:add"]["backend"], "python")
             self.assertIn("compiler", payload)
             self.assertIn("last_gate", payload)
@@ -9003,6 +9003,7 @@ else:
             self.assertTrue(json.loads(out)["gate"]["passed"])
 
     @unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler missing")
+    @unittest.skipIf(__import__("sys").platform == "darwin", "Blood wasm target builds are unsupported on macOS")
     def test_wasm_target_checks_in_gate_and_upgrade(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -9070,7 +9071,7 @@ else:
             (project / "main.rs").write_text('#[path=".blood-anything/bridge.rs"] mod bridge;\nfn main(){ println!("{} {}", bridge::app_add(2,3), bridge::app_scale(1.5)); }\n')
             build = subprocess.run(["rustc", "--edition", "2021", "main.rs", "-L", "native=.blood-anything", "-o", "rustbin"], cwd=project, capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
-            env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"))
+            env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"), DYLD_LIBRARY_PATH=str(project / ".blood-anything"))
             run = subprocess.run([str(project / "rustbin")], cwd=project, capture_output=True, text=True, env=env)
             self.assertEqual(run.stdout.strip(), "5 3")
             gopath = project / "gohost"
@@ -9080,7 +9081,7 @@ else:
             shutil.copy2(project / ".blood-anything" / library_name, gopath / "bridge" / library_name)
             (gopath / "go.mod").write_text("module gohost\n\ngo 1.20\n")
             (gopath / "main.go").write_text("package main\n\nimport (\n    \"fmt\"\n    \"gohost/bridge\"\n)\n\nfunc main() { fmt.Println(bridge.AppAdd(2, 3), bridge.AppScale(1.5)) }\n")
-            go_env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"))
+            go_env = dict(__import__("os").environ, LD_LIBRARY_PATH=str(project / ".blood-anything"), DYLD_LIBRARY_PATH=str(project / ".blood-anything"))
             go_run = subprocess.run(["go", "run", "."], cwd=gopath, capture_output=True, text=True, env=go_env)
             self.assertEqual(go_run.returncode, 0, go_run.stderr)
             self.assertEqual(go_run.stdout.strip(), "5 3")
