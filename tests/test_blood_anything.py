@@ -6290,6 +6290,25 @@ else:
                 self.assertEqual(ba.main(["obligations", str(project), "--filter", "clamp2", "--json"]), 0)
             self.assertEqual([row["unit"] for row in json.loads(buf.getvalue())["obligations"]], ["app:clamp2"])
 
+    def test_log_event_filters_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_path = project / ".blood-anything/state.json"
+            state = json.loads(state_path.read_text())
+            state["gate_history"] = [{"seed": 0, "held_out": 8, "tool_version": "test", "tests": "ok"}]
+            state_path.write_text(json.dumps(state))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["log", str(project), "--event", "gate_passed", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["entries"]), 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["log", str(project), "--event", "other", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["entries"], [])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
