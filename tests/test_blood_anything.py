@@ -1767,6 +1767,10 @@ class FeatureTests(unittest.TestCase):
                 code = ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
             self.assertEqual(code, 0)
             self.assertEqual(sorted(ba.load_state(project)["units"]), ["app:add", "app:mul"])
+            with self.assertRaises(SystemExit) as ctx:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only="app:missing"))
+            self.assertIn("no recordable unit matched --only app:missing", str(ctx.exception))
 
     def test_ir_includes_compiler_and_last_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
