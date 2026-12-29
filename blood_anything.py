@@ -2462,6 +2462,14 @@ def cmd_transfuse(args):
         raise SystemExit(f"no recordable unit matched --only {only}")
     save_state(project, state)
     write_tests(project, state)
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "prepared": prepared,
+            "recorded": len(state["units"]),
+            "skipped": skipped,
+            "port": str(project / "blood/port.blood"),
+        }, indent=2, sort_keys=True))
+        return 0
     print(f"prepared {prepared} units, {len(state['units'])} total recorded")
     for key, reason in sorted(skipped.items()):
         print(f"skipped {key}: {reason}")
@@ -5822,6 +5830,7 @@ def main(argv=None):
     transfuse.add_argument("--refresh", action="store_true")
     transfuse.add_argument("--only", help="record only this unit key (module:func)")
     transfuse.add_argument("--timeout", type=float, default=60)
+    transfuse.add_argument("--json", action="store_true")
     gate = sub.add_parser("gate", help="verify the Blood port against recorded and held-out behavior")
     gate.add_argument("project")
     gate.add_argument("--timeout", type=float, default=120)
