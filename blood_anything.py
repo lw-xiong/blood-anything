@@ -229,6 +229,8 @@ def build_ir(state):
         "ir_version": 1,
         "tool_version": __version__,
         "backend": {"name": "blood", "version": BLOOD_BACKEND_VERSION, "stdlib_profile": compiler_metadata()["stdlib_profile"]},
+        "compiler": state.get("compiler") or {},
+        "last_gate": state.get("last_gate"),
         "skipped": dict(sorted((state.get("skipped") or {}).items())),
         "units": units,
     }
