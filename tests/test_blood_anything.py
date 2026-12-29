@@ -7904,6 +7904,18 @@ else:
             self.assertIn("drafted 1 units", output)
             self.assertIn("gate passed", output)
 
+    def test_convert_json_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["convert", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["draft"]["drafted"], ["calc:add"])
+            self.assertTrue(payload["gate"]["passed"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
