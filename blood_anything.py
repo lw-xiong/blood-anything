@@ -830,6 +830,9 @@ def history_payload(project, limit=10):
 def cmd_history(args):
     project = Path(args.project).resolve()
     payload = history_payload(project, getattr(args, "limit", 10))
+    if getattr(args, "reverse", False):
+        payload = dict(payload)
+        payload["history"] = list(reversed(payload["history"]))
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8022,6 +8025,7 @@ def main(argv=None):
     history = sub.add_parser("history", help="list passing gate history from state")
     history.add_argument("project")
     history.add_argument("--limit", type=int, default=10)
+    history.add_argument("--reverse", action="store_true", help="newest entry first")
     history.add_argument("--json", action="store_true")
     drift = sub.add_parser("drift", help="re-ask the original every recorded input and report behavior changes")
     drift.add_argument("project")
