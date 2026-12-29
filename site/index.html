@@ -250,6 +250,11 @@ blood-anything gate examples/demo</code></pre>
         <p><code>audit</code> surfaces stale, unported, unrecorded and skipped findings; <code>obligations --check</code> validates contract clauses; <code>log</code> and <code>verifier</code> inspect events and state integrity.</p>
       </div>
       <div class="card">
+        <div class="tag">Canary</div>
+        <h3>Weak-case detection and known failures</h3>
+        <p><code>canary</code> flags units whose recorded cases cannot distinguish a constant port; <code>diff --write-known-failures</code> and <code>--known-failures</code> manage accepted divergences.</p>
+      </div>
+      <div class="card">
         <div class="tag">Workflow</div>
         <h3>Aliases and strict checks</h3>
         <p><code>plan</code>, <code>record</code>, <code>translate</code>, <code>verify</code>, <code>compare</code> and <code>shadow</code> match familiar command names; <code>audit --strict</code>, <code>ci --check</code> and <code>verifier</code> fail CI on drift.</p>
