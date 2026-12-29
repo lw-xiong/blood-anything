@@ -3580,6 +3580,8 @@ class PyTranslator:
             if method == "sqrt" and btype in ("i64", "f64"):
                 value = code if btype == "f64" else f"({code}.to_f64())"
                 return f"({value}.sqrt())", "f64"
+            if method == "trunc" and btype in ("i64", "f64"):
+                return (code if btype == "i64" else f"({code}.to_i64())"), "i64"
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
