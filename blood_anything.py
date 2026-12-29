@@ -3710,6 +3710,8 @@ class PyTranslator:
                     return f"({recv_code}.{fn}({args[0][0]}))", "bool"
                 if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
                     return f"({recv_code}.replace({args[0][0]}, {args[1][0]}))", "str"
+                if method == "join" and len(args) == 1 and args[0][1] == "list<str>" and not node.keywords:
+                    return f"std.text.join({args[0][0]}, {recv_code})", "str"
                 if method == "split" and not args and not node.keywords:
                     return f"std.text.split_whitespace({recv_code})", "list<str>"
                 if method == "split" and len(args) == 1 and args[0][1] == "str":
