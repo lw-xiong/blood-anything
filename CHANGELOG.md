@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-29
+
+### feat: draft JavaScript and Ruby split calls
+
+- JavaScript/TypeScript/Ruby drafts translate `.split(sep)` into Blood `std.text.split` returning a list of strings.
+
+### feat: draft Rust iter and into_iter loops
+
+- Rust drafts accept `.iter()` and `.into_iter()` in `for` loops over `Vec<T>` parameters.
+
+### feat: draft Rust Vec::new and push collection building
+
+- Rust drafts translate `Vec::new()` locals, `out.push(x)` statements and iteration over `Vec<T>` into Blood list construction.
+
+### feat: add one-shot convert command
+
+- `blood-anything convert <project>` runs transfuse, draft and gate in one command, matching competitor single-step conversion workflows.
+
+### feat: add convert --json machine output
+
+- `convert --json` runs transfuse, draft and gate and prints one JSON object with `transfuse`, `draft`, `gate`, `ok` and `tool_version`.
+
+### feat: draft Ruby gsub string replacement
+
+- Ruby drafts translate `gsub(pattern, replacement)` with string arguments into Blood string replace.
+
+### feat: expose convert through MCP
+
+- The MCP server now offers `convert` with `project`, `timeout`, `held_out`, `seed`, `only`, `adapter` arguments and returns combined transfuse/draft/gate JSON.
+
+### feat: draft Lua math builtins
+
+- Lua drafts map `math.abs/min/max/floor/ceil/sqrt/trunc` to Blood math calls.
+
+### fix: support check flag in MCP languages tool
+
+- MCP `languages` accepts `check: true` to return enriched toolchain availability rows and `toolchain_summary`.
+
+### fix: return JSON from MCP status tool
+
+- MCP `status` now passes `json=True` so it returns a JSON report instead of human rows.
+
+### feat: draft Rust clone chains
+
+- Rust drafts accept `.clone()`/`.to_string()` chains as pass-through returning owned strings.
+
+### feat: add agent compact mode to MCP status tool
+
+- MCP `status` accepts `agent: true` and returns the compact paths/next/unported summary instead of the full report.
+
+### feat: add language and limit filters to MCP scan tool
+
+- MCP `scan` accepts optional `language` and `limit` and includes `tool_version` in its JSON response.
+
+### feat: include language summary in Markdown report
+
+- `report` Markdown now lists per-language unit counts from the analyze summary.
+
+### feat: add explain topics for snippet, convert and agent status
+
+- Offline `explain` guidance now covers pasted `snippet`/`translate -`, one-shot `convert` and compact `status --agent`.
+
+### feat: include by_language counts in context JSON
+
+- `context_payload` now includes per-backend unit counts for agent state inspection.
+
+### feat: accept c++ alias for snippet language
+
+- `snippet --language c++` and `translate - --language c++` resolve to the C++ backend.
+
+### feat: draft Ruby to_s string conversion
+
+- Ruby drafts translate `value.to_s` into Blood string conversion.
+
+### feat: draft Ruby to_i integer conversion
+
+- Ruby drafts translate `value.to_i` into Blood integer truncation.
+
+### feat: add snippet --file input
+
+- `snippet` accepts `--file PATH` to read source from a file instead of stdin.
+
+### feat: broaden snippet language aliases
+
+- Snippet/draft language aliases now include `python3`, `node`, `nodejs`, `cxx` and `golang`.
+
+### feat: draft Rust as_str chains
+
+- Rust drafts treat `.as_str()` as pass-through in owned string conversion chains.
+
+### feat: add async_only filter to MCP scan
+
+- MCP `scan` accepts `async_only: true` and filters to async functions.
+
+### feat: add include and exclude filters to MCP scan
+
+- MCP `scan` accepts `include`/`exclude` substrings matching unit key or file.
+
+### feat: add summary-only mode to MCP scan
+
+- MCP `scan` accepts `summary: true` and returns counts without the units array.
+
+
 ## [0.2.29] - 2026-12-29
 
 ### feat: add snippet command for stdin functions
@@ -2222,7 +2325,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.29...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.30...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2254,3 +2357,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.27]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.27
 [0.2.28]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.28
 [0.2.29]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.29
+[0.2.30]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.30
