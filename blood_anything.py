@@ -434,7 +434,7 @@ def cmd_scan(args):
     units = scan_units(project)
     adapter = adapter_command(project, getattr(args, "adapter", None))
     if getattr(args, "json", False):
-        payload = {"project": str(project), "units": units, "adapter": bool(adapter)}
+        payload = {"project": str(project), "tool_version": __version__, "units": units, "adapter": bool(adapter)}
         print(json.dumps(payload, indent=2))
         return 0
     for unit in units:
