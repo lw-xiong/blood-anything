@@ -6557,6 +6557,16 @@ else:
             self.assertEqual(len(history), 1)
             self.assertEqual(history[0]["seed"], 1)
 
+    def test_rules_count_prints_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "rule one"]), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["rules", str(project), "--count"]), 0)
+            self.assertEqual(buf.getvalue().strip(), "1")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
