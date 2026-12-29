@@ -6245,6 +6245,19 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--recorded", "--json"]), 0)
             self.assertEqual(json.loads(buf.getvalue())["recorded"], ["app:add"])
 
+    def test_cases_result_type_filters_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["cases", str(project), "--result-type", "i64", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(sorted(payload["units"]), ["app:add"])
+            self.assertTrue(all(record["result_type"] == "i64" for record in payload["units"]["app:add"]["records"]))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
