@@ -861,6 +861,15 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["analyze", str(project), "--exclude", "sub", "--json"]), 0)
             self.assertEqual([row["key"] for row in json.loads(buf.getvalue())["units"]], ["app:add"])
 
+    def test_analyze_limit_caps_ranked_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--limit", "1", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["units"]), 1)
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
