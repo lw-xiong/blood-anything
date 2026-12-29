@@ -1261,7 +1261,25 @@ def cmd_rules(args):
         cleared = len(rules)
         rules = []
         write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    imported = None
+    if getattr(args, "import_path", None):
+        source = Path(args.import_path)
+        try:
+            incoming = json.loads(source.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise SystemExit(f"rules failed: cannot read {source}: {error}")
+        if not isinstance(incoming, list) or not all(isinstance(item, str) for item in incoming):
+            raise SystemExit(f"rules failed: {source} must contain a JSON list of strings")
+        imported = 0
+        for item in incoming:
+            text = item.strip()
+            if text and text not in rules:
+                rules.append(text)
+                imported += 1
+        write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
     payload = {"project": str(project), "tool_version": __version__, "rules": rules}
+    if imported is not None:
+        payload["imported"] = imported
     if getattr(args, "export", None):
         out_path = Path(args.export)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -8027,6 +8045,7 @@ def main(argv=None):
     rules.add_argument("--remove", help="remove a matching rule")
     rules.add_argument("--clear", action="store_true", help="remove all stored rules")
     rules.add_argument("--export", help="write the rules list to this JSON path")
+    rules.add_argument("--import", dest="import_path", help="merge rules from this JSON list file")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
