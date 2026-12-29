@@ -765,6 +765,8 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["explain"]), 0)
         self.assertIn("stale_recordings", buf.getvalue())
         self.assertIn("ownership", buf.getvalue())
+        self.assertIn("confidence", buf.getvalue())
+        self.assertIn("contract", buf.getvalue())
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self.assertEqual(ba.main(["explain", "stale_recordings", "--json"]), 0)
