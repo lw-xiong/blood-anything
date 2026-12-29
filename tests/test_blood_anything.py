@@ -6347,6 +6347,16 @@ else:
                 self.assertEqual(ba.main(["report", str(project), "--no-history", "--json"]), 0)
             self.assertNotIn("gate_history", json.loads(buf.getvalue()))
 
+    def test_next_quiet_prints_only_next_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project), "--quiet"]), 0)
+            self.assertIn("transfuse", buf.getvalue())
+            self.assertNotIn("top unit", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
