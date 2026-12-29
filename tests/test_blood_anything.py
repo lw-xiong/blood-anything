@@ -6914,6 +6914,29 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:echo", "app:is_blank"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++") and shutil.which("javac") and shutil.which("java"), "g++/JDK not installed")
+    def test_cpp_and_java_string_builtins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text(
+                "#include <string>\n\nstd::string echo_cpp(const std::string& s) {\n    return s;\n}\n"
+            )
+            (project / "App.java").write_text(
+                "public class App {\n    public static String echo_java(String s) {\n        return s;\n    }\n}\n"
+            )
+            self.assertEqual([(u["key"], u["arg_types"], u["return_type"]) for u in ba.discover_cpp_units(project)], [("app:echo_cpp", ["str"], "str")])
+            self.assertEqual([(u["key"], u["arg_types"], u["return_type"]) for u in ba.discover_java_units(project)], [("App:echo_java", ["str"], "str")])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:echo_cpp"]["arg_types"], ["str"])
+            self.assertEqual(state["units"]["App:echo_java"]["arg_types"], ["str"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["App:echo_java", "app:echo_cpp"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
