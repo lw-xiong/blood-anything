@@ -1290,6 +1290,20 @@ def cmd_map(args):
     limit = getattr(args, "limit", None)
     if limit is not None:
         payload["units"] = payload["units"][:max(0, limit)]
+    if getattr(args, "summary", False):
+        counts = {}
+        for row in payload["units"]:
+            counts[row["status"]] = counts.get(row["status"], 0) + 1
+        payload = dict(payload)
+        payload["shown"] = len(payload["units"])
+        payload["counts"] = counts
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"map: {payload['shown']} units")
+            for status, count in sorted(counts.items()):
+                print(f"{status:12} {count}")
+        return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8462,6 +8476,7 @@ def main(argv=None):
     map_cmd.add_argument("--limit", type=int, help="show at most this many rows")
     map_cmd.add_argument("--open", action="store_true", help="only show units that are not ported")
     map_cmd.add_argument("--search", help="keep rows whose key or file contains this text")
+    map_cmd.add_argument("--summary", action="store_true", help="print counts by status instead of rows")
     map_cmd.add_argument("--json", action="store_true")
     diff = sub.add_parser("diff", aliases=["compare"], help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
