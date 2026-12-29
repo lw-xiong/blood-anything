@@ -3685,6 +3685,18 @@ class PyTranslator:
                     if inner == "str" and not isinstance(node.args[1], ast.Constant):
                         default_code = f"{default_code}.clone()"
                     return f"({recv_code}.get({key_code}) ?? {default_code})", inner
+                if method == "pop" and len(node.args) == 2 and not node.keywords:
+                    if not (isinstance(node.func.value, ast.Name) and node.func.value.id in self.declared):
+                        raise UnsupportedDraft("map pop requires a local map")
+                    key_code, key_type = self.expr(node.args[0])
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    default_code, default_type = self.expr(node.args[1])
+                    if default_type != inner:
+                        raise UnsupportedDraft("map default type mismatch")
+                    if inner == "str" and not isinstance(node.args[1], ast.Constant):
+                        default_code = f"{default_code}.clone()"
+                    return f"{recv_code}.take_or({key_code}, {default_code})", inner
                 raise UnsupportedDraft(f"unsupported map method {method}")
             if isinstance(recv_type, str) and recv_type.startswith("list<") and recv_type.endswith(">"):
                 method = node.func.attr
