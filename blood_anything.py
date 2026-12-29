@@ -4145,10 +4145,10 @@ class PyTranslator:
         if len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse:
             return self.branch([ast.If(test=stmts[0].test, body=stmts[0].body, orelse=stmts[1:])])
         if len(stmts) == 1 and isinstance(stmts[0], ast.Return) and stmts[0].value is not None:
-            code, btype = self.expr(stmts[0].value)
-            if btype != self.ret:
-                raise UnsupportedDraft("branch return type mismatch")
-            return self.return_value(stmts[0].value, code, btype)
+            lines = self.block(stmts)
+            if len(lines) == 1:
+                return lines[0][1]
+            return "\n        ".join(text for _kind, text in lines)
         if len(stmts) == 1 and isinstance(stmts[0], ast.If):
             inner = self.block(stmts)
             return inner[0][1]
