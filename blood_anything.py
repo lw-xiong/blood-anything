@@ -8064,6 +8064,10 @@ def log_payload(project, limit=20):
 def cmd_log(args):
     project = Path(args.project).resolve()
     payload = log_payload(project, getattr(args, "limit", 20))
+    event = getattr(args, "event", None)
+    if event:
+        payload = dict(payload)
+        payload["entries"] = [entry for entry in payload["entries"] if entry.get("event") == event]
     out = getattr(args, "out", None)
     if out:
         out_path = Path(out)
@@ -8323,6 +8327,7 @@ def main(argv=None):
     log = sub.add_parser("log", help="print recent migration events from state")
     log.add_argument("project")
     log.add_argument("--limit", type=int, default=20)
+    log.add_argument("--event", help="keep only events with this type")
     log.add_argument("--out", help="write events JSON to this path")
     log.add_argument("--json", action="store_true")
     report = sub.add_parser("report", help="print a Markdown or JSON migration report")
