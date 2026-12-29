@@ -1,17 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 210" role="img" aria-labelledby="title desc">
-<title id="title">Hem, the Blood Anything mascot</title>
-<desc id="desc">A friendly red blood-drop character with a small verification check badge.</desc>
-<defs>
-  <linearGradient id="drop" x1="40" y1="20" x2="145" y2="184" gradientUnits="userSpaceOnUse"><stop stop-color="#F15A65"/><stop offset="1" stop-color="#B90D21"/></linearGradient>
-  <filter id="shadow" x="-30%" y="-20%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
-</defs>
-<circle cx="90" cy="98" r="81" fill="none" stroke="#6D1E2B" stroke-width="2"/>
-<g fill="#E63946"><circle cx="23" cy="53" r="4"/><circle cx="150" cy="42" r="4"/><circle cx="157" cy="148" r="4"/></g>
-<ellipse cx="90" cy="181" rx="46" ry="9" fill="#000" opacity=".3" filter="url(#shadow)"/>
-<path d="M89 13C65 47 29 81 29 121c0 37 26 65 61 65s61-28 61-65C151 81 113 46 89 13Z" fill="url(#drop)" stroke="#FF8790" stroke-width="3"/>
-<path d="M62 119c-1 14 6 27 18 33" fill="none" stroke="#FF9AA2" stroke-width="6" stroke-linecap="round" opacity=".65"/>
-<g fill="#FFF"><ellipse cx="69" cy="105" rx="6" ry="8"/><ellipse cx="111" cy="105" rx="6" ry="8"/></g>
-<path d="M73 126c10 13 24 13 34 0" fill="none" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
-<circle cx="90" cy="169" r="19" fill="#F7F8FA" stroke="#A60E20" stroke-width="3"/>
-<path d="m81 169 6 6 13-15" fill="none" stroke="#B90D21" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" aria-labelledby="title desc" role="img" viewBox="0 0 180 210"><title id="title">Hem, the Blood Anything mascot</title><desc id="desc">A friendly red blood-drop character with a small verification check badge.</desc><defs><linearGradient id="drop" x1="40" x2="145" y1="20" y2="184" gradientUnits="userSpaceOnUse"><stop stop-color="#F15A65"/><stop offset="1" stop-color="#B90D21"/></linearGradient><filter id="shadow" width="160%" height="160%" x="-30%" y="-20%"><feGaussianBlur stdDeviation="5"/></filter></defs><circle cx="90" cy="98" r="81" fill="none" stroke="#6D1E2B" stroke-width="2"/><g fill="#E63946"><circle cx="23" cy="53" r="4"/><circle cx="150" cy="42" r="4"/><circle cx="157" cy="148" r="4"/></g><ellipse cx="90" cy="181" fill="#000" filter="url(#shadow)" opacity=".3" rx="46" ry="9"/><path fill="url(#drop)" stroke="#FF8790" stroke-width="3" d="M89 13C65 47 29 81 29 121c0 37 26 65 61 65s61-28 61-65C151 81 113 46 89 13Z"/><path fill="none" stroke="#FF9AA2" stroke-linecap="round" stroke-width="6" d="M62 119c-1 14 6 27 18 33" opacity=".65"/><g fill="#FFF"><ellipse cx="69" cy="105" rx="6" ry="8"/><ellipse cx="111" cy="105" rx="6" ry="8"/></g><path fill="none" stroke="#FFF" stroke-linecap="round" stroke-width="4" d="M73 126c10 13 24 13 34 0"/><circle cx="90" cy="169" r="19" fill="#F7F8FA" stroke="#A60E20" stroke-width="3"/><path fill="none" stroke="#B90D21" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="m81 169 6 6 13-15"/></svg>
