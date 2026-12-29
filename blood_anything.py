@@ -3065,7 +3065,7 @@ def cmd_bridge(args):
             ])
         wrapper.append("")
     if not exported:
-        report = {"built": False, "exported": [], "skipped": skipped}
+        report = {"built": False, "exported": [], "skipped": skipped, "tool_version": __version__}
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
         else:
@@ -3085,7 +3085,7 @@ def cmd_bridge(args):
         print((completed.stderr or completed.stdout).strip())
         return 1
     write_text(artifact_dir / "bridge.py", "\n".join(wrapper).rstrip() + "\n")
-    report = {"built": True, "library": str(lib_path), "module": str(artifact_dir / "bridge.py"), "exported": [info["blood_fn"] for info in exported], "skipped": skipped}
+    report = {"built": True, "library": str(lib_path), "module": str(artifact_dir / "bridge.py"), "exported": [info["blood_fn"] for info in exported], "skipped": skipped, "tool_version": __version__}
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
