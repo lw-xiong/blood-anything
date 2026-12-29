@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-12-29
+
+### feat: refresh generated agent skill guidance
+
+- The generated `.agents/skills/blood-anything/SKILL.md` now points to canary, verifier, audit, obligations, rules and inspection commands.
+
+### feat: enrich generated port AGENTS.md guidance
+
+- `blood/AGENTS.md` written by `write_package` now mentions audit, canary, diff, contract, rules and verifier checks.
+
+### feat: add bundle command to export migration archive
+
+- `bundle <project> --out PATH` writes a tar.gz with state, port, tests, rules, contracts, sources and adapter; `bundle --list PATH` lists archive members.
+
+### feat: prune stale known failures
+
+- `diff --prune-known-failures PATH` keeps only known-failure entries that still fail now, rewriting the file and reporting `pruned_known`.
+
+### feat: enforce minimum recorded units
+
+- `coverage --min-recorded N` exits 1 when fewer than N discovered units are recorded.
+
+### feat: cap skipped units in coverage
+
+- `coverage --max-skipped N` exits 1 when more than N units are skipped.
+
+### feat: add compact status summary
+
+- `status --summary-only` prints only the status count summary and omits units from JSON.
+
+### feat: add projects summary totals
+
+- `projects --summary` prints aggregate project/unit/recorded/skipped totals and returns a summary-only JSON payload.
+
+### feat: add summary-only analyze output
+
+- `analyze --summary-only` prints summary counts and removes `units` from JSON output.
+
+### feat: add summary-only cases output
+
+- `cases --summary-only` omits per-unit rows from JSON and prints only the summary line.
+
+### feat: print explain topic count
+
+- `explain --count` prints the number of topics after optional `--search` filtering, or JSON `{tool_version, count}`.
+
+### feat: print only latest gate history entry
+
+- `history --latest` limits the payload to the most recent entry.
+
+### feat: print rule count with rules --count
+
+- `rules --count` prints the number of stored rules, or JSON `{project, tool_version, count}`.
+
+### feat: write scan JSON with --out
+
+- `scan --out PATH` writes the full scan JSON payload to PATH.
+
+### feat: write map JSON with --out
+
+- `map --out PATH` writes the map JSON payload to PATH.
+
+### feat: write context JSON with --out
+
+- `context --out PATH` writes the context JSON payload to PATH.
+
+### feat: write verifier report with --out
+
+- `verifier --out PATH` writes the verifier JSON payload to PATH.
+
+### feat: write canary report with --out
+
+- `canary --out PATH` writes the canary JSON payload to PATH.
+
+### feat: write projects JSON with --out
+
+- `projects --out PATH` writes the projects JSON payload to PATH.
+
+### feat: write next JSON with --out
+
+- `next --out PATH` writes the next-step JSON payload to PATH.
+
+### feat: write coverage JSON with --out
+
+- `coverage --out PATH` writes the full coverage JSON payload to PATH.
+
+### feat: write obligations JSON with --out
+
+- `obligations --out PATH` writes the obligations JSON payload to PATH.
+
+### feat: write cases JSON with --out
+
+- `cases --out PATH` writes the cases JSON payload to PATH.
+
+### feat: write analyze JSON with --out
+
+- `analyze --out PATH` writes the analyze JSON payload to PATH.
+
+### feat: write status JSON with --out
+
+- `status --out PATH` writes the status JSON payload to PATH.
+
+
 ## [0.2.25] - 2026-12-29
 
 ### feat: add canary command for recorded evidence quality
@@ -1805,7 +1908,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.26...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1833,3 +1936,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.23]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.23
 [0.2.24]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.24
 [0.2.25]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.25
+[0.2.26]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.26
