@@ -609,6 +609,21 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["report", str(project), "--no-units"]), 0)
             self.assertNotIn("app:add", buf.getvalue())
 
+    def test_report_title_overrides_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--title", "Migration Report"]), 0)
+            self.assertIn("# Migration Report", buf.getvalue())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--title", "Migration Report", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["title"], "Migration Report")
+
     def test_report_command_markdown_and_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
