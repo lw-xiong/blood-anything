@@ -316,4 +316,4 @@ Blood Anything is independent and not affiliated with any of the projects above.
 
 MIT
 
-Go drafts also translate scalar conversion calls (`int64(x)`, `float64(x)`, `string(x)`) and standalone `++`/`--` statements.
+Go drafts also translate scalar conversion calls (`int64(x)`, `float64(x)`, `string(x)`) and standalone `++`/`--` statements. Map value range loops are drafted as `.values()` iteration.
