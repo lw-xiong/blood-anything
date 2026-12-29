@@ -5300,6 +5300,18 @@ class FeatureTests(unittest.TestCase):
         self.assertIn("compiler", payload)
         self.assertIn("supported", payload["compiler"])
 
+    def test_doctor_reports_language_toolchains(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ba.cmd_doctor(argparse.Namespace(json=True))
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(rc, 0 if payload["compiler"]["supported"] else 1)
+        toolchains = payload["toolchains"]
+        for name in ("python", "javascript", "typescript", "go", "c", "cpp", "rust", "ruby", "java", "bash"):
+            self.assertIn(name, toolchains)
+            self.assertIn("path", toolchains[name])
+        self.assertEqual(toolchains["python"]["path"], sys.executable)
+
     def test_bleed_json_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
