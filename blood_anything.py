@@ -664,6 +664,7 @@ def projects_payload(folder):
             "skipped": len((state or {}).get("skipped") or {}),
             "mode": (state or {}).get("mode"),
             "last_gate": (state or {}).get("last_gate"),
+            "confidence": confidence_payload(child)["level"] if state else None,
         })
     return {"folder": str(folder), "tool_version": __version__, "projects": rows}
 
