@@ -4277,7 +4277,7 @@ EXPLAIN_TOPICS = {
     "held_out": ("Held-out inputs", "Every gate run adds fresh seeded inputs from the live original (default 8) to catch memorized ports. Use `--held-out 0` to replay only stored cases, or `fuzz --cases N --seed S` for a larger sweep."),
     "drift": ("Behavior drift", "`blood-anything drift <project>` re-asks the original for every stored input and reports result or exception changes since recording; exit code 1 means the original changed."),
     "coverage": ("Coverage", "`blood-anything coverage <project> --json` lists discovered units as recorded, skipped (with reason), or not_recorded, and `--fail-under N` turns low coverage into exit code 1."),
-    "draft": ("Drafting", "`draft` translates a subset of Python, JavaScript, TypeScript, Go, Rust and C into Blood stubs; every drafted function still must pass gate. Use `--dry-run --json` to preview and `--only module:func` for one unit."),
+    "draft": ("Drafting", "`draft` translates a subset of Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Lua and Perl into Blood stubs; every drafted function still must pass gate. Use `--dry-run --json` to preview and `--only module:func` for one unit."),
     "report": ("Reports", "`blood-anything report <project>` prints a Markdown migration report with summary counts, coverage, confidence, last gate and a unit status table; `--json` returns the payload and `--out PATH` writes it for CI artifacts."),
     "ci": ("CI workflow", "`blood-anything ci <project> --write` writes `.github/workflows/blood-anything.yml` that installs Blood and the matching blood-anything tag, then runs `gate .`; existing files are kept unless `--force` is passed."),
     "confidence": ("Confidence levels", "`confidence` reports `unverified` before any passing gate, `partial` when stubs, stale or unrecorded units remain, and `gated` when all discovered units are ported and a passing gate exists. It is evidence, not a proof of equivalence."),
@@ -7443,7 +7443,7 @@ description: Move code from any language into Blood with verified recordings and
 
 # Blood Anything
 
-1. Run `blood-anything scan <project> --json` or `blood-anything analyze <project> --json` to list and rank candidates without executing code. `projects <folder> --json` surveys child projects, and `languages --json` shows backends.
+1. Run `blood-anything scan <project> --json` or `blood-anything analyze <project> --json` to list and rank candidates without executing code. `projects <folder> --json` surveys child projects, and `languages --json` shows backends. Built-in backends: Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl; run `languages --check` for toolchain availability, or use `.blood-anything/adapter` for other languages.
 2. Run `blood-anything transfuse <project>` or `blood-anything bleed <project> -- <workload>`. Use `profile <project> -- <workload> --json` for hot functions and `worth-it <project> -- <workload> --json` to estimate the speedup ceiling before porting.
 3. Run `blood-anything context <project>` for JSON state. Run `blood-anything draft <project> --dry-run --json`, then `blood-anything draft <project>`, or fill stubs in `blood/port.blood` yourself.
 4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`. `history <project> --json` shows passing gate history.
@@ -7970,7 +7970,7 @@ MCP_TOOLS = [
     {"name": "verifier", "description": "Verify state schema, blood function names, parameter/type lengths and port files.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}}, "required": ["project"]}},
-    {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -11130,7 +11130,7 @@ def draft_unit(project, info):
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
-    return None, "draft supports Python, JavaScript, TypeScript, Go, Rust and C adapter functions"
+    return None, "draft supports Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Lua and Perl functions"
 
 
 def cmd_draft(args):
@@ -11911,7 +11911,7 @@ def main(argv=None):
     fuzz.add_argument("--timeout", type=float, default=120)
     fuzz.add_argument("--journal", help="append a JSON line describing this run to the journal file")
     fuzz.add_argument("--json", action="store_true")
-    draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
+    draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
     draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--only", help="draft only this unit key (module:func)")
