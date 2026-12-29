@@ -1205,6 +1205,10 @@ def cmd_confidence(args):
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
+    include = getattr(args, "include", None)
+    exclude = getattr(args, "exclude", None)
+    if include or exclude:
+        units = [unit for unit in units if (not include or include in f"{unit['key']} {unit.get('file') or ''}") and not (exclude and exclude in f"{unit['key']} {unit.get('file') or ''}")]
     adapter = adapter_command(project, getattr(args, "adapter", None))
     if getattr(args, "json", False):
         by_language = {}
@@ -7605,6 +7609,8 @@ def main(argv=None):
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
+    scan.add_argument("--include", help="keep only units whose key or file contains this text")
+    scan.add_argument("--exclude", help="drop units whose key or file contains this text")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
