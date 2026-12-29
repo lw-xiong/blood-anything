@@ -6407,6 +6407,15 @@ else:
             self.assertIn("verifier", skill)
             self.assertIn("obligations --check", skill)
 
+    def test_generated_agents_mentions_inspection_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            ba.write_package(project)
+            text = (project / "blood/AGENTS.md").read_text()
+            self.assertIn("canary", text)
+            self.assertIn("verifier", text)
+            self.assertIn("contract", text)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
