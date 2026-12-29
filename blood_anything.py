@@ -1938,9 +1938,9 @@ def stale_units(project, state):
     return stale
 
 
-def profile_hot(project, workload, timeout=60):
+def profile_hot_candidates(project, workload, timeout=60):
     if not workload:
-        raise SystemExit("bleed needs a workload command after --, or --unit module:func")
+        raise SystemExit("profile needs a workload command after --")
     interpreter = Path(workload[0]).name
     if not interpreter.startswith("python"):
         raise SystemExit("workload must start with python3 for profiling; pass --unit module:func instead")
@@ -1966,11 +1966,48 @@ def profile_hot(project, workload, timeout=60):
         candidates.append((tottime, resolved, funcname))
     candidates.sort(reverse=True)
     units = discover_units(project)
-    for _tottime, filename, funcname in candidates:
+    matched = []
+    for tottime, filename, funcname in candidates:
         for unit in units:
             if (unit["func"] == funcname or unit.get("method") == funcname) and str((project / unit["file"]).resolve()) == filename:
-                return unit
+                matched.append({"unit": unit, "tottime": tottime, "func": funcname, "file": unit["file"]})
+                break
+    return matched
+
+
+def profile_hot(project, workload, timeout=60):
+    matched = profile_hot_candidates(project, workload, timeout)
+    if matched:
+        return matched[0]["unit"]
     raise SystemExit("no project function found in profile; pass --unit module:func")
+
+
+def cmd_profile(args):
+    project = Path(args.project).resolve()
+    matched = profile_hot_candidates(project, args.workload, args.timeout)
+    total = sum(item["tottime"] for item in matched) or 1.0
+    limit = getattr(args, "limit", 10) or 10
+    rows = []
+    for item in matched[:limit]:
+        unit = item["unit"]
+        rows.append({
+            "key": unit["key"],
+            "file": unit["file"],
+            "line": unit.get("line"),
+            "func": item["func"],
+            "time_ms": round(item["tottime"] * 1000, 3),
+            "percent": round(item["tottime"] / total * 100, 1),
+        })
+    payload = {"project": str(project), "tool_version": __version__, "workload": args.workload, "units": rows}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not rows:
+        print("profile: no project functions matched the workload")
+        return 0
+    for row in rows:
+        print(f"{row['time_ms']:9.3f} ms  {row['percent']:5.1f}%  {row['key']}  {row['file']}:{row['line']}")
+    return 0
 
 
 def heldout_value(btype, rng):
@@ -6707,6 +6744,12 @@ def main(argv=None):
     analyze.add_argument("project")
     analyze.add_argument("--adapter", help="adapter command for other languages")
     analyze.add_argument("--json", action="store_true")
+    profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
+    profile.add_argument("project")
+    profile.add_argument("--timeout", type=float, default=60)
+    profile.add_argument("--limit", type=int, default=10)
+    profile.add_argument("--json", action="store_true")
+    profile.add_argument("workload", nargs="*")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6751,6 +6794,8 @@ def main(argv=None):
         return cmd_setup(args)
     if args.command == "analyze":
         return cmd_analyze(args)
+    if args.command == "profile":
+        return cmd_profile(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
