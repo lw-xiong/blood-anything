@@ -6618,6 +6618,17 @@ else:
                 self.assertEqual(ba.main(["canary", str(project), "--out", str(target)]), 0)
             self.assertIn("units", json.loads(target.read_text()))
 
+    def test_projects_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            child = folder / "alpha"
+            child.mkdir()
+            (child / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            target = folder / "projects.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["projects", str(folder), "--out", str(target)]), 0)
+            self.assertEqual(json.loads(target.read_text())["projects"][0]["name"], "alpha")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
