@@ -151,10 +151,15 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything gate --json` returns failures, held-out count, and stale list for retry loops.
 - `blood-anything doctor --json` reports `tool_version` alongside Blood, Python, Node and compiler paths/versions; `draft --json` includes `tool_version` with `drafted`/`skipped`/`dry_run`.
 - `blood-anything diff <project> [--json]` replays only recorded cases against the port and reports failures/diagnostics without changing state or gate history (exit 1 on differences).
-- `blood-anything explain [topic] [--json]` shows offline guidance for stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage and drafting.
-- `blood-anything contract <project> [--json]` prints a SHA-256 digest and manifest over state, port, tests, recorded sources and adapter for cross-machine checks.
-- `blood-anything cases <project> [--unit KEY] [--show] [--json]` lists recorded cases/errors with counts and result types, optionally printing each case.
 - `blood-anything drift <project> [--json]` re-asks the original for every recorded input and reports changed results/errors (exit 1 when behavior drifted) plus stale sources.
+- `blood-anything cases <project> [--unit KEY] [--show] [--json]` lists recorded cases/errors with counts and result types, optionally printing each case.
+- `blood-anything contract <project> [--json]` prints a SHA-256 digest and manifest over state, port, tests, recorded sources and adapter for cross-machine checks.
+- `blood-anything map <project> [--json]` lists every unit with status, readiness, Blood function name, location and case counts.
+- `blood-anything next <project> [--json]` prints the recommended next command and top-ranked unit.
+- `blood-anything confidence <project> [--json]` summarizes evidence (`unverified`/`partial`/`gated`) from units, records, coverage and gate history.
+- `blood-anything rules <project> [--add TEXT] [--json]` lists or adds behavior rules in `.blood-anything/rules.json`.
+- `blood-anything explain [topic] [--json]` shows offline guidance for common failure and workflow topics.
+- `blood-anything explain [topic] [--json]` shows offline guidance for stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage and drafting.
 - `blood-anything history <project> [--limit N] [--json]` lists passing gate history recorded in state (seed, held-out, tool version, test summary).
 - `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript backends and the JSON adapter protocol for any other language.
 - `blood-anything worth-it <project> [--target 1.5] [--json] -- <python workload>` estimates the speedup ceiling if the hottest project function became free, and whether it meets the target.
@@ -164,7 +169,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything profile <project> [--limit N] [--json] -- <python workload>` runs the workload under cProfile and ranks the hottest project functions with time and percentage; `bleed` uses the same profiler to pick its first unit.
 - `blood-anything analyze <project> [--json]` ranks candidates into a migration plan with status, readiness, case/error counts and skipped reasons without executing code.
 - `blood-anything scan --json` lists candidates and `tool_version` without executing the project.
-- `blood-anything mcp` serves `doctor`, `scan`, `analyze`, `profile`, `worth_it`, `report`, `projects`, `ci`, `languages`, `setup`, `history`, `ir`, `upgrade`, `bench`, `context`, `gate`, `status`, `coverage`, `draft`, `mutate`, `bridge`, `contracts` and `fuzz` over MCP stdio with zero dependencies.
+- `blood-anything mcp` serves `doctor`, `scan`, `analyze`, `profile`, `worth_it`, `report`, `projects`, `ci`, `languages`, `setup`, `history`, `drift`, `cases`, `contract`, `explain`, `next`, `map`, `diff`, `rules`, `confidence`, `ir`, `upgrade`, `bench`, `context`, `gate`, `status`, `coverage`, `draft`, `mutate`, `bridge`, `contracts` and `fuzz` over MCP stdio with zero dependencies.
 - `blood-anything init <project>` (alias of `setup --write`) installs the agent skill under `.agents/skills/blood-anything/` and writes `.mcp.json`; `setup <project>` prints config without writing.
 - Every generated project gets `blood/AGENTS.md` with the exact agent loop.
 - `docs/agents.md` explains the loop; `docs/adapters.md` explains how to add a language.

@@ -49,7 +49,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything upgrade <project>` | Checks an existing migration against the current Blood compiler, reports diagnostics by category and writes `.blood-anything/compatibility-report.json`; `--repair` applies safe syntax repairs kept only after behavioral tests. |
 | `blood-anything bridge <project>` | Builds a C ABI shared library and Python ctypes wrapper for ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions. `--json` supported. |
 | `blood-anything contracts <project>` | Applies Blood requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
-| `blood-anything mcp` | Serves doctor, scan, analyze, profile, worth_it, report, projects, ci, languages, setup, history, ir, upgrade, bench, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio. |
+| `blood-anything mcp` | Serves doctor, scan, analyze, profile, worth_it, report, projects, ci, languages, setup, history, drift, cases, contract, explain, next, map, diff, rules, confidence, ir, upgrade, bench, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio. |
 | `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
 | `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior and exceptions, writes a Blood port stub and replay tests. |
 | `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, or adapter function, without profiling. |
@@ -57,6 +57,15 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything gate <project>` | Checks source hashes, refuses stubs, regenerates tests from state, adds held-out inputs, runs `blood test`. `--json` supported. |
 | `blood-anything status <project>` | Lists each unit as ported, stale, stub, or missing. `--json` supported. |
 | `blood-anything context <project>` | Prints JSON state for coding agents: units, signatures, cases, errors, coverage, stale list, stubs remaining. |
+| `blood-anything diff <project>` | Replays recorded cases against the port and shows failures/diagnostics without changing state. `--json` supported. |
+| `blood-anything drift <project>` | Re-asks the original every recorded input and reports changed results/errors plus stale sources; exit 1 on drift. `--json` supported. |
+| `blood-anything cases <project>` | Lists recorded cases/errors with counts and result types; `--unit`, `--show`, `--json`. |
+| `blood-anything contract <project>` | Prints SHA-256 digest and manifest for state, port, tests, sources and adapter. `--json` supported. |
+| `blood-anything map <project>` | Lists units with status, readiness, Blood function name, location and counts. `--json` supported. |
+| `blood-anything next <project>` | Prints the recommended next command and top-ranked unit. `--json` supported. |
+| `blood-anything confidence <project>` | Reports evidence level (`unverified`/`partial`/`gated`) and counts. `--json` supported. |
+| `blood-anything rules <project> [--add TEXT]` | Lists or adds project behavior rules in `.blood-anything/rules.json`. `--json` supported. |
+| `blood-anything explain [topic]` | Offline guidance for stale recordings, ownership, types, exceptions, drift, confidence and more. `--json` supported. |
 | `blood-anything selftest` | Runs an end-to-end bleed check in a temporary directory. |
 
 ## How it works

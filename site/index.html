@@ -226,6 +226,38 @@ blood-anything gate examples/demo</code></pre>
   </section>
 
   <section>
+    <h2>Verify and inspect</h2>
+    <p>Check the port against recorded cases, detect behavior drift in the original, inspect evidence and carry a portable digest between machines.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="tag">Compare</div>
+        <h3>Diff and drift</h3>
+        <p><code>diff</code> replays recorded cases against the port and reports failures and diagnostics without changing gate history; <code>drift</code> re-asks the original and reports changed results or exceptions.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Inspect</div>
+        <h3>Cases, map and confidence</h3>
+        <p><code>cases</code> lists recorded evidence, <code>map</code> shows every unit and Blood function, <code>confidence</code> summarizes the evidence level, and <code>next</code> prints the recommended command.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Check</div>
+        <h3>Contract and rules</h3>
+        <p><code>contract</code> hashes state, port, tests, sources and adapter into one SHA-256 digest; <code>rules</code> stores corrected-behavior notes in <code>.blood-anything/rules.json</code>.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Learn</div>
+        <h3>Explain offline</h3>
+        <p><code>explain</code> gives concise offline guidance for stale recordings, ownership, types, exceptions, drift, confidence, CI and more, available as text or JSON.</p>
+      </div>
+    </div>
+    <pre><code>blood-anything diff .
+blood-anything drift .
+blood-anything cases . --show
+blood-anything contract .
+blood-anything confidence .</code></pre>
+  </section>
+
+  <section>
     <h2>Blood Anything compared</h2>
     <table>
       <thead><tr><th>Tool</th><th>Target</th><th>Scope</th><th>Proof</th></tr></thead>
@@ -236,7 +268,7 @@ blood-anything gate examples/demo</code></pre>
         <tr><td>fast-anything</td><td>Rust, C++, Go, Zig</td><td>Slowest pure functions</td><td>Private-copy trials, diff, timing</td></tr>
       </tbody>
     </table>
-    <p class="muted">Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, migration analysis, profiling, speedup estimates, Markdown/JSON reports, gate history, CI workflow generation, mutation testing, coverage, benchmarking, Python, JavaScript, TypeScript, Go, Rust and C drafts, an MCP server, and agent setup in one zero-dependency harness. Other independent Blood migration projects include <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a>.</p>
+    <p class="muted">Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, migration analysis, profiling, speedup estimates, diff/drift/contract checks, confidence summaries, behavior rules, Markdown/JSON reports, gate history, CI workflow generation, mutation testing, coverage, benchmarking, Python, JavaScript, TypeScript, Go, Rust and C drafts, an MCP server, and agent setup in one zero-dependency harness. Other independent Blood migration projects include <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a>.</p>
   </section>
 
   <section>
