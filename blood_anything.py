@@ -776,6 +776,12 @@ def cmd_projects(args):
         else:
             print(f"projects: {totals['projects']} projects, {totals['units']} units, {totals['recorded']} recorded, {totals['skipped']} skipped")
         return 0
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote projects: {out_path}")
+            return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8598,6 +8604,7 @@ def main(argv=None):
     projects.add_argument("--language", help="keep projects containing this language")
     projects.add_argument("--min-units", type=int, help="keep projects with at least this many units")
     projects.add_argument("--summary", action="store_true", help="show aggregate totals only")
+    projects.add_argument("--out", help="write projects JSON to this path")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
