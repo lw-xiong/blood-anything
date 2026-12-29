@@ -1350,6 +1350,21 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["entries"][0]["event"], "gate_passed")
             self.assertEqual(len(payload["entries"]), 1)
 
+    def test_history_reverse_orders_oldest_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_path = project / ".blood-anything/state.json"
+            state = json.loads(state_path.read_text())
+            state["gate_history"] = [{"seed": 1}, {"seed": 2}]
+            state_path.write_text(json.dumps(state))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["history", str(project), "--reverse", "--json"]), 0)
+            self.assertEqual([entry["seed"] for entry in json.loads(buf.getvalue())["history"]], [2, 1])
+
     def test_history_command_lists_gate_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
