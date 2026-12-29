@@ -150,3 +150,5 @@ The MCP `languages` tool accepts `check: true` for toolchain availability, and M
 MCP `scan` accepts optional `language` and `limit` filters and returns `tool_version`.
 
 Markdown `report` output includes a Languages line with per-language unit counts.
+
+`explain snippet`, `explain convert` and `explain agent_status` cover the pasted-snippet, one-shot conversion and compact agent-status workflows.
