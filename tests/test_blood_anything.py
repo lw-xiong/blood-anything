@@ -712,6 +712,32 @@ class FeatureTests(unittest.TestCase):
             self.assertIn(".sqrt()", port_text)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_object_literals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function wrap(n: number): Record<string, number> {\n"
+                "  return { value: n };\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:wrap"], reasons)
+            self.assertEqual(infos["app:wrap"]["return_type"], "map<str, i64>")
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:wrap"])
+            self.assertIn('out.insert("value", a0)', (project / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_records_and_gates_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
