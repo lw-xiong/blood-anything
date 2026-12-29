@@ -1,12 +1,15 @@
 <div align="center">
 
-<a href="docs/assets/hero.mp4">
-  <img src="docs/assets/hero.gif" alt="Blood Anything: source code moves through a Blood port and a replay-and-test gate, alongside Hem, a friendly droplet mascot." width="100%">
+<a href="docs/assets/hero.mp4?raw=true">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-still.png">
+    <img src="docs/assets/hero.webp" width="100%" alt="Blood Anything: source code moves through a Blood port and a replay-and-test gate, alongside Hem, a friendly droplet mascot.">
+  </picture>
 </a>
 
 **Port supported functions to Blood, checked against the original.**
 
-[Watch the workflow animation (MP4)](docs/assets/hero.mp4) · [Meet Hem](docs/assets/mascot.svg)
+[Watch the workflow animation (MP4)](docs/assets/hero.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
 
 [![CI](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml/badge.svg)](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-v0.2.33-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
