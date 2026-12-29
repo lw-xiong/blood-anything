@@ -3375,6 +3375,8 @@ def find_perl_function(project, info):
     params = []
     if params_match:
         params = [part.strip().lstrip("$") for part in params_match.group(1).split(",") if part.strip()]
+    else:
+        params = re.findall(r"\bmy\s+\$(\w+)\s*=\s*shift\b", body)
     return params, body
 
 
@@ -3386,6 +3388,8 @@ def perl_body_to_js(body, param_map=None):
         if not line:
             continue
         if re.match(r"^my\s*\([^)]*\)\s*=\s*@_;?$", line):
+            continue
+        if re.match(r"^my\s+\$\w+\s*=\s*shift(?:\s*\(?\s*@_?\s*\)?)?\s*;?$", line):
             continue
         if re.match(r"^die\b.*\bunless\s+ref\(\$\w+\)\s+eq\s+['\"](?:ARRAY|HASH)['\"]\s*;?$", line):
             continue
