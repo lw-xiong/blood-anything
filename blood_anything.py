@@ -3597,9 +3597,12 @@ class PyTranslator:
             if name == "sqrt" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
                 return f"({code}.sqrt())", "f64"
-            if name in ("min", "max") and len(args) == 2 and args[0][1] == args[1][1] and args[0][1] in ("i64", "f64", "str"):
+            if name in ("min", "max") and len(args) >= 2 and all(arg[1] == args[0][1] for arg in args) and args[0][1] in ("i64", "f64", "str"):
                 op = "<" if name == "min" else ">"
-                return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
+                expr = args[0][0]
+                for code, _btype in args[1:]:
+                    expr = f"(if {code} {op} {expr} {{ {code} }} else {{ {expr} }})"
+                return expr, args[0][1]
             if name == "str" and len(args) == 1 and args[0][1] == "i64":
                 return blood_interp([("expr", args[0][0])]), "str"
             if name == "int" and len(args) == 1 and args[0][1] == "f64":
