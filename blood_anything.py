@@ -1991,6 +1991,9 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.gsub\s*\(", ".replace(", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_s\b(?!\s*\()", r"String(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_i\b(?!\s*\()", r"Math.trunc(\1)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.zero\?", r"(\1 == 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.positive\?", r"(\1 > 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.negative\?", r"(\1 < 0)", expr)
     return expr
 
 
@@ -10882,12 +10885,12 @@ class GoParser:
                 _, name = self.next()
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported math.{name}")
-                mapping = {"Abs": "abs", "Max": "max", "Min": "min", "Floor": "floor", "Ceil": "ceil"}
+                mapping = {"Abs": "abs", "Max": "max", "Min": "min", "Floor": "floor", "Ceil": "ceil", "Trunc": "trunc"}
                 if name not in mapping:
                     raise UnsupportedDraft(f"unsupported math.{name}")
                 args = self.args()
                 call = ast.Call(func=ast.Name(id=mapping[name], ctx=ast.Load()), args=args, keywords=[])
-                if name in ("Floor", "Ceil"):
+                if name in ("Floor", "Ceil", "Trunc"):
                     return ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[call], keywords=[])
                 return call
             if tok == "strconv" and self.peek()[1] == ".":
