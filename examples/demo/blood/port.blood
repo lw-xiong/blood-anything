@@ -1,19 +1,17 @@
 namespace blood_port
 
 pub fn app_slugify(text: str) -> str {
-    let s = text.trim()
+    let s = text.trim().lower()
     let out = ""
     let pending = false
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        let lower = if std.text.is_ascii_upper(b) { b + 32 } else { b }
-        let alnum = (lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)
-        if alnum {
+    for c: u32 in s.chars() {
+        let ch = std.text.Char(c)
+        if std.text.is_alphanumeric(ch) {
             if pending && out.len() > 0 {
                 out.push("-")
             }
             pending = false
-            out.push_byte(lower)
+            std.text.push_char(mut out, ch)
         } else if out.len() > 0 {
             pending = true
         }

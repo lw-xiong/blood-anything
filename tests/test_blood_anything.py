@@ -3728,6 +3728,51 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_a", "app:count_needle"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_counts_characters_not_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def size(text: str) -> int:\n"
+                "    return len(text)\n\n"
+                "def gaps(text: str) -> int:\n"
+                "    return text.count(\"\")\n\n"
+                "def where(text: str) -> int:\n"
+                "    return text.find(\"a\")\n\n"
+                "def at(text: str) -> int:\n"
+                "    if \"a\" not in text:\n"
+                "        return -1\n"
+                "    return text.index(\"a\")\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            extra = {f"app:{name}": [["Ж日 Café"]] for name in ("at", "gaps", "size", "where")}
+            infos, reasons = ba.record_python_units(project, units, extra, 30)
+            self.assertEqual(sorted(infos), ["app:at", "app:gaps", "app:size", "app:where"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:at", "app:gaps", "app:size", "app:where"])
+            self.assertEqual(ba.run_gate(project, state, held_out=8, seed=1), 0)
+
+    def test_gate_rejects_ascii_only_string_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def shout(text: str) -> str:\n    return text.upper()\n")
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertEqual(sorted(infos), ["app:shout"], reasons)
+            ba.prepare(project, state, unit, infos["app:shout"])
+            ba.save_state(project, state)
+            port = project / "blood/port.blood"
+            port.write_text("namespace blood_port\n\npub fn app_shout(text: str) -> str {\n    std.text.ascii_upper_str(text)\n}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 1)
+            port.write_text("namespace blood_port\n\npub fn app_shout(text: str) -> str {\n    text.upper()\n}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=8, seed=1), 0)
+
     def test_python_draft_translates_string_membership(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

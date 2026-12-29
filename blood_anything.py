@@ -55,7 +55,7 @@ KNOWN_LIMITATIONS = [
     "Held-out tests exercise recorded types with seeded safe values; they do not prove equivalence for arbitrary inputs or side effects.",
     "Bridge wrappers cover Python ctypes and C/C++ header consumers only; other host bindings are not generated.",
 ]
-SAFE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_@./"
+SAFE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_@./éÀñЖ日"
 PORT_ERROR = """@derive(Discard)
 pub enum PortError {
     Failed { kind: str }
@@ -2020,7 +2020,7 @@ def samples_for(btype):
     return {
         "i64": [0, 1, -1, 2, 10, 100],
         "f64": [0.0, 1.5, -2.5, 10.25],
-        "str": ["", "a", "hello", "a@b", "  padded  "],
+        "str": ["", "a", "hello", "a@b", "  padded  ", "Hello World", "Café"],
         "bool": [True, False],
     }[btype]
 
@@ -4521,7 +4521,9 @@ class PyTranslator:
                 parts = tuple_parts(args[0][1])
                 if parts is not None:
                     return str(len(parts)), "i64"
-                if args[0][1] == "str" or str(args[0][1]).startswith(("list<", "map<")):
+                if args[0][1] == "str":
+                    return f"(std.text.char_count({args[0][0]}).to_i64())", "i64"
+                if str(args[0][1]).startswith(("list<", "map<")):
                     return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64", "str"):
                 code, btype = args[0]
@@ -4623,9 +4625,9 @@ class PyTranslator:
                     strip = "strip_prefix" if method == "removeprefix" else "strip_suffix"
                     return f"(if std.text.{check}({recv_code}, {args[0][0]}) {{ std.text.{strip}({recv_code}, {args[0][0]}) ?? {recv_code}.clone() }} else {{ {recv_code}.clone() }})", "str"
                 if method == "find" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
-                    return f"(if std.text.contains({recv_code}, {args[0][0]}) {{ (std.text.find({recv_code}, {args[0][0]}) ?? 0u64).to_i64() }} else {{ -1i64 }})", "i64"
+                    return f"(if std.text.contains({recv_code}, {args[0][0]}) {{ std.text.char_count({recv_code}[0u64..(std.text.find({recv_code}, {args[0][0]}) ?? 0u64)]).to_i64() }} else {{ -1i64 }})", "i64"
                 if method == "index" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
-                    return f"(std.text.find({recv_code}, {args[0][0]}) ?? 0u64).to_i64()", "i64"
+                    return f"std.text.char_count({recv_code}[0u64..(std.text.find({recv_code}, {args[0][0]}) ?? 0u64)]).to_i64()", "i64"
                 if method == "splitlines" and not args and not node.keywords:
                     return f"std.text.lines({recv_code})", "list<str>"
                 if method == "join" and len(args) == 1 and args[0][1] == "list<str>" and not node.keywords:
@@ -4653,7 +4655,7 @@ class PyTranslator:
                     return f"(if {limit_code} < 0 {{ std.text.split({recv_code}, {args[0][0]}) }} else {{ std.text.splitn({recv_code}, {args[0][0]}, ({limit_code} + 1).to_u64()) }})", "list<str>"
                 if method == "count" and len(args) == 1 and args[0][1] == "str":
                     needle = args[0][0]
-                    return f"(if {needle}.len() == 0 {{ ({recv_code}.len().to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
+                    return f"(if {needle}.len() == 0 {{ (std.text.char_count({recv_code}).to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
                 raise UnsupportedDraft(f"unsupported string method {method}")
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
