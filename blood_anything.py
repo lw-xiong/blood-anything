@@ -1079,6 +1079,50 @@ def cmd_diff(args):
     return 1
 
 
+def rules_path(project):
+    return project / STATE_DIR / "rules.json"
+
+
+def load_rules(project):
+    path = rules_path(project)
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        raise SystemExit(f"rules failed: invalid JSON in {path}")
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise SystemExit(f"rules failed: {path} must contain a JSON list of strings")
+    return data
+
+
+def cmd_rules(args):
+    project = Path(args.project).resolve()
+    rules = load_rules(project)
+    added = None
+    if getattr(args, "add", None):
+        added = args.add.strip()
+        if not added:
+            raise SystemExit("rules failed: --add text is empty")
+        if added not in rules:
+            rules.append(added)
+            write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    payload = {"project": str(project), "tool_version": __version__, "rules": rules}
+    if added is not None:
+        payload["added"] = added
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if added is not None:
+        print(f"added rule: {added}")
+    if not rules:
+        print("rules: none recorded")
+        return 0
+    for index, rule in enumerate(rules, 1):
+        print(f"{index}. {rule}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7429,6 +7473,10 @@ def main(argv=None):
     diff.add_argument("project")
     diff.add_argument("--timeout", type=float, default=120)
     diff.add_argument("--json", action="store_true")
+    rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
+    rules.add_argument("project")
+    rules.add_argument("--add", help="append a rule")
+    rules.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7503,6 +7551,8 @@ def main(argv=None):
         return cmd_map(args)
     if args.command == "diff":
         return cmd_diff(args)
+    if args.command == "rules":
+        return cmd_rules(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
