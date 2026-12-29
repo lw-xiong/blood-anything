@@ -169,6 +169,15 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:shout"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_scan_labels_typescript_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text("export function add(a: number, b: number): number {\n  return a + b;\n}\n")
+            (project / "app.js").write_text("export function sub(a, b) {\n  return a - b;\n}\n")
+            units = {unit["key"]: unit for unit in ba.scan_js_units(project)}
+            self.assertEqual(units["app:add"]["language"], "typescript")
+            self.assertEqual(units["app:sub"]["language"], "javascript")
+
     def test_js_bleed_unit(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
