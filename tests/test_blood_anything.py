@@ -846,6 +846,21 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertTrue(payload["units"][0]["changed"])
             self.assertTrue(payload["units"][0]["differences"])
 
+    def test_analyze_include_and_exclude_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--include", "add", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual([row["key"] for row in payload["units"]], ["app:add"])
+            self.assertEqual(payload["filtered"], 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--exclude", "sub", "--json"]), 0)
+            self.assertEqual([row["key"] for row in json.loads(buf.getvalue())["units"]], ["app:add"])
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
