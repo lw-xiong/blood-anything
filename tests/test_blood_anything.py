@@ -982,20 +982,35 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:bump", "app:label"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
-    def test_extract_function_handles_fails_and_needs_clauses(self):
-        text = (
-            "namespace blood_port\n\n"
-            "pub fn app_failed(a: i64) -> i64 fails { PortError } {\n"
-            "    if a < 0 { fail PortError.Failed { kind: \"ValueError\" } }\n"
-            "    a\n"
-            "}\n"
-        )
-        block = ba.extract_function(text, "app_failed")
-        self.assertIn("fail PortError.Failed", block)
-        self.assertTrue(block.rstrip().endswith("}"))
-        needs = "namespace blood_port\n\npub fn app_main() needs { std.sys.Stdio } {\n    1\n}\n"
-        self.assertIn("1", ba.extract_function(needs, "app_main"))
-        self.assertIsNone(ba.extract_function(text, "missing"))
+    def test_python_draft_translates_explicit_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def classify(n: int) -> int:\n"
+                "    if n < 0:\n"
+                "        raise ValueError(\"negative\")\n"
+                "    if n == 0:\n"
+                "        raise ZeroDivisionError(\"zero\")\n"
+                "    return n * 2\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertIn("app:classify", infos, reasons)
+            self.assertEqual(sorted({e["error"] for e in infos["app:classify"]["errors"]}), ["ValueError", "ZeroDivisionError"])
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:classify"])
+            port = (project / "blood/port.blood").read_text()
+            self.assertIn("fails { PortError }", port)
+            self.assertIn('fail PortError.Failed { kind: "ValueError" }', port)
+            self.assertIn('fail PortError.Failed { kind: "ZeroDivisionError" }', port)
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_python_draft_translates_default_parameters(self):
         with tempfile.TemporaryDirectory() as tmp:
