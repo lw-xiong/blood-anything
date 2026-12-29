@@ -1967,6 +1967,16 @@ def ruby_parse_lines(lines, i=0, stop=None):
     return nodes, i
 
 
+def ruby_js_expr(expr):
+    expr = re.sub(r"\.upcase\b(?!\s*\()", ".toUpperCase()", expr)
+    expr = re.sub(r"\.downcase\b(?!\s*\()", ".toLowerCase()", expr)
+    expr = re.sub(r"\.strip\b(?!\s*\()", ".trim()", expr)
+    expr = re.sub(r"\.start_with\?", ".startsWith", expr)
+    expr = re.sub(r"\.end_with\?", ".endsWith", expr)
+    expr = re.sub(r"\.include\?", ".includes", expr)
+    return expr
+
+
 def ruby_render_nodes(nodes, params, declared, return_last):
     parts = []
     for index, node in enumerate(nodes):
@@ -1976,25 +1986,25 @@ def ruby_render_nodes(nodes, params, declared, return_last):
             rendered = []
             for bidx, (cond, body) in enumerate(node[1]):
                 body_js = ruby_render_nodes(body, params, declared, last)
-                head = ("if" if bidx == 0 else "else if") + f" ({cond})"
+                head = ("if" if bidx == 0 else "else if") + f" ({ruby_js_expr(cond)})"
                 rendered.append(f"{head} {{ {body_js} }}")
             if node[2]:
                 rendered.append("else { " + ruby_render_nodes(node[2], params, declared, last) + " }")
             parts.append(" ".join(rendered))
         elif kind == "while":
             body_js = ruby_render_nodes(node[2], params, declared, False)
-            parts.append(f"while ({node[1]}) {{ {body_js} }}")
+            parts.append(f"while ({ruby_js_expr(node[1])}) {{ {body_js} }}")
         elif kind == "for_range":
             _, var, start, stop, inclusive, body = node
             body_js = ruby_render_nodes(body, params, declared, False)
             op = "<=" if inclusive else "<"
-            parts.append(f"for (let {var} = {start}; {var} {op} {stop}; {var}++) {{ {body_js} }}")
+            parts.append(f"for (let {var} = {ruby_js_expr(start)}; {var} {op} {ruby_js_expr(stop)}; {var}++) {{ {body_js} }}")
         elif kind == "for_each":
             _, var, expr, body = node
             body_js = ruby_render_nodes(body, params, declared, False)
-            parts.append(f"for (const {var} of {expr}) {{ {body_js} }}")
+            parts.append(f"for (const {var} of {ruby_js_expr(expr)}) {{ {body_js} }}")
         elif kind == "return":
-            parts.append("return " + node[1] + ";")
+            parts.append("return " + ruby_js_expr(node[1]) + ";")
         elif kind == "jump":
             parts.append(node[1] + ";")
         else:
@@ -2005,15 +2015,15 @@ def ruby_render_nodes(nodes, params, declared, return_last):
                 if op == "=":
                     if name not in declared and name not in params:
                         declared.add(name)
-                        parts.append(f"let {name} = {value};")
+                        parts.append(f"let {name} = {ruby_js_expr(value)};")
                     else:
-                        parts.append(f"{name} = {value};")
+                        parts.append(f"{name} = {ruby_js_expr(value)};")
                 else:
-                    parts.append(f"{name} {op} {value};")
+                    parts.append(f"{name} {op} {ruby_js_expr(value)};")
             elif last:
-                parts.append("return " + line + ";")
+                parts.append("return " + ruby_js_expr(line) + ";")
             else:
-                parts.append(line + ";")
+                parts.append(ruby_js_expr(line) + ";")
     return " ".join(part for part in parts if part)
 
 
