@@ -364,6 +364,14 @@ class HelperTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler not installed")
 class BloodTests(unittest.TestCase):
+    def test_record_alias_runs_transfuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["record", str(project)]), 0)
+            self.assertTrue((project / ".blood-anything/state.json").exists())
+
     def test_bleed_gate_and_transfuse(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
