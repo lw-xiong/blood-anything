@@ -4884,6 +4884,12 @@ class GoParser:
             expr = self.expression()
             self.accept(";")
             return ast.Return(value=expr)
+        if self.accept("break"):
+            self.accept(";")
+            return ast.Break()
+        if self.accept("continue"):
+            self.accept(";")
+            return ast.Continue()
         if self.accept("var"):
             kind, name = self.next()
             if kind != "id":
