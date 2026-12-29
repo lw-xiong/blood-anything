@@ -3912,18 +3912,24 @@ def cmd_status(args):
         if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
             return 1
         return 0
+    report = {
+        "project": str(project),
+        "tool_version": __version__,
+        "backend_version": BLOOD_BACKEND_VERSION,
+        "schema": state.get("schema"),
+        "compiler": state.get("compiler"),
+        "summary": summary,
+        "stale": sorted(stale),
+        "skipped": dict(sorted((state.get("skipped") or {}).items())),
+        "units": rows,
+    }
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, report)
+        if not getattr(args, "json", False):
+            print(f"wrote status: {out_path}")
     if getattr(args, "json", False):
-        print(json.dumps({
-            "project": str(project),
-            "tool_version": __version__,
-            "backend_version": BLOOD_BACKEND_VERSION,
-            "schema": state.get("schema"),
-            "compiler": state.get("compiler"),
-            "summary": summary,
-            "stale": sorted(stale),
-            "skipped": dict(sorted((state.get("skipped") or {}).items())),
-            "units": rows,
-        }, indent=2, sort_keys=True))
+        print(json.dumps(report, indent=2, sort_keys=True))
     if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
         return 1
     return 0
@@ -8505,6 +8511,7 @@ def main(argv=None):
     status.add_argument("--sort", choices=["key", "status", "cases", "errors"], help="row sort order")
     status.add_argument("--stale-only", action="store_true", help="only show stale units")
     status.add_argument("--summary-only", action="store_true", help="omit per-unit rows")
+    status.add_argument("--out", help="write status JSON to this path")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
