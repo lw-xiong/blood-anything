@@ -6,6 +6,114 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-12-30
+
+### feat: draft C++ std::sqrt/floor/ceil
+
+- C++ drafts translate `std::sqrt`, `std::floor` and `std::ceil` into Blood math with f64 casts.
+
+### feat: draft C++ std::pow
+
+- C++ drafts translate `std::pow(x, y)` into Blood `std.f64.pow`.
+
+### feat: draft C++ std::fabs
+
+- C++ drafts translate `std::fabs` into Blood abs.
+
+### feat: add remove and clear options to MCP rules
+
+- MCP `rules` accepts `remove` and `clear`.
+
+### feat: add out option to MCP report
+
+- MCP `report` accepts `out` and writes the JSON report there.
+
+### docs: redesign README hero as a 20-second Blood Anything film
+
+- New `docs/assets/hero-film.mp4` (1280×720, 30 fps, 20 s, AAC stereo) with six beats: title, same-input comparison, translation, gate, one command, and lockup; sound included.
+- New animated `hero-film.webp` preview and `hero-film-still.png` reduced-motion fallback, following the animated-WebP + MP4 pattern used by other Blood repos.
+- Renderer committed at `scripts/hero_film.py`; removed stale banner/hero assets.
+
+### feat: draft Lua string.upper and string.lower
+
+- Lua drafts translate `string.upper`/`string.lower` into Blood upper/lower.
+
+### feat: draft Lua string.len
+
+- Lua drafts translate `string.len` into Blood string length.
+
+### feat: draft Lua tostring
+
+- Lua drafts translate `tostring(n)` into Blood string conversion.
+
+### feat: draft Perl sprintf numeric formats
+
+- Perl drafts translate single-argument `sprintf("%d"/"%s", x)` into Blood string conversion.
+
+### feat: draft Go strings.Index
+
+- Go drafts translate `strings.Index(s, sub)` into Blood string find.
+
+### feat: add out option to MCP ir
+
+- MCP `ir` accepts `out` and writes the IR JSON there, reporting the path.
+
+### docs: add project banner and inline playable film
+
+- Added a 1600×520 `docs/assets/banner.png` project banner (Hem mascot, wordmark, proof cues) with renderer at `scripts/hero_banner.py`.
+- README now opens with the banner and embeds the 20-second film as a bare GitHub user-attachments URL so GitHub renders an inline playable video player like `anomalyco/blood`.
+- Re-rendered the film at 60fps with cleaner dip transitions, eased reveals, animated checks, typed command line, ambient drift, and a layered stereo soundtrack mastered to -15.7 LUFS / -3.7 dBTP.
+- Removed unused WebP/still preview files.
+
+### feat: add search and count options to MCP explain
+
+- MCP `explain` accepts `search` and `count`.
+
+### feat: add unit, summary and out options to MCP context
+
+- MCP `context` accepts `unit`, `summary` and `out`.
+
+### feat: add check, filter and out options to MCP obligations
+
+- MCP `obligations` accepts `check`, `filter` and `out`.
+
+### feat: add out, check and diff options to MCP contract
+
+- MCP `contract` accepts `out`, `check` and `diff`.
+
+### feat: add out option to MCP verifier
+
+- MCP `verifier` accepts `out`.
+
+### feat: add min and units options to MCP confidence
+
+- MCP `confidence` accepts `min` and `units`.
+
+### feat: add strict, summary_only and out options to MCP audit
+
+- MCP `audit` accepts `strict`, `summary_only` and `out`.
+
+### feat: add event and out options to MCP log
+
+- MCP `log` accepts `event` and `out`.
+
+### feat: add unit, sort, stale_only, summary_only and out to MCP status
+
+- MCP `status` accepts `unit`, `sort`, `stale_only`, `summary_only` and `out`.
+
+### feat: draft Java Math.floor and Math.ceil
+
+- Java drafts translate `Math.floor`/`Math.ceil` into Blood float floor/ceil with casts.
+
+### feat: add sort, errors, cases_min, summary and out to MCP map
+
+- MCP `map` accepts `sort`, `errors`, `cases_min`, `summary` and `out`.
+
+### feat: add export, import, has and count to MCP rules
+
+- MCP `rules` accepts `export`, `import`, `has` and `count`.
+
+
 ## [0.2.34] - 2026-12-30
 
 ### fix: cache-bust README hero media paths
@@ -2737,7 +2845,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.34...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.35...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2774,3 +2882,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.32]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.32
 [0.2.33]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.33
 [0.2.34]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.34
+[0.2.35]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.35
