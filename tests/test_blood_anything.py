@@ -6479,6 +6479,19 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--max-skipped", "0"]), 1)
                 self.assertEqual(ba.main(["coverage", str(project), "--max-skipped", "1"]), 0)
 
+    def test_status_summary_only_omits_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["status", str(project), "--summary-only", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["summary"]["total"], 1)
+            self.assertNotIn("units", payload)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
