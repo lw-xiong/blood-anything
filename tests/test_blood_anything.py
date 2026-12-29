@@ -5193,6 +5193,16 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_next_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            text, failed = ba.mcp_tool_call("next", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertIn("transfuse", payload["next_step"])
+            self.assertEqual(payload["top_unit"]["key"], "app:add")
+
     def test_mcp_explain_tool(self):
         text, failed = ba.mcp_tool_call("explain", {"topic": "ownership"}, Path.cwd())
         self.assertFalse(failed)
