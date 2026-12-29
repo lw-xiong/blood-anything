@@ -6528,7 +6528,38 @@ def extract_failures(output):
     return collected[:80]
 
 
-def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
+WASM_TARGETS = ("wasm32-unknown", "wasm32-wasi")
+
+
+def wasm_target_checks(project, timeout=120):
+    blood_dir = Path(project) / "blood"
+    results = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for source in blood_dir.glob("*.blood"):
+            shutil.copy2(source, work / source.name)
+        manifest_path = work / "package.blood"
+        manifest = manifest_path.read_text() if manifest_path.exists() else 'Package {\n    name: "blood_port"\n    version: "0.1.0"\n}\n'
+        manifest = re.sub(r"^\s*entry\s*:.*\n", "", manifest, flags=re.M)
+        manifest = re.sub(r"\}\s*$", '    entry: "blood_anything_wasm.main"\n}\n', manifest, count=1)
+        manifest_path.write_text(manifest)
+        (work / "blood_anything_wasm.blood").write_text("namespace blood_anything_wasm\n\npub fn main() -> () {\n}\n")
+        for target in WASM_TARGETS:
+            output_path = work / f"{target}.wasm"
+            entry = {"target": target, "ok": False, "output": ""}
+            try:
+                completed = subprocess.run([blood_bin(), "build", "--target", target, "-o", str(output_path)], cwd=work, capture_output=True, text=True, timeout=timeout)
+                entry["output"] = (completed.stdout + completed.stderr).strip()[-1000:]
+                entry["ok"] = completed.returncode == 0 and output_path.exists()
+            except subprocess.TimeoutExpired:
+                entry["output"] = f"timed out after {timeout}s"
+            except BaseException as error:
+                entry["output"] = str(error)
+            results[target] = entry
+    return results
+
+
+def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, wasm=False):
     report = {
         "passed": False,
         "tool_version": __version__,
@@ -6637,6 +6668,10 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
     state["gate_history"] = history[-20:]
     save_state(project, state)
     save_last_good(project, state)
+    if wasm:
+        report["wasm"] = wasm_target_checks(project, timeout)
+        if not all(item.get("ok") for item in report["wasm"].values()):
+            return emit(1, "gate failed: wasm target checks did not pass", "wasm_target_failed")
     report["seed"] = seed
     report["held_out"] = held_out
     return emit(0, f"gate passed: {report['units']} units, {report['cases']} cases match recorded and held-out behavior (seed {seed})")
@@ -6680,6 +6715,7 @@ def cmd_upgrade(args):
         "unported": [],
         "unsupported_constructs": {},
         "stdlib": {"recorded_profile": None, "current_profile": None, "changes": []},
+        "wasm": {},
         "ir_version": 1,
         "known_limitations": list(KNOWN_LIMITATIONS),
         "preserved_previous": False,
@@ -6794,7 +6830,7 @@ def cmd_upgrade(args):
         import io
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            gate_code = run_gate(project, state, timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=True)
+            gate_code = run_gate(project, state, timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=True, wasm=bool(getattr(args, "wasm", False)))
         try:
             gate_report = json.loads(buffer.getvalue())
         except json.JSONDecodeError:
@@ -6808,6 +6844,11 @@ def cmd_upgrade(args):
             "reason": gate_report.get("reason"),
         }
         report["behavior"] = behavior
+        if getattr(args, "wasm", False):
+            report["wasm"] = wasm_target_checks(project, args.timeout)
+            if not all(item.get("ok") for item in report["wasm"].values()):
+                behavior["passed"] = False
+                behavior["reason"] = "wasm_target_failed"
         if not behavior["passed"]:
             restore()
             report["preserved_previous"] = True
@@ -7290,7 +7331,7 @@ def cmd_gate(args):
     if getattr(args, "history", False):
         return cmd_history(argparse.Namespace(project=args.project, limit=getattr(args, "limit", 10), json=getattr(args, "json", False)))
     project = Path(args.project).resolve()
-    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json)
+    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json, wasm=bool(getattr(args, "wasm", False)))
 
 
 def cmd_convert(args):
@@ -8256,10 +8297,10 @@ MCP_TOOLS = [
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}, "refresh": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "summary": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
-    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}, "wasm": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "wasm": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}, "strict": {"type": "boolean"}, "unit": {"type": "string"}, "sort": {"type": "string"}, "stale_only": {"type": "boolean"}, "summary_only": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "min_recorded": {"type": "integer"}, "max_skipped": {"type": "integer"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
@@ -8449,6 +8490,7 @@ def mcp_tool_call(name, arguments, cwd):
             timeout=float(arguments.get("timeout", 120)),
             held_out=int(arguments.get("held_out", 4)),
             seed=int(arguments.get("seed", 0)),
+            wasm=bool(arguments.get("wasm", False)),
         ))
     if name == "context":
         payload = context_payload(project)
@@ -8485,12 +8527,12 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_fuzz, argparse.Namespace(project=str(project), cases=int(arguments.get("cases", 64)), seed=int(arguments.get("seed", 0)), timeout=float(arguments.get("timeout", 120)), journal=arguments.get("journal"), json=True))
     if name == "gate":
         if arguments.get("history"):
-            return capture_call(cmd_gate, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), history=True, limit=int(arguments.get("limit", 10)), json=True))
+            return capture_call(cmd_gate, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), history=True, limit=int(arguments.get("limit", 10)), json=True, wasm=False))
         state = load_state(project)
         buffer = io.StringIO()
         import contextlib
         with contextlib.redirect_stdout(buffer):
-            code = run_gate(project, state, timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), as_json=True)
+            code = run_gate(project, state, timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), as_json=True, wasm=bool(arguments.get("wasm", False)))
         return buffer.getvalue(), code != 0
     return f"unknown tool: {name}", True
 
@@ -12757,6 +12799,7 @@ def main(argv=None):
     upgrade.add_argument("--timeout", type=int, default=120)
     upgrade.add_argument("--held-out", type=int, default=4)
     upgrade.add_argument("--seed", type=int, default=0)
+    upgrade.add_argument("--wasm", action="store_true", help="check wasm32-unknown and wasm32-wasi builds")
     bleed = sub.add_parser("bleed", help="port the hottest function to Blood")
     bleed.add_argument("project")
     bleed.add_argument("--unit")
@@ -12792,6 +12835,7 @@ def main(argv=None):
     gate.add_argument("--json", action="store_true")
     gate.add_argument("--history", action="store_true", help="print passing gate history instead of running gate")
     gate.add_argument("--limit", type=int, default=10, help="number of history entries with --history")
+    gate.add_argument("--wasm", action="store_true", help="check wasm32-unknown and wasm32-wasi builds")
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
