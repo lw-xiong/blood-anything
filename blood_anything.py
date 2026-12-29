@@ -3584,6 +3584,9 @@ class PyTranslator:
                     return f"({recv_code}.{fn}({args[0][0]}))", "bool"
                 if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
                     return f"({recv_code}.replace({args[0][0]}, {args[1][0]}))", "str"
+                if method == "count" and len(args) == 1 and args[0][1] == "str":
+                    needle = args[0][0]
+                    return f"(if {needle}.len() == 0 {{ ({recv_code}.len().to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
                 raise UnsupportedDraft(f"unsupported string method {method}")
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
