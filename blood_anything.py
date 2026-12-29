@@ -1983,6 +1983,7 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.strip\b(?!\s*\()", ".trim()", expr)
     expr = re.sub(r"\.lstrip\b(?!\s*\()", ".trimStart()", expr)
     expr = re.sub(r"\.rstrip\b(?!\s*\()", ".trimEnd()", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.chomp\b(?!\s*\()", r'\1.removesuffix("\\n")', expr)
     expr = re.sub(r"\.start_with\?", ".startsWith", expr)
     expr = re.sub(r"\.end_with\?", ".endsWith", expr)
     expr = re.sub(r"\.include\?", ".includes", expr)
@@ -8133,7 +8134,7 @@ MCP_TOOLS = [
     {"name": "contract", "description": "Return the SHA-256 manifest digest and file hashes for state, port, tests, sources and adapter.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
-    {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
     {"name": "confidence", "description": "Return the evidence/confidence summary as JSON: level and counts of units, records, errors, coverage and passing gates.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8234,7 +8235,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "next":
         return capture_call(cmd_next, argparse.Namespace(project=str(project), json=True))
     if name == "map":
-        return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True))
+        return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), open=bool(arguments.get("open", False)), search=arguments.get("search"), limit=arguments.get("limit")))
     if name == "diff":
         return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "rules":
@@ -10334,8 +10335,8 @@ class JsParser:
                 if name == "length":
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase", "split"):
-                    mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower", "split": "split"}[name]
+                if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "removeprefix", "removesuffix", "toUpperCase", "toLowerCase", "split"):
+                    mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "removeprefix": "removeprefix", "removesuffix": "removesuffix", "toUpperCase": "upper", "toLowerCase": "lower", "split": "split"}[name]
                     values = self.args()
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
                     continue
@@ -10935,6 +10936,10 @@ class GoParser:
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
+                if name == "EqualFold" and len(args) == 2:
+                    left = ast.Call(func=ast.Attribute(value=args[0], attr="lower", ctx=ast.Load()), args=[], keywords=[])
+                    right = ast.Call(func=ast.Attribute(value=args[1], attr="lower", ctx=ast.Load()), args=[], keywords=[])
+                    return ast.Compare(left=left, ops=[ast.Eq()], comparators=[right])
                 binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix", "Trim": "strip", "Count": "count"}
                 if name in binary and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
