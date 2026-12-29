@@ -7930,6 +7930,17 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:swap"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_mcp_convert_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            output, failed = ba.mcp_tool_call("convert", {"project": str(project)}, Path(tmp))
+        self.assertFalse(failed)
+        payload = json.loads(output)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["draft"]["drafted"], ["calc:add"])
+        self.assertTrue(payload["gate"]["passed"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
