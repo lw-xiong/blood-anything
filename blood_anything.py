@@ -8263,6 +8263,62 @@ def cmd_canary(args):
     return 1 if payload["summary"]["errors"] or warnings_fail else 0
 
 
+def bundle_payload(project, out):
+    import tarfile
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("bundle failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    relatives = [f"{STATE_DIR}/{STATE_FILE}", "blood/port.blood", "blood/port_tests.blood", f"{STATE_DIR}/rules.json", f"{STATE_DIR}/contracts.json"]
+    for info in state.get("units", {}).values():
+        if info.get("file"):
+            relatives.append(info["file"])
+    adapter = state.get("adapter")
+    if adapter and adapter.get("path"):
+        relatives.append(adapter["path"])
+    files = []
+    for rel in sorted(set(relatives)):
+        path = project / rel
+        if path.is_file():
+            files.append(rel)
+    out_path = Path(out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out_path, "w:gz") as archive:
+        for rel in files:
+            archive.add(project / rel, arcname=rel)
+    return {"project": str(project), "tool_version": __version__, "archive": str(out_path), "files": files, "size_bytes": out_path.stat().st_size}
+
+
+def cmd_bundle(args):
+    import tarfile
+    listing = getattr(args, "list", None)
+    if listing:
+        path = Path(listing)
+        try:
+            with tarfile.open(path, "r:gz") as archive:
+                files = sorted(archive.getnames())
+        except (OSError, tarfile.TarError) as error:
+            raise SystemExit(f"bundle failed: cannot read archive {path}: {error}")
+        payload = {"tool_version": __version__, "archive": str(path), "files": files}
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            for name in files:
+                print(name)
+        return 0
+    if not getattr(args, "project", None):
+        raise SystemExit("bundle failed: project path required")
+    if not getattr(args, "out", None):
+        raise SystemExit("bundle failed: --out PATH required")
+    project = Path(args.project).resolve()
+    payload = bundle_payload(project, args.out)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"bundle: wrote {payload['archive']} ({len(payload['files'])} files, {payload['size_bytes']} bytes)")
+    return 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -8390,6 +8446,11 @@ def main(argv=None):
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
     ci.add_argument("--check", action="store_true", help="exit 1 when the workflow file is missing or differs")
+    bundle = sub.add_parser("bundle", help="export or inspect a portable migration archive")
+    bundle.add_argument("project", nargs="?")
+    bundle.add_argument("--out", help="create a tar.gz archive at this path")
+    bundle.add_argument("--list", help="list files inside an existing archive")
+    bundle.add_argument("--json", action="store_true")
     canary = sub.add_parser("canary", help="check recorded cases are varied enough to catch wrong ports")
     canary.add_argument("project")
     canary.add_argument("--unit", help="check only this unit key")
@@ -8571,6 +8632,8 @@ def main(argv=None):
         return cmd_profile(args)
     if args.command == "ci":
         return cmd_ci(args)
+    if args.command == "bundle":
+        return cmd_bundle(args)
     if args.command == "canary":
         return cmd_canary(args)
     if args.command == "verifier":
