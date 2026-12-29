@@ -524,6 +524,44 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 ba.record_generic(project, ["sh", "-c", "sleep 2"], {}, timeout=0.3)
             self.assertIn("timed out", str(ctx.exception))
 
+    def test_analyze_ranks_migration_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add(a: int, b: int) -> int:\n    return a + b\n\n"
+                "def sub(a: int, b: int) -> int:\n    return a - b\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["summary"]["unrecorded"], 2)
+            self.assertEqual([row["key"] for row in payload["units"]], ["app:add", "app:sub"])
+            self.assertEqual({row["readiness"] for row in payload["units"]}, {"ready"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state = ba.load_state(project)
+            add_stub = state["units"]["app:add"]["stub"]
+            sub_stub = state["units"]["app:sub"]["stub"]
+            port = project / "blood/port.blood"
+            port.write_text("namespace blood_port\n\n" + add_stub + "\n\n" + sub_stub + "\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["summary"]["stubs"], 2)
+            self.assertEqual(payload["units"][0]["status"], "stub")
+            port.write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\n" + sub_stub + "\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["summary"]["ported"], 1)
+            self.assertEqual(payload["summary"]["stubs"], 1)
+            self.assertEqual(payload["units"][0]["status"], "stub")
+            self.assertEqual(payload["units"][1]["status"], "ported")
+
     def test_scan_does_not_execute(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
