@@ -7941,6 +7941,34 @@ else:
         self.assertEqual(payload["draft"]["drafted"], ["calc:add"])
         self.assertTrue(payload["gate"]["passed"])
 
+    @unittest.skipUnless(shutil.which("lua") or shutil.which("lua5.4") or shutil.which("lua5.3"), "lua not installed")
+    def test_lua_builtin_math_functions_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.lua").write_text("function absv(x)\n  return math.abs(x)\nend\n\nfunction max2(a, b)\n  return math.max(a, b)\nend\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:absv", "app:max2"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_mcp_languages_check_and_status_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            out, bad = ba.mcp_tool_call("languages", {"check": True}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertIn("toolchain_summary", json.loads(out))
+            out, bad = ba.mcp_tool_call("status", {"project": str(project)}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(payload["summary"]["total"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
