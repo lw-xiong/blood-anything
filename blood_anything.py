@@ -7197,7 +7197,33 @@ def cmd_gate(args):
 
 def cmd_convert(args):
     project = args.project
-    cmd_transfuse(argparse.Namespace(project=project, inputs=getattr(args, "inputs", None), adapter=getattr(args, "adapter", None), refresh=False, timeout=getattr(args, "timeout", 120), only=getattr(args, "only", None)))
+    common = argparse.Namespace(project=project, inputs=getattr(args, "inputs", None), adapter=getattr(args, "adapter", None), refresh=False, timeout=getattr(args, "timeout", 120), only=getattr(args, "only", None))
+    if getattr(args, "json", False):
+        record_buf = io.StringIO()
+        with contextlib.redirect_stdout(record_buf):
+            cmd_transfuse(argparse.Namespace(**{**vars(common), "json": True}))
+        draft_buf = io.StringIO()
+        with contextlib.redirect_stdout(draft_buf):
+            cmd_draft(argparse.Namespace(project=project, json=True, dry_run=False, only=None, limit=None))
+        gate_buf = io.StringIO()
+        with contextlib.redirect_stdout(gate_buf):
+            gate_rc = cmd_gate(argparse.Namespace(project=project, timeout=getattr(args, "timeout", 120), held_out=getattr(args, "held_out", 8), seed=getattr(args, "seed", 0), json=True, history=False, limit=10))
+        def parse_or_text(buf):
+            text = buf.getvalue().strip()
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                return {"output": text}
+        payload = {
+            "transfuse": parse_or_text(record_buf),
+            "draft": parse_or_text(draft_buf),
+            "gate": parse_or_text(gate_buf),
+            "ok": gate_rc == 0,
+            "tool_version": __version__,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return gate_rc
+    cmd_transfuse(common)
     cmd_draft(argparse.Namespace(project=project, json=False, dry_run=False, only=None, limit=None))
     return cmd_gate(argparse.Namespace(project=project, timeout=getattr(args, "timeout", 120), held_out=getattr(args, "held_out", 8), seed=getattr(args, "seed", 0), json=False, history=False, limit=10))
 
@@ -12216,6 +12242,7 @@ def main(argv=None):
     convert.add_argument("--inputs")
     convert.add_argument("--adapter")
     convert.add_argument("--only")
+    convert.add_argument("--json", action="store_true")
     transfuse = sub.add_parser("transfuse", aliases=["record"], help="port every function to Blood")
     transfuse.add_argument("project")
     transfuse.add_argument("--inputs")
