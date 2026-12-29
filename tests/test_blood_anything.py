@@ -1467,6 +1467,16 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(len(saved["gate_history"]), 2)
             self.assertEqual(saved["gate_history"][-1]["tests"], saved["last_gate"]["tests"])
 
+    def test_verify_alias_runs_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["verify", str(project), "--held-out", "0"]), 0)
+
     def test_gate_json_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
