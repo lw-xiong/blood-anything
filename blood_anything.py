@@ -11385,6 +11385,12 @@ def snippet_payload(language, source, timeout=60, gate=False, only=None):
 
 def cmd_snippet(args):
     payload = snippet_payload(args.language, sys.stdin.read(), timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False), only=getattr(args, "only", None))
+    out = getattr(args, "out", None)
+    if out:
+        out_path = Path(out).resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(payload["blood"])
+        payload["out"] = str(out_path)
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -11392,6 +11398,8 @@ def cmd_snippet(args):
         print(payload["blood"])
         for key, reason in payload["skipped"].items():
             print(f"skipped {key}: {reason}")
+        if "out" in payload:
+            print(f"wrote: {payload['out']}")
         if "gate" in payload:
             print(payload["gate"]["output"])
     if payload.get("gate") and not payload["gate"]["passed"]:
@@ -11403,7 +11411,7 @@ def cmd_draft(args):
     if getattr(args, "project", None) == "-":
         if not getattr(args, "language", None):
             raise SystemExit("draft failed: --language is required when project is -")
-        return cmd_snippet(argparse.Namespace(language=args.language, json=getattr(args, "json", False), gate=getattr(args, "gate", False), timeout=getattr(args, "timeout", 60), only=getattr(args, "only", None)))
+        return cmd_snippet(argparse.Namespace(language=args.language, json=getattr(args, "json", False), gate=getattr(args, "gate", False), timeout=getattr(args, "timeout", 60), only=getattr(args, "only", None), out=getattr(args, "out", None)))
     project = Path(args.project).resolve()
     state = load_state(project)
     if state.get("schema") != SCHEMA:
@@ -12186,12 +12194,14 @@ def main(argv=None):
     snippet.add_argument("--language", required=True, choices=sorted(SNIPPET_FILES), help="source language")
     snippet.add_argument("--timeout", type=float, default=60)
     snippet.add_argument("--only", help="draft only this unit key (module:func)")
+    snippet.add_argument("--out", help="write drafted Blood to this path")
     snippet.add_argument("--gate", action="store_true", help="run the verification gate on the temporary project")
     snippet.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", aliases=["translate"], help="auto-fill stubs with translated Blood for supported built-in language functions")
     draft.add_argument("project")
     draft.add_argument("--language", choices=sorted(SNIPPET_FILES), help="source language when project is - (read source from stdin)")
     draft.add_argument("--gate", action="store_true", help="verify a pasted stdin snippet with the gate")
+    draft.add_argument("--out", help="write drafted Blood to this path when project is -")
     draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--only", help="draft only this unit key (module:func)")
     draft.add_argument("--limit", type=int, help="draft at most this many eligible units")
