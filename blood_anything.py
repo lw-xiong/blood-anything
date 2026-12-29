@@ -3773,6 +3773,17 @@ class PyTranslator:
         if method in ("clear", "reverse") and not call.args:
             return f"{name}.{method}()"
         if method == "sort" and not call.args and inner in ("i64", "str"):
+            reverse = False
+            valid = True
+            for keyword in call.keywords:
+                if keyword.arg == "reverse" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, bool):
+                    reverse = keyword.value.value
+                else:
+                    valid = False
+            if not valid:
+                raise UnsupportedDraft("unsupported list sort keyword")
+            if reverse:
+                return f"{name}.sort()\n{name}.reverse()"
             return f"{name}.sort()"
         raise UnsupportedDraft(f"unsupported list method {method}")
 
