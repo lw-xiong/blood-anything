@@ -4155,23 +4155,35 @@ class PyTranslator:
                     isinstance(stmt.value, ast.Call)
                     and isinstance(stmt.value.func, ast.Name)
                     and stmt.value.func.id == "sum"
-                    and len(stmt.value.args) == 1
-                    and not stmt.value.keywords
+                    and len(stmt.value.args) in (1, 2)
                     and self.ret in ("i64", "f64")
                 ):
-                    seq_code, seq_type = self.expr(stmt.value.args[0])
-                    if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] == self.ret:
-                        total_var = "sum_total"
-                        while total_var in self.types or total_var in self.params:
-                            total_var += "_"
-                        item_var = "sum_item"
-                        while item_var in self.types or item_var in self.params or item_var == total_var:
-                            item_var += "_"
-                        zero = "0" if self.ret == "i64" else "0.0"
-                        lines.append(("stmt", f"let {total_var} = {zero}"))
-                        lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    {total_var} = {total_var} + {item_var}\n}}"))
-                        lines.append(("expr", total_var))
-                        return lines
+                    start_node = stmt.value.args[1] if len(stmt.value.args) == 2 else None
+                    valid_keywords = True
+                    for keyword in stmt.value.keywords:
+                        if keyword.arg == "start" and start_node is None:
+                            start_node = keyword.value
+                        else:
+                            valid_keywords = False
+                    if valid_keywords:
+                        seq_code, seq_type = self.expr(stmt.value.args[0])
+                        if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] == self.ret:
+                            initial = "0" if self.ret == "i64" else "0.0"
+                            if start_node is not None:
+                                start_code, start_type = self.expr(start_node)
+                                if start_type != self.ret:
+                                    raise UnsupportedDraft("sum start type mismatch")
+                                initial = start_code
+                            total_var = "sum_total"
+                            while total_var in self.types or total_var in self.params:
+                                total_var += "_"
+                            item_var = "sum_item"
+                            while item_var in self.types or item_var in self.params or item_var == total_var:
+                                item_var += "_"
+                            lines.append(("stmt", f"let {total_var} = {initial}"))
+                            lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    {total_var} = {total_var} + {item_var}\n}}"))
+                            lines.append(("expr", total_var))
+                            return lines
                 code, btype = self.expr(stmt.value)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
