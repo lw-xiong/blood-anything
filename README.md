@@ -1,6 +1,15 @@
 <div align="center">
 
-<img src="docs/logo.svg" alt="Blood Anything" width="420">
+<a href="docs/assets/banner.mp4?raw=true">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner-still.svg">
+    <img src="docs/assets/banner.gif" alt="Blood Anything: source code moves through a Blood port and a replay-and-test gate, alongside Hem, a friendly droplet mascot." width="100%">
+  </picture>
+</a>
+
+**Port supported functions to Blood, checked against the original.**
+
+[Watch the workflow animation (MP4)](docs/assets/banner.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
 
 **Port supported functions to Blood, checked against the original.**
 
