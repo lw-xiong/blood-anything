@@ -555,6 +555,12 @@ def cmd_analyze(args):
     if getattr(args, "summary_only", False):
         payload = dict(payload)
         payload.pop("units", None)
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote analyze: {out_path}")
+            return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8567,6 +8573,7 @@ def main(argv=None):
     analyze.add_argument("--blocked", action="store_true", help="keep only units blocked from porting")
     analyze.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="unit sort order")
     analyze.add_argument("--summary-only", action="store_true", help="omit unit rows")
+    analyze.add_argument("--out", help="write analyze JSON to this path")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
