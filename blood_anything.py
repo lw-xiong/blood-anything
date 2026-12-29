@@ -7158,7 +7158,7 @@ def cmd_status(args):
     port_text = port_path.read_text() if port_path.exists() else ""
     unported = dict(unported_units(port_text, state))
     stale = set(stale_units(project, state))
-    if state.get("schema") != SCHEMA and not getattr(args, "json", False):
+    if state.get("schema") != SCHEMA and not getattr(args, "json", False) and not getattr(args, "agent", False):
         print("warning: state schema is old; run transfuse --refresh")
     only = getattr(args, "unit", None)
     if only and only not in state["units"]:
@@ -7193,7 +7193,7 @@ def cmd_status(args):
             rows.sort(key=lambda row: (row["status"], row["key"]))
         else:
             rows.sort(key=lambda row: (-row[order], row["key"]))
-    if not getattr(args, "json", False):
+    if not getattr(args, "json", False) and not getattr(args, "agent", False):
         for row in rows:
             print(f"{row['status']:7} {row['key']} ({row['cases']} cases, {row['errors']} errors, {row['return_type']})")
     summary = {
@@ -7208,6 +7208,35 @@ def cmd_status(args):
             print(json.dumps({"project": str(project), "tool_version": __version__, "summary": summary}, indent=2, sort_keys=True))
         else:
             print(f"status: {summary['total']} total, {summary['ported']} ported, {summary['stub']} stub, {summary['missing']} missing, {summary['stale']} stale")
+        if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
+            return 1
+        return 0
+    if getattr(args, "agent", False):
+        if summary["stale"]:
+            next_step = f"blood-anything transfuse {project} --refresh"
+        elif summary["missing"] or summary["stub"]:
+            next_step = f"blood-anything draft {project}"
+        elif summary["total"] == 0:
+            next_step = f"blood-anything transfuse {project}"
+        else:
+            next_step = f"blood-anything gate {project}"
+        compact = {
+            "project": str(project),
+            "tool_version": __version__,
+            "summary": summary,
+            "next": next_step,
+            "paths": {
+                "port": str(port_path),
+                "tests": str(project / "blood/port_tests.blood"),
+                "state": str(project / STATE_DIR / STATE_FILE),
+            },
+            "unported": [row["key"] for row in rows if row["status"] != "ported"],
+            "skipped": dict(sorted((state.get("skipped") or {}).items())),
+        }
+        out = getattr(args, "out", None)
+        if out:
+            write_json_out(out, compact)
+        print(json.dumps(compact, separators=(",", ":"), sort_keys=True))
         if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
             return 1
         return 0
@@ -11993,6 +12022,7 @@ def main(argv=None):
     status.add_argument("--stale-only", action="store_true", help="only show stale units")
     status.add_argument("--summary-only", action="store_true", help="omit per-unit rows")
     status.add_argument("--out", help="write status JSON to this path")
+    status.add_argument("--agent", action="store_true", help="print compact JSON with summary, paths, unported units and next command")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
