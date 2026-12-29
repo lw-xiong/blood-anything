@@ -3196,6 +3196,7 @@ MCP_TOOLS = [
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}}, "required": ["project"]}},
     {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -3215,6 +3216,8 @@ def capture_call(func, *args, **kwargs):
 
 
 def mcp_tool_call(name, arguments, cwd):
+    if name == "doctor":
+        return capture_call(cmd_doctor, argparse.Namespace(json=True))
     project_arg = arguments.get("project")
     if not isinstance(project_arg, str) or not project_arg:
         return "missing project argument", True
