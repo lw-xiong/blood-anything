@@ -2499,10 +2499,26 @@ def coverage_payload(project):
         bucket["discovered"] += 1
         if key in recorded:
             bucket["recorded"] += 1
+    extra_discovered = 0
+    if state.get("adapter"):
+        for key, info in sorted(recorded.items()):
+            if any(row["key"] == key for row in unit_rows):
+                continue
+            unit_rows.append({"key": key, "file": info.get("file", ""), "line": 0, "language": info.get("backend", "adapter"), "status": "recorded"})
+            bucket = files.setdefault(info.get("file", ""), {"discovered": 0, "recorded": 0})
+            bucket["discovered"] += 1
+            bucket["recorded"] += 1
+            recorded_in_scan += 1
+            extra_discovered += 1
+        for key, reason in sorted(skipped.items()):
+            if any(row["key"] == key for row in unit_rows):
+                continue
+            unit_rows.append({"key": key, "file": "", "line": 0, "language": "adapter", "status": f"skipped: {reason}"})
+            extra_discovered += 1
     for key, reason in sorted(skipped.items()):
         if not any(row["key"] == key for row in unit_rows):
             unit_rows.append({"key": key, "file": "", "line": 0, "language": "unknown", "status": f"skipped: {reason}"})
-    total = len(discovered)
+    total = len(discovered) + extra_discovered
     percent = round((recorded_in_scan / total) * 100, 1) if total else (100.0 if recorded else 0.0)
     return {
         "project": str(project),
