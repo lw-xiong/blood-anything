@@ -194,3 +194,5 @@ MCP `bridge` accepts timeout; MCP `report` accepts title/no_history; MCP `covera
 Rust drafts `.sqrt()`/`.powf(y)`; Go drafts `strings.Fields`; MCP `draft` accepts limit and MCP `scan` accepts out.
 
 Rust drafts float `.sqrt`, `.powf`, `.abs`, `.floor`, `.ceil`, `.min`, `.max` and `.clamp` methods.
+
+C++ drafts `std::sqrt`/`floor`/`ceil`/`pow`/`fabs`; MCP `rules` accepts remove/clear and MCP `report` accepts out.
