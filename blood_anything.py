@@ -745,7 +745,12 @@ def cmd_scan(args):
     units = scan_units(project)
     adapter = adapter_command(project, getattr(args, "adapter", None))
     if getattr(args, "json", False):
-        payload = {"project": str(project), "tool_version": __version__, "units": units, "adapter": bool(adapter)}
+        by_language = {}
+        for unit in units:
+            language = unit.get("language", "unknown")
+            by_language[language] = by_language.get(language, 0) + 1
+        summary = {"total": len(units), "async": sum(1 for unit in units if unit.get("async")), "by_language": by_language}
+        payload = {"project": str(project), "tool_version": __version__, "summary": summary, "units": units, "adapter": bool(adapter)}
         print(json.dumps(payload, indent=2))
         return 0
     for unit in units:
