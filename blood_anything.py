@@ -8536,7 +8536,7 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name in ("__lua_len", "__rust_len", "__cpp_len") and len(args) == 1:
+            if name in ("__lua_len", "__rust_len", "__cpp_len", "__go_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "__rust_is_empty" and len(args) == 1:
                 return f"({args[0][0]}.len() == 0u64)", "bool"
@@ -10683,6 +10683,8 @@ class GoParser:
                 return ast.Constant(value=False)
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
+            if tok == "len" and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id="__go_len", ctx=ast.Load()), args=self.args(), keywords=[])
             conversions = {"int": "int", "int8": "int", "int16": "int", "int32": "int", "int64": "int", "uint": "int", "uint8": "int", "uint16": "int", "uint32": "int", "uint64": "int", "uintptr": "int", "float32": "float", "float64": "float", "string": "str", "bool": "bool"}
             if tok in conversions and self.peek()[1] == "(":
                 args = self.args()
