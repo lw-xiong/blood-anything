@@ -9183,6 +9183,32 @@ else:
             )
             self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=4, seed=1), 0)
 
+    def test_python_file_side_effects_are_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "from pathlib import Path\n\n"
+                "def write_report(value: int) -> int:\n"
+                "    Path(\"out.txt\").write_text(str(value))\n"
+                "    return value\n\n"
+                "def pure_add(a: int, b: int) -> int:\n"
+                "    return a + b\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(reasons, {})
+            effects = infos["app:write_report"]["file_effects"]
+            self.assertTrue(effects)
+            self.assertEqual(effects[0]["effects"], [{"path": "out.txt", "action": "created"}])
+            self.assertTrue(any(item["action"] == "modified" for entry in effects for item in entry["effects"]))
+            self.assertEqual(infos["app:pure_add"]["file_effects"], [])
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            self.assertTrue(state["units"]["app:write_report"]["file_effects"])
+            self.assertTrue((project / "out.txt").exists())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
