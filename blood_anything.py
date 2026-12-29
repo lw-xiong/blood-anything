@@ -894,6 +894,9 @@ def cmd_history(args):
     if getattr(args, "reverse", False):
         payload = dict(payload)
         payload["history"] = list(reversed(payload["history"]))
+    if getattr(args, "latest", False):
+        payload = dict(payload)
+        payload["history"] = payload["history"][-1:] if payload["history"] else []
     if getattr(args, "count", False):
         count = len(payload["history"])
         if getattr(args, "json", False):
@@ -8567,6 +8570,7 @@ def main(argv=None):
     history.add_argument("--reverse", action="store_true", help="newest entry first")
     history.add_argument("--out", help="write history JSON to this path")
     history.add_argument("--count", action="store_true", help="print only the number of entries")
+    history.add_argument("--latest", action="store_true", help="print only the most recent entry")
     history.add_argument("--json", action="store_true")
     drift = sub.add_parser("drift", aliases=["shadow"], help="re-ask the original every recorded input and report behavior changes")
     drift.add_argument("project")
