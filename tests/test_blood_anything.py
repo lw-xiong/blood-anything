@@ -116,6 +116,19 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:doubled", "app:head"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_skips_unknown_empty_collection_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export function nothing() {\n  return [];\n}\n"
+                "export function emptyMap() {\n  return {};\n}\n"
+                "export function alwaysEmpty(xs) {\n  const out = [];\n  return out;\n}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(infos, {})
+            self.assertEqual(reasons["app:nothing"], "unresolved return type")
+            self.assertEqual(reasons["app:emptyMap"], "unresolved return type")
+
     def test_js_records_zero_argument_functions(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
