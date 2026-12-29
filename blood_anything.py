@@ -3648,6 +3648,13 @@ def cmd_coverage(args):
     payload = coverage_payload(project)
     if payload.get("schema") != SCHEMA:
         print(f"warning: state schema {payload.get('schema')} is old; run `blood-anything transfuse {project} --refresh`", file=sys.stderr)
+    if getattr(args, "stale", False):
+        stale = payload.get("stale", [])
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "stale": stale}, indent=2, sort_keys=True))
+        else:
+            print("stale: " + (", ".join(stale) if stale else "none"))
+        return 0
     threshold = getattr(args, "fail_under", None)
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
@@ -7632,6 +7639,7 @@ def main(argv=None):
     coverage = sub.add_parser("coverage", help="report recorded, skipped and missing functions")
     coverage.add_argument("project")
     coverage.add_argument("--fail-under", type=float, default=None)
+    coverage.add_argument("--stale", action="store_true", help="only show stale units")
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
     fuzz.add_argument("project")
