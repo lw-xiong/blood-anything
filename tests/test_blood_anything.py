@@ -4100,6 +4100,7 @@ class FeatureTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_contracts(argparse.Namespace(project=str(project), json=True)), 0)
             report = json.loads(buf.getvalue())
             self.assertEqual(report["applied"], ["app:add"])
+            self.assertEqual(report["tool_version"], ba.__version__)
             port_text = (project / "blood/port.blood").read_text()
             self.assertIn("requires a >= -100", port_text)
             self.assertIn("ensures { r => r == a + b }", port_text)
