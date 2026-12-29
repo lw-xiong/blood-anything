@@ -158,3 +158,5 @@ Markdown `report` output includes a Languages line with per-language unit counts
 `snippet --file PATH` reads source from a file; aliases include `python3`, `node`, `nodejs`, `golang` and `cxx`.
 
 MCP `scan` filters: `language`, `limit`, `async_only`, `include`, `exclude`; `summary: true` returns counts without units.
+
+MCP `scan` accepts `files: true` for per-file counts.
