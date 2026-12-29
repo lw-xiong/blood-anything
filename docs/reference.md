@@ -148,3 +148,5 @@ Human `doctor` output includes a `toolchains: X/Y available` line with missing b
 The MCP `languages` tool accepts `check: true` for toolchain availability, and MCP `status` returns JSON (including `summary.by_language`); `agent: true` returns the compact paths/next/unported payload.
 
 MCP `scan` accepts optional `language` and `limit` filters and returns `tool_version`.
+
+Markdown `report` output includes a Languages line with per-language unit counts.
