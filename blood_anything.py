@@ -2997,7 +2997,12 @@ def mcp_handle(request, cwd):
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             arguments = {}
-        text, is_error = mcp_tool_call(name, arguments, cwd)
+        try:
+            text, is_error = mcp_tool_call(name, arguments, cwd)
+        except SystemExit as error:
+            text, is_error = str(error), True
+        except Exception as error:
+            text, is_error = f"{type(error).__name__}: {error}", True
         return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text}], "isError": bool(is_error)}}
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not found: {method}"}}
 
