@@ -6290,6 +6290,20 @@ else:
             self.assertEqual(ba.main(["languages", "--check", "--language", "rust"]), 0)
         self.assertIn("built-in rustc harness", buf.getvalue())
 
+    def test_languages_check_summary_respects_filters(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--check", "--language", "rust", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["rust"])
+        self.assertEqual(payload["toolchain_summary"]["available"] + payload["toolchain_summary"]["missing"], ["rust"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--check", "--ext", ".lua", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["lua"])
+        self.assertEqual(payload["toolchain_summary"]["available"] + payload["toolchain_summary"]["missing"], ["lua"])
+
     def test_languages_ext_filter(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
