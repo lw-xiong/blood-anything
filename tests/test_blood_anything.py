@@ -4970,6 +4970,16 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_analyze_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            text, failed = ba.mcp_tool_call("analyze", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertEqual(payload["summary"]["unrecorded"], 1)
+            self.assertEqual(payload["units"][0]["key"], "app:add")
+
     def test_mcp_doctor_tool(self):
         tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, Path("."))
         names = {tool["name"] for tool in tools["result"]["tools"]}
