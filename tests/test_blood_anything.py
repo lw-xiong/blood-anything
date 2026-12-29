@@ -5944,6 +5944,17 @@ else:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.main(["ci", str(project), "--check"]), 1)
 
+    def test_cases_sort_by_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def risky(x: int) -> int:\n    if x == 0:\n        raise ValueError('zero')\n    return x\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["cases", str(project), "--sort", "errors", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["sort"], "errors")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
