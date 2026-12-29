@@ -1280,6 +1280,11 @@ def cmd_diff(args):
     if category:
         payload["diagnostics"] = [item for item in payload["diagnostics"] if str(item.get("category", "")).lower() == category.lower()]
         payload["category"] = category
+    write_known = getattr(args, "write_known_failures", None)
+    if write_known:
+        known_path = Path(write_known)
+        known_path.parent.mkdir(parents=True, exist_ok=True)
+        known_path.write_text(json.dumps(payload["failures"], indent=2) + "\n")
     payload["summary"] = {"failures": len(payload["failures"]), "diagnostics": len(payload["diagnostics"])}
     out = getattr(args, "failures_out", None)
     if out:
@@ -8299,6 +8304,7 @@ def main(argv=None):
     diff.add_argument("--unit", help="only show failures and diagnostics containing this unit key")
     diff.add_argument("--summary", action="store_true", help="print only failure and diagnostic counts")
     diff.add_argument("--category", help="only show diagnostics in this category")
+    diff.add_argument("--write-known-failures", help="write current failures list as JSON to this path")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
