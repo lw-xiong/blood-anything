@@ -1963,6 +1963,11 @@ JAVA_METHOD_RE = re.compile(r"(?m)^[ \t]*(?P<prefix>(?:(?:public|private|protect
 
 def java_blood_type(raw):
     cleaned = raw.strip()
+    if cleaned.endswith("[]"):
+        inner = java_blood_type(cleaned[:-2])
+        if inner in ("i64", "f64", "str", "bool"):
+            return f"list<{inner}>"
+        return None
     if cleaned in ("int", "long", "short", "byte", "Integer", "Long"):
         return "i64"
     if cleaned in ("double", "float", "Double", "Float"):
@@ -2005,7 +2010,7 @@ def discover_java_units(project):
             if param_text:
                 for part in param_text.split(","):
                     part = re.sub(r"^\s*final\s+", "", part.strip())
-                    if "[" in part or "..." in part:
+                    if "..." in part:
                         ok = False
                         break
                     bits = part.rsplit(None, 1)
@@ -2040,6 +2045,30 @@ def scan_java_units(project):
 def java_arg_literal(unit_param, value):
     btype = unit_param["blood"]
     raw = unit_param["raw"]
+    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+        if not isinstance(value, list) or not raw.strip().endswith("[]"):
+            return None
+        inner_btype = btype[5:-1]
+        base_raw = raw.strip()[:-2].strip()
+        items = []
+        for item in value:
+            if inner_btype == "str":
+                if not isinstance(item, str):
+                    return None
+                items.append(c_string_literal(item))
+            elif inner_btype == "bool":
+                if not isinstance(item, bool):
+                    return None
+                items.append("true" if item else "false")
+            elif inner_btype == "f64":
+                if not go_value_matches("f64", item):
+                    return None
+                items.append(f"((double){repr(float(item))})")
+            else:
+                if not go_value_matches("i64", item):
+                    return None
+                items.append(f"((long){item})")
+        return f"new {base_raw}[]{{" + ", ".join(items) + "}"
     if btype == "i64":
         if not go_value_matches("i64", value):
             return None
@@ -2131,7 +2160,9 @@ def record_java_units(project, extra, timeout=60, only=None, samples=True):
                     lines.append("      {")
                     call = f"{fqn}.{unit['func']}({', '.join(lits)})"
                     ret = unit["return_type"]
-                    if ret == "str":
+                    if isinstance(ret, str) and ret.startswith("list<"):
+                        lines.append(f"        {unit['return_raw']} res = {call};")
+                    elif ret == "str":
                         lines.append(f"        String res = {call};")
                     elif ret == "f64":
                         lines.append(f"        double res = (double)({call});")
@@ -2141,11 +2172,25 @@ def record_java_units(project, extra, timeout=60, only=None, samples=True):
                         lines.append(f"        long res = (long)({call});")
                     prefix = f'BLOODREC {{"key":{key_json},"args":['
                     lines.append(f'        System.out.print({json.dumps(prefix)});')
-                    for index, (lit, btype) in enumerate(zip(lits, unit["arg_types"])):
+                    for index, (lit, btype, arg_value) in enumerate(zip(lits, unit["arg_types"], args)):
                         if index:
                             lines.append('        System.out.print(",");')
-                        lines.append(f"        bl_{btype}(({btype}lit){lit});") if False else None
-                        if btype == "str":
+                        if isinstance(btype, str) and btype.startswith("list<"):
+                            inner = btype[5:-1]
+                            lines.append('        System.out.print("[");')
+                            for item_index, item in enumerate(arg_value):
+                                if item_index:
+                                    lines.append('        System.out.print(",");')
+                                if inner == "str":
+                                    lines.append(f"        bl_str({c_string_literal(item)});")
+                                elif inner == "bool":
+                                    lines.append("        bl_bool(" + ("true" if item else "false") + ");")
+                                elif inner == "f64":
+                                    lines.append(f"        bl_f64((double){repr(float(item))});")
+                                else:
+                                    lines.append(f"        bl_i64((long){int(item)});")
+                            lines.append('        System.out.print("]");')
+                        elif btype == "str":
                             lines.append(f"        bl_str({lit});")
                         elif btype == "f64":
                             lines.append(f"        bl_f64((double)({lit}));")
@@ -2154,7 +2199,22 @@ def record_java_units(project, extra, timeout=60, only=None, samples=True):
                         else:
                             lines.append(f"        bl_i64((long)({lit}));")
                     lines.append('        System.out.print("],\\"result\\":");')
-                    if ret == "str":
+                    if isinstance(ret, str) and ret.startswith("list<"):
+                        inner = ret[5:-1]
+                        lines.append('        System.out.print("[");')
+                        lines.append("        for (int bi = 0; bi < res.length; bi++) {")
+                        lines.append('            if (bi > 0) System.out.print(",");')
+                        if inner == "str":
+                            lines.append("            bl_str(res[bi]);")
+                        elif inner == "bool":
+                            lines.append("            bl_bool(res[bi]);")
+                        elif inner == "f64":
+                            lines.append("            bl_f64((double)res[bi]);")
+                        else:
+                            lines.append("            bl_i64((long)res[bi]);")
+                        lines.append("        }")
+                        lines.append('        System.out.print("]");')
+                    elif ret == "str":
                         lines.append("        bl_str(res);")
                     elif ret == "f64":
                         lines.append("        bl_f64(res);")
