@@ -7770,6 +7770,18 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:cap_len"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_mcp_snippet_only_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, failed = ba.mcp_tool_call(
+                "snippet",
+                {"source": "def double(x: int) -> int:\n    return x * 2\n\ndef triple(x: int) -> int:\n    return x * 3\n", "language": "python", "only": "app:double"},
+                Path(tmp),
+            )
+        self.assertFalse(failed)
+        payload = json.loads(output)
+        self.assertEqual(payload["drafted"], ["app:double"])
+        self.assertNotIn("triple", payload["blood"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
