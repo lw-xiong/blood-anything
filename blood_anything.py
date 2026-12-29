@@ -3564,17 +3564,28 @@ class PyTranslator:
         if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute)):
             return None
         call = stmt.value
-        if not isinstance(call.func.value, ast.Name) or call.func.attr != "append" or len(call.args) != 1:
+        method = call.func.attr
+        if not isinstance(call.func.value, ast.Name) or method not in ("append", "clear", "reverse", "sort"):
             return None
         name = call.func.value.id
         list_type = self.types.get(name)
         if not (isinstance(list_type, str) and list_type.startswith("list<") and list_type.endswith(">")):
-            raise UnsupportedDraft("append target is not a list")
+            raise UnsupportedDraft(f"{method} target is not a list")
         inner = list_type[5:-1]
-        arg_code, arg_type = self.expr(call.args[0])
-        if arg_type != inner:
-            raise UnsupportedDraft("append element type mismatch")
-        return f"{name}.push({arg_code})"
+        if method == "append":
+            if len(call.args) != 1:
+                raise UnsupportedDraft("append takes one argument")
+            arg_code, arg_type = self.expr(call.args[0])
+            if arg_type != inner:
+                raise UnsupportedDraft("append element type mismatch")
+            if inner == "str":
+                arg_code = f"{arg_code}.clone()"
+            return f"{name}.push({arg_code})"
+        if method in ("clear", "reverse") and not call.args:
+            return f"{name}.{method}()"
+        if method == "sort" and not call.args and inner in ("i64", "str"):
+            return f"{name}.sort()"
+        raise UnsupportedDraft(f"unsupported list method {method}")
 
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
