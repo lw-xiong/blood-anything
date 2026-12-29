@@ -4668,6 +4668,7 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(payload["blood"])
         self.assertTrue(payload["version"])
         self.assertTrue(payload["python"])
+        self.assertIn("git", payload)
         self.assertEqual(payload["tool_version"], ba.__version__)
         self.assertIn("compiler", payload)
         self.assertIn("supported", payload["compiler"])
