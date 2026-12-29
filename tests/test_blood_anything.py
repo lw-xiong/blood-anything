@@ -2557,6 +2557,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(payload["skipped"], {})
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_string_repetition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def dashes(n: int) -> str:\n"
+                "    return \"-\" * n\n\n"
+                "def repeat_word(s: str, n: int) -> str:\n"
+                "    return s * n\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:dashes", "app:repeat_word"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:dashes", "app:repeat_word"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_augassign_concatenation(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
