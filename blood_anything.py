@@ -3397,6 +3397,8 @@ def find_perl_function(project, info):
 
 def perl_body_to_js(body, param_map=None):
     param_map = param_map or {}
+    body = re.sub(r"(?m)^\s*my\s*\([^)]*\)\s*=\s*@_;?\s*", "", body)
+    body = re.sub(r"(?m)^\s*my\s+\$\w+\s*=\s*shift(?:\s*\(?\s*@_?\s*\)?)?\s*;?\s*", "", body)
     lines = []
     for raw in body.splitlines():
         line = raw.strip()
