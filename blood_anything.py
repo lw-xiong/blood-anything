@@ -2452,7 +2452,7 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
     report["units"] = len(state["units"])
     report["cases"] = sum(len(info.get("records", [])) + len(info.get("errors", [])) for info in tests_state["units"].values())
     state["compiler"] = compiler_metadata()
-    state["last_gate"] = {
+    gate_entry = {
         "seed": seed,
         "held_out": held_out,
         "compiler": compiler,
@@ -2460,6 +2460,10 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False):
         "backend_version": BLOOD_BACKEND_VERSION,
         "tests": summary,
     }
+    state["last_gate"] = gate_entry
+    history = list(state.get("gate_history") or [])
+    history.append(dict(gate_entry))
+    state["gate_history"] = history[-20:]
     save_state(project, state)
     save_last_good(project, state)
     report["seed"] = seed
