@@ -1094,16 +1094,36 @@ def cmd_contract(args):
         except (OSError, json.JSONDecodeError) as error:
             raise SystemExit(f"contract failed: cannot read manifest {check}: {error}")
         payload["check"] = {"expected": expected, "matches": expected == payload["digest"]}
+    diff_file = getattr(args, "diff", None)
+    diff_changed = False
+    if diff_file:
+        try:
+            manifest = json.loads(Path(diff_file).read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise SystemExit(f"contract failed: cannot read manifest {diff_file}: {error}")
+        expected_files = manifest.get("files", {}) if isinstance(manifest, dict) else {}
+        if not isinstance(expected_files, dict):
+            raise SystemExit("contract failed: manifest files must be an object")
+        changed = sorted(path for path in set(expected_files) | set(payload["files"]) if expected_files.get(path) != payload["files"].get(path))
+        payload["diff"] = {"changed": changed}
+        diff_changed = bool(changed)
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0 if not check or payload["check"]["matches"] else 1
+        ok = (not check or payload["check"]["matches"]) and not diff_changed
+        return 0 if ok else 1
     print(f"contract: {payload['digest']}")
     for rel, digest in payload["files"].items():
         print(f"  {digest}  {rel}")
     if check:
         match = payload["check"]["matches"]
         print(f"check: {'matches' if match else 'mismatch'} {check}")
-        return 0 if match else 1
+        return 0 if match and not diff_changed else 1
+    if diff_file:
+        for path in payload["diff"]["changed"]:
+            print(f"changed: {path}")
+        if not payload["diff"]["changed"]:
+            print(f"diff: no changed files against {diff_file}")
+        return 0 if not diff_changed else 1
     return 0
 
 
@@ -8305,6 +8325,7 @@ def main(argv=None):
     contract.add_argument("project")
     contract.add_argument("--out", help="write the JSON manifest to this path")
     contract.add_argument("--check", help="compare the current digest against a saved manifest")
+    contract.add_argument("--diff", help="list files whose hashes differ from this manifest")
     contract.add_argument("--json", action="store_true")
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
