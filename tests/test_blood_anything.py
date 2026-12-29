@@ -8398,6 +8398,22 @@ else:
                 self.assertEqual(ba.main(["map", str(project), "--sort", "backend", "--json"]), 0)
             self.assertEqual([r["backend"] for r in json.loads(buf.getvalue())["units"]], ["python"])
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("ruby") and shutil.which("rustc"), "go/ruby/rustc not installed")
+    def test_rust_vec_macro_go_splitn_ruby_index_rust_ascii_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text("fn nums() -> Vec<i64> { vec![1, 2, 3] }\nfn up(s: &str) -> String { s.to_ascii_uppercase() }\n")
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc splitn(s string) []string { return strings.SplitN(s, ",", 2) }\n')
+            (project / "app.rb").write_text("def idx(s, p)\n  s.index(p)\nend\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 4)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
