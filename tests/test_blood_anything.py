@@ -982,6 +982,21 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:bump", "app:label"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_extract_function_handles_fails_and_needs_clauses(self):
+        text = (
+            "namespace blood_port\n\n"
+            "pub fn app_failed(a: i64) -> i64 fails { PortError } {\n"
+            "    if a < 0 { fail PortError.Failed { kind: \"ValueError\" } }\n"
+            "    a\n"
+            "}\n"
+        )
+        block = ba.extract_function(text, "app_failed")
+        self.assertIn("fail PortError.Failed", block)
+        self.assertTrue(block.rstrip().endswith("}"))
+        needs = "namespace blood_port\n\npub fn app_main() needs { std.sys.Stdio } {\n    1\n}\n"
+        self.assertIn("1", ba.extract_function(needs, "app_main"))
+        self.assertIsNone(ba.extract_function(text, "missing"))
+
     def test_python_draft_translates_default_parameters(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
