@@ -7284,6 +7284,12 @@ def cmd_mutate(args):
     return 0 if report["passed"] else 1
 
 
+def bench_line(report):
+    startup = report.get("original_startup_ms")
+    detail = "process startup included" if startup is None else f"startup alone {startup} ms"
+    return f"bench {report['unit']}: original {report['original_ms']} ms ({detail}), blood {report['blood_ms']} ms, speedup {report['speedup']}x including startup, build {report['build_ms']} ms"
+
+
 def cmd_bench(args):
     import statistics
     import time
@@ -7332,7 +7338,7 @@ def cmd_bench(args):
                 if "error" in report:
                     print(f"bench {report['unit']}: failed: {report['error']}")
                 else:
-                    print(f"bench {report['unit']}: original {report['original_ms']} ms, blood {report['blood_ms']} ms, speedup {report['speedup']}x, build {report['build_ms']} ms")
+                    print(bench_line(report))
         return 1 if failed else 0
     key = args.unit
     if not key:
@@ -7395,10 +7401,12 @@ def cmd_bench(args):
             subprocess.run([str(binary)], cwd=pkg, capture_output=True, text=True, timeout=args.timeout)
             blood_times.append((time.perf_counter() - start) * 1000)
         original_times = []
+        startup_times = []
+        startup_cmd = None
         backend = info.get("backend", "python")
         if backend == "python":
             runner = root / "orig.py"
-            runner.write_text(
+            load_source = (
                 "import importlib.util, json, sys\n"
                 f"spec = importlib.util.spec_from_file_location('benchmod', {str((project / info['file']).resolve())!r})\n"
                 "mod = importlib.util.module_from_spec(spec)\n"
@@ -7410,19 +7418,25 @@ def cmd_bench(args):
                     if info.get("class") else f"fn = getattr(mod, {info['func']!r})\n"
                 )
                 + f"args = json.loads({json.dumps(case['args'])})\n"
-                "fn(*args)\n"
             )
+            runner.write_text(load_source + "fn(*args)\n")
+            startup = root / "startup.py"
+            startup.write_text(load_source)
             original_cmd = [sys.executable, str(runner)]
+            startup_cmd = [sys.executable, str(startup)]
             original_cwd = project
         elif backend == "js":
             runner = root / "orig.mjs"
             func = info["func"]
-            runner.write_text(
+            load_source = (
                 f"import {{ pathToFileURL }} from 'node:url';\n"
                 f"const mod = await import(pathToFileURL({json.dumps(str((project / info['file']).resolve()))}).href);\n"
-                f"mod[{json.dumps(func)}](...{json.dumps(case['args'])});\n"
             )
+            runner.write_text(load_source + f"mod[{json.dumps(func)}](...{json.dumps(case['args'])});\n")
+            startup = root / "startup.mjs"
+            startup.write_text(load_source)
             original_cmd = [shutil.which("node") or "node", str(runner)]
+            startup_cmd = [original_cmd[0], str(startup)]
             original_cwd = project
         else:
             command = state_adapter_command(project, state)
@@ -7439,6 +7453,10 @@ def cmd_bench(args):
             else:
                 subprocess.run(original_cmd, cwd=original_cwd, capture_output=True, text=True, timeout=args.timeout)
             original_times.append((time.perf_counter() - start) * 1000)
+            if startup_cmd:
+                start = time.perf_counter()
+                subprocess.run(startup_cmd, cwd=original_cwd, capture_output=True, text=True, timeout=args.timeout)
+                startup_times.append((time.perf_counter() - start) * 1000)
         original_ms = statistics.median(original_times)
         blood_ms = statistics.median(blood_times)
         report = {
@@ -7446,6 +7464,7 @@ def cmd_bench(args):
             "backend": backend,
             "runs": runs,
             "original_ms": round(original_ms, 3),
+            "original_startup_ms": round(statistics.median(startup_times), 3) if startup_times else None,
             "blood_ms": round(blood_ms, 3),
             "build_ms": round(build_ms, 1),
             "speedup": round(original_ms / blood_ms, 2) if blood_ms else None,
@@ -7455,7 +7474,7 @@ def cmd_bench(args):
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
-        print(f"bench {key}: original {report['original_ms']} ms, blood {report['blood_ms']} ms, speedup {report['speedup']}x, build {report['build_ms']} ms ({runs} runs)")
+        print(f"{bench_line(report)} ({runs} runs)")
     return 0
 
 
