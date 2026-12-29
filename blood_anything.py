@@ -1946,8 +1946,10 @@ def ruby_parse_lines(lines, i=0, stop=None):
                 nodes.append(("for_range", var, range_match.group(1).strip(), range_match.group(3).strip(), range_match.group(2) == "..", body))
             else:
                 nodes.append(("for_each", var, expr, body))
-        elif word == "while":
+        elif word in ("while", "until"):
             cond = line[5:].strip()
+            if word == "until":
+                cond = f"!({cond})"
             i += 1
             body, i = ruby_parse_lines(lines, i, {"end"})
             if i < len(lines) and lines[i].strip() == "end":
