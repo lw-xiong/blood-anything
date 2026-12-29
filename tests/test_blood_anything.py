@@ -6540,6 +6540,23 @@ else:
             self.assertEqual(ba.main(["explain", "--search", "stale", "--count", "--json"]), 0)
         self.assertGreaterEqual(json.loads(buf.getvalue())["count"], 1)
 
+    def test_history_latest_returns_last_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_path = project / ".blood-anything/state.json"
+            state = json.loads(state_path.read_text())
+            state["gate_history"] = [{"seed": 0}, {"seed": 1}]
+            state_path.write_text(json.dumps(state))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["history", str(project), "--latest", "--json"]), 0)
+            history = json.loads(buf.getvalue())["history"]
+            self.assertEqual(len(history), 1)
+            self.assertEqual(history[0]["seed"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
