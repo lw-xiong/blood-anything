@@ -8012,6 +8012,10 @@ def obligations_payload(project):
 def cmd_obligations(args):
     project = Path(args.project).resolve()
     payload = obligations_payload(project)
+    text = getattr(args, "filter", None)
+    if text:
+        payload = dict(payload)
+        payload["obligations"] = [row for row in payload["obligations"] if text in row["unit"]]
     check = getattr(args, "check", False)
     code = 0
     if check:
@@ -8314,6 +8318,7 @@ def main(argv=None):
     obligations = sub.add_parser("obligations", help="list contracts from .blood-anything/contracts.json")
     obligations.add_argument("project")
     obligations.add_argument("--check", action="store_true", help="fail when a contract names a unit not in state or has no clauses")
+    obligations.add_argument("--filter", help="keep only units whose key contains this text")
     obligations.add_argument("--json", action="store_true")
     log = sub.add_parser("log", help="print recent migration events from state")
     log.add_argument("project")
