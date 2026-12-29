@@ -2329,6 +2329,7 @@ def cmd_doctor(args):
         return code
     print(f"blood: {blood}")
     print(version)
+    print(f"blood-anything: {__version__}")
     print(f"python: {sys.version.split()[0]}")
     if node:
         print(f"node: {node_version} ({node})")
