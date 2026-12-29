@@ -208,3 +208,5 @@ Lua drafts `string.rep`; Rust drafts `x.powi(literal)`; MCP adds `bundle`, `self
 MCP parity: diff known-failure options, history/cases/analyze/coverage out and filters, and bleed tool. Math drafts: Rust recip/trunc/fract/trig, Java signum/hypot, Ruby trig/hypot, C++ trig/trunc/hypot/fmin/fmax, Lua trig, Python math trig.
 
 Math drafts additionally cover f64 exp, natural log, log2 and atan2 across Python/Rust/Ruby/C++/Go, Lua exp, Python pow/hypot; MCP adds snippet file, convert inputs and projects/next out.
+
+WebAssembly checks: `gate --wasm` and `upgrade --wasm` (and MCP `wasm: true`) build the port for `wasm32-unknown` and `wasm32-wasi` in a temporary package copy.
