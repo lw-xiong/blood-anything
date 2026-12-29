@@ -660,6 +660,25 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_rules_command_add_and_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "clamp returns 0 for empty input", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["added"], "clamp returns 0 for empty input")
+            self.assertEqual(payload["rules"], ["clamp returns 0 for empty input"])
+            self.assertTrue((project / ".blood-anything/rules.json").exists())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "clamp returns 0 for empty input"]), 0)
+            self.assertEqual(len(ba.load_rules(project)), 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["rules", str(project)]), 0)
+            self.assertIn("clamp returns 0 for empty input", buf.getvalue())
+
     def test_diff_command_shows_port_differences(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
