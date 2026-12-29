@@ -188,3 +188,5 @@ MCP `projects`, `history` and `cases` now expose their CLI filter/flag options.
 MCP `diff` accepts unit/category/summary, `fuzz` accepts journal, and `gate` accepts history/limit.
 
 MCP `status` strict, `transfuse` refresh, `snippet` out, `canary` out, and `convert` refresh/CLI `--refresh` are supported.
+
+MCP `bridge` accepts timeout; MCP `report` accepts title/no_history; MCP `coverage` accepts min_recorded/max_skipped.
