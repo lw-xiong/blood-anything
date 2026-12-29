@@ -1262,6 +1262,11 @@ def cmd_rules(args):
         rules = []
         write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
     payload = {"project": str(project), "tool_version": __version__, "rules": rules}
+    if getattr(args, "export", None):
+        out_path = Path(args.export)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(rules, indent=2) + "\n")
+        payload["exported"] = str(out_path)
     if added is not None:
         payload["added"] = added
     if cleared is not None:
@@ -8021,6 +8026,7 @@ def main(argv=None):
     rules.add_argument("--add", help="append a rule")
     rules.add_argument("--remove", help="remove a matching rule")
     rules.add_argument("--clear", action="store_true", help="remove all stored rules")
+    rules.add_argument("--export", help="write the rules list to this JSON path")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
