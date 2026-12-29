@@ -9100,7 +9100,7 @@ else:
             env = dict(__import__("os").environ, PYTHONPATH=str(root_dir), BLOOD_ANYTHING_PYTHON=sys.executable)
             run = subprocess.run([node, str(root_dir / "packaging/npm/bin/blood-anything.js"), "--version"], cwd=root_dir, capture_output=True, text=True, env=env)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("blood-anything 0.2.37", run.stdout)
+            self.assertIn(f"blood-anything {ba.__version__}", run.stdout)
 
     def test_python_variadic_kwargs_and_default_omitted_calls(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -9240,6 +9240,30 @@ else:
             )
             self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=0, seed=0), 0)
             self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=2, seed=1), 0)
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("go","javac","g++","rustc","ruby","lua","perl")), "draft toolchains missing")
+    def test_final_draft_coverage_summary_go_java_cpp_rust_ruby_lua_perl(self):
+        cases = {
+            "go": ("app.go", "package app\n\nimport \"strings\"\n\nfunc title(s string) string {\n    return strings.ToTitle(s)\n}\n", "app:title"),
+            "java": ("App.java", "public class App {\n    public static boolean same(String a, String b) {\n        return a.equalsIgnoreCase(b);\n    }\n}\n", "App:same"),
+            "cpp": ("app.cpp", "#include <vector>\n\nlong long first(const std::vector<long long>& xs) {\n    if (xs.empty()) {\n        return -1;\n    }\n    return xs.front();\n}\n", "app:first"),
+            "rust": ("app.rs", "fn csv(xs: Vec<String>, sep: &str) -> String {\n    xs.join(sep)\n}\n", "app:csv"),
+            "ruby": ("app.rb", "def rev_pair(a, b)\n  return [a, b].reverse\nend\n", "app:rev_pair"),
+            "lua": ("app.lua", "function joined(xs)\n    return table.concat(xs, \",\")\nend\n", "app:joined"),
+            "perl": ("app.pl", "sub sum_until {\n    my ($n) = @_;\n    my $total = 0;\n    my $i = 0;\n    until ($i > $n) {\n        $total = $total + $i;\n        $i = $i + 1;\n    }\n    return $total;\n}\n", "app:sum_until"),
+        }
+        for language, (filename, source, unit) in cases.items():
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                (project / filename).write_text(source)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+                report = json.loads(buf.getvalue())
+                self.assertEqual(report["drafted"], [unit], report)
+                self.assertEqual(ba.run_gate(project, ba.load_state(project), timeout=60, held_out=0, seed=0), 0)
 
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
