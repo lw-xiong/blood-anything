@@ -3969,6 +3969,22 @@ else:
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {"project": str(project)}}}, project)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_mutate_timeout_argument(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            port = project / "blood/port.blood"
+            info = ba.load_state(project)["units"]["app:add"]
+            port.write_text(port.read_text().replace(info["stub"], f"pub fn {info['blood_fn']}(a0: i64, a1: i64) -> i64 {{\n    a0 + a1\n}}"))
+            tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, project)
+            mutate = next(tool for tool in tools["result"]["tools"] if tool["name"] == "mutate")
+            self.assertIn("timeout", mutate["inputSchema"]["properties"])
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mutate", "arguments": {"project": str(project), "limit": 1, "timeout": 0.001}}}, project)
+            self.assertIn("timed out", result["result"]["content"][0]["text"])
+            self.assertTrue(result["result"]["isError"])
+
     def test_mcp_coverage_fail_under(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
