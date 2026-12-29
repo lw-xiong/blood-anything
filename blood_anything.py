@@ -2676,8 +2676,8 @@ def cmd_bridge(args):
         bridge_lists = {"list<i64>": "i64", "list<f64>": "f64", "list<bool>": "bool"}
         ret_type = info.get("return_type", "")
         arg_type_list = list(info.get("arg_types") or [])
-        if ret_type not in BRIDGE_CTYPES and ret_type != "str" and ret_type not in bridge_lists:
-            skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64> and list<bool> only"
+        if ret_type not in BRIDGE_CTYPES and ret_type not in ("str", "list<str>") and ret_type not in bridge_lists:
+            skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
             continue
         if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists and btype != "list<str>" for btype in arg_type_list):
             skipped[key] = "C ABI bridge arguments support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
@@ -2715,8 +2715,9 @@ def cmd_bridge(args):
             prefix = "_" + prefix
         ret = info["return_type"]
         str_ret = ret == "str"
+        str_list_ret = ret == "list<str>"
         list_ret = bridge_lists.get(ret)
-        buffered_ret = str_ret or list_ret is not None
+        buffered_ret = str_ret or list_ret is not None or str_list_ret
         blood_params = []
         c_argtypes = []
         py_conversions = []
@@ -2771,13 +2772,36 @@ def cmd_bridge(args):
                 c_argtypes.append(BRIDGE_CTYPES[btype])
                 call_parts.append(f"p{index}")
         if buffered_ret:
-            blood_params.append(f"mut out: [{'u8' if str_ret else list_ret[0]}]")
-            c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)" if str_ret else f"ctypes.POINTER(ctypes.{list_ret[1]})", "ctypes.c_size_t"])
+            if str_list_ret:
+                blood_params.append("mut out: [u8]")
+                blood_params.append("mut out_lens: [u64]")
+                c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t", "ctypes.POINTER(ctypes.c_uint64)", "ctypes.c_size_t"])
+            else:
+                blood_params.append(f"mut out: [{'u8' if str_ret else list_ret[0]}]")
+                c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)" if str_ret else f"ctypes.POINTER(ctypes.{list_ret[1]})", "ctypes.c_size_t"])
         return_type_blood = "i64" if buffered_ret else ret
         bridge_source.append(f'@export("{stub}")')
         bridge_source.append(f"pub fn {stub}({', '.join(blood_params)}) -> {return_type_blood} {{")
         bridge_source.extend(blood_setup)
-        if buffered_ret:
+        if str_list_ret:
+            bridge_source.append(f"    let result = {info['blood_fn']}({', '.join(call_parts)})")
+            bridge_source.append("    let total: u64 = 0")
+            bridge_source.append("    for i in 0..result.len() {")
+            bridge_source.append("        total = total + result[i].len()")
+            bridge_source.append("    }")
+            bridge_source.append("    if result.len() > out_lens.len() || total > out.len() {")
+            bridge_source.append("        return -(total + result.len()).to_i64()")
+            bridge_source.append("    }")
+            bridge_source.append("    let cursor: u64 = 0")
+            bridge_source.append("    for i in 0..result.len() {")
+            bridge_source.append("        out_lens[i] = result[i].len()")
+            bridge_source.append("        for j in 0..result[i].len() {")
+            bridge_source.append("            out[cursor] = result[i].byte(j)")
+            bridge_source.append("            cursor = cursor + 1")
+            bridge_source.append("        }")
+            bridge_source.append("    }")
+            bridge_source.append("    result.len().to_i64()")
+        elif buffered_ret:
             bridge_source.append(f"    let result = {info['blood_fn']}({', '.join(call_parts)})")
             bridge_source.append("    let needed = result.len()")
             bridge_source.append("    if needed > out.len() {")
@@ -2800,7 +2824,28 @@ def cmd_bridge(args):
             f"def {info['blood_fn']}({py_signature}):",
         ])
         wrapper.extend(py_conversions)
-        if buffered_ret:
+        if str_list_ret:
+            wrapper.extend([
+                f"    {prefix}bytes = 256",
+                f"    {prefix}count = 32",
+                "    while True:",
+                f"        {prefix}buffer = (ctypes.c_uint8 * max({prefix}bytes, 1))()",
+                f"        {prefix}lens = (ctypes.c_uint64 * max({prefix}count, 1))()",
+                f"        {prefix}result = _lib.{stub}({', '.join(py_call_args + [prefix + 'buffer', prefix + 'bytes', prefix + 'lens', prefix + 'count'])} )".replace(" )", ")"),
+                f'        _check_trap("{stub}")',
+                f"        if {prefix}result < 0:",
+                f"            {prefix}bytes = -{prefix}result",
+                f"            {prefix}count = -{prefix}result",
+                "            continue",
+                f"        {prefix}out = []",
+                f"        {prefix}offset = 0",
+                f"        for {prefix}index in range({prefix}result):",
+                f"            {prefix}length = {prefix}lens[{prefix}index]",
+                f'            {prefix}out.append(bytes({prefix}buffer[{prefix}offset:{prefix}offset + {prefix}length]).decode("utf-8"))',
+                f"            {prefix}offset += {prefix}length",
+                f"        return {prefix}out",
+            ])
+        elif buffered_ret:
             buffer_ctype = "ctypes.c_uint8" if str_ret else f"ctypes.{list_ret[1]}"
             result_expr = f'bytes({prefix}buffer[:{prefix}result]).decode("utf-8")' if str_ret else f"list({prefix}buffer[:{prefix}result])"
             wrapper.extend([
