@@ -8042,6 +8042,20 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:to_int", "app:to_str"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_snippet_file_input_and_language_aliases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "calc.py"
+            source.write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["snippet", "--language", "python3", "--file", str(source), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["drafted"], ["app:add"])
+            self.assertEqual(payload["language"], "python")
+            self.assertEqual(ba.SNIPPET_ALIASES["node"], "javascript")
+            self.assertEqual(ba.SNIPPET_ALIASES["cxx"], "cpp")
+            self.assertIn("golang", ba.SNIPPET_LANGUAGES)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
