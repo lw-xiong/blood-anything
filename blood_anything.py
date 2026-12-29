@@ -997,6 +997,16 @@ def cmd_cases(args):
             "records": sum(info["counts"]["records"] for info in units.values()),
             "errors": sum(info["counts"]["errors"] for info in units.values()),
         }
+    order = getattr(args, "sort", None)
+    if order:
+        units = payload["units"]
+        if order == "key":
+            items = sorted(units.items())
+        else:
+            items = sorted(units.items(), key=lambda pair: (-pair[1]["counts"][order], pair[0]))
+        payload = dict(payload)
+        payload["units"] = dict(items)
+        payload["sort"] = order
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8120,6 +8130,7 @@ def main(argv=None):
     cases.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     cases.add_argument("--limit", type=int, help="show at most this many records/errors per unit")
     cases.add_argument("--search", help="keep units whose key or cases contain this text")
+    cases.add_argument("--sort", choices=["key", "records", "errors"], help="unit sort order")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
