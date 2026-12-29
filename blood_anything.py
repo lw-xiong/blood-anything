@@ -6686,6 +6686,8 @@ def cmd_doctor(args):
     bash = shutil.which("bash")
     javac = shutil.which("javac")
     java = shutil.which("java")
+    lua = shutil.which("lua") or shutil.which("lua5.4") or shutil.which("lua5.3")
+    perl = shutil.which("perl")
 
     def probe_version(command, args=None):
         if not command:
@@ -6708,6 +6710,8 @@ def cmd_doctor(args):
         "ruby": {"path": ruby, "version": probe_version(ruby, ["--version"])},
         "java": {"path": javac, "runtime": java, "version": probe_version(javac, ["-version"])},
         "bash": {"path": bash, "version": probe_version(bash, ["--version"])},
+        "lua": {"path": lua, "version": probe_version(lua, ["-v"])},
+        "perl": {"path": perl, "version": probe_version(perl, ["-v"])},
     }
     git = shutil.which("git")
     git_version = None
