@@ -1553,6 +1553,19 @@ def cmd_scan(args):
     if limit is not None:
         units = units[:max(0, limit)]
     adapter = adapter_command(project, getattr(args, "adapter", None))
+    if getattr(args, "files", False):
+        file_counts = {}
+        for unit in units:
+            path = unit.get("file") or "unknown"
+            file_counts[path] = file_counts.get(path, 0) + 1
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "files": file_counts}, indent=2, sort_keys=True))
+        else:
+            for path, count in sorted(file_counts.items()):
+                print(f"{count:4} {path}")
+            if not file_counts:
+                print("files: none")
+        return 0
     if getattr(args, "json", False):
         by_language = {}
         for unit in units:
@@ -8473,6 +8486,7 @@ def main(argv=None):
     scan.add_argument("--limit", type=int, help="show at most this many units")
     scan.add_argument("--language", help="keep only units in this language")
     scan.add_argument("--async-only", action="store_true", help="keep only async functions")
+    scan.add_argument("--files", action="store_true", help="show candidate counts per file")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
