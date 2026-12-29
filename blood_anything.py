@@ -3155,6 +3155,235 @@ def scan_perl_units(project):
     return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_perl_units(project)]
 
 
+AWK_FUNC_RE = re.compile(r"(?m)^\s*function\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{")
+
+
+def discover_awk_units(project):
+    units = []
+    for pattern in ("*.awk",):
+        for path in sorted(project.rglob(pattern)):
+            rel = path.relative_to(project)
+            if any(part in SKIP_DIRS for part in rel.parts):
+                continue
+            try:
+                source = path.read_text(errors="replace")
+            except OSError:
+                continue
+            module = ".".join(rel.with_suffix("").parts)
+            for match in AWK_FUNC_RE.finditer(source):
+                name = match.group(1)
+                if name.startswith("_"):
+                    continue
+                params = [part.strip() for part in match.group(2).split(",") if part.strip()]
+                if any(not re.match(r"^[A-Za-z_]\w*$", part) for part in params):
+                    continue
+                brace = source.find("{", match.start())
+                depth = 0
+                quote = None
+                i = brace
+                body = ""
+                while i < len(source):
+                    ch = source[i]
+                    if quote:
+                        if ch == "\\":
+                            i += 2
+                            continue
+                        if ch == quote:
+                            quote = None
+                    elif ch in ("'", '"'):
+                        quote = ch
+                    elif ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            body = source[brace + 1 : i]
+                            break
+                    i += 1
+                units.append({
+                    "key": f"{module}:{name}",
+                    "module": module,
+                    "func": name,
+                    "file": str(rel),
+                    "line": source[: match.start()].count("\n") + 1,
+                    "language": "awk",
+                    "params": params,
+                    "arity": len(params),
+                    "prefers_str": '"' in body or any(word in body for word in ("toupper", "tolower", "substr", "sprintf")),
+                })
+    return units
+
+
+def scan_awk_units(project):
+    return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_awk_units(project)]
+
+
+def awk_groups_for_arity(arity):
+    types = ["i64", "f64", "str"]
+    if arity == 0:
+        return [{"types": [], "args": [[]]}]
+    groups = []
+    for btype in types:
+        lists = [samples_for(btype)[:4] for _ in range(arity)]
+        combos = list(itertools.product(*lists))
+        if len(combos) > 10:
+            step = max(1, len(combos) // 10)
+            combos = combos[::step][:10]
+        groups.append({"types": [btype] * arity, "args": [list(args) for args in combos]})
+    if 2 <= arity <= 3:
+        for combo_types in itertools.product(types, repeat=arity):
+            if len(set(combo_types)) == 1:
+                continue
+            lists = [samples_for(t)[:3] for t in combo_types]
+            combos = list(itertools.product(*lists))[:8]
+            groups.append({"types": list(combo_types), "args": [list(args) for args in combos]})
+    return groups
+
+
+def awk_literal(value, btype):
+    if btype == "str":
+        return json.dumps(value, ensure_ascii=False)
+    if btype == "f64":
+        return repr(float(value))
+    if btype == "bool":
+        return "1" if value else "0"
+    return str(int(value))
+
+
+def awk_harness(func, args, types):
+    literals = ", ".join(awk_literal(arg, btype) for arg, btype in zip(args, types))
+    return (
+        "BEGIN {\n"
+        f"    result = {func}({literals})\n"
+        "    t = result \"\"\n"
+        "    if (t ~ /^[+-]?[0-9]+$/) {\n"
+        "        printf \"INT\\t%d\\n\", result\n"
+        "    } else if (t ~ /^[+-]?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/) {\n"
+        "        printf \"FLOAT\\t%.17g\\n\", result\n"
+        "    } else {\n"
+        "        s = t\n"
+        "        gsub(/\\\\/, \"\\\\\\\\\", s)\n"
+        "        gsub(/\\t/, \"\\\\t\", s)\n"
+        "        gsub(/\\r/, \"\\\\r\", s)\n"
+        "        gsub(/\\n/, \"\\\\n\", s)\n"
+        "        gsub(/\"/, \"\\\\\\\"\", s)\n"
+        "        printf \"STR\\t\\\"%s\\\"\\n\", s\n"
+        "    }\n"
+        "}\n"
+    )
+
+
+def record_awk_units(project, extra, timeout=60, only=None, samples=True):
+    awk = shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk")
+    if not awk:
+        raise SystemExit("awk not found; install awk to record AWK projects")
+    units = discover_awk_units(project)
+    if only is not None:
+        only_set = {only} if isinstance(only, str) else set(only)
+        units = [unit for unit in units if unit["key"] in only_set]
+    if not units:
+        return {}, {}
+    reasons, infos = {}, {}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for unit in units:
+            arity = unit["arity"]
+            extra_cases = extra.get(unit["key"]) or extra.get(unit["func"]) or []
+            valid_extra = [case for case in extra_cases if isinstance(case, list) and len(case) == arity]
+            groups = awk_groups_for_arity(arity) if samples else ([{"types": None, "args": valid_extra}] if valid_extra else [])
+            if unit.get("prefers_str"):
+                groups = sorted(groups, key=lambda group: 0 if all(t == "str" for t in (group.get("types") or ["str"])) else 1)
+            for group in groups:
+                if samples:
+                    group["args"] = valid_extra + group["args"]
+            best = None
+            source_path = (project / unit["file"]).resolve()
+            for group in groups:
+                records, skipped = [], 0
+                expected_types = group.get("types")
+                inferred_types = expected_types
+                for case_index, args in enumerate(group["args"]):
+                    if expected_types is None:
+                        inferred_types = [type_name(arg) for arg in args]
+                        if any(not t or t in ("list<unknown>", "map<unknown>", "option<unknown>") for t in inferred_types):
+                            skipped += 1
+                            continue
+                    try:
+                        if any(type_name(arg) != expected and not (expected == "f64" and type_name(arg) == "i64") for arg, expected in zip(args, inferred_types)):
+                            skipped += 1
+                            continue
+                        harness = Path(tmp) / f"harness-{unit['func']}-{case_index}.awk"
+                        harness.write_text(awk_harness(unit["func"], args, inferred_types))
+                        completed = subprocess.run([awk, "-f", str(source_path), "-f", str(harness)], cwd=project, capture_output=True, text=True, timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        skipped += 1
+                        continue
+                    if completed.returncode != 0:
+                        skipped += 1
+                        continue
+                    lines = [line for line in completed.stdout.splitlines() if "\t" in line]
+                    if not lines:
+                        skipped += 1
+                        continue
+                    kind, payload = lines[-1].split("\t", 1)
+                    try:
+                        if kind == "INT":
+                            value, rtype = int(payload), "i64"
+                        elif kind == "FLOAT":
+                            value, rtype = float(payload), "f64"
+                        elif kind == "STR":
+                            value, rtype = json.loads(payload), "str"
+                        else:
+                            skipped += 1
+                            continue
+                    except (ValueError, json.JSONDecodeError):
+                        skipped += 1
+                        continue
+                    converted_args = []
+                    for arg, expected in zip(args, inferred_types):
+                        if expected == "f64" and isinstance(arg, int) and not isinstance(arg, bool):
+                            converted_args.append(float(arg))
+                        else:
+                            converted_args.append(arg)
+                    records.append({"args": converted_args, "result": value, "result_type": rtype})
+                if not records:
+                    continue
+                if expected_types is None:
+                    expected_types = inferred_types
+                result_types = {record["result_type"] for record in records}
+                if result_types <= {"i64", "f64"} and "f64" in result_types:
+                    for record in records:
+                        if record["result_type"] == "i64":
+                            record["result"] = float(record["result"])
+                            record["result_type"] = "f64"
+                    result_types = {"f64"}
+                if len(result_types) != 1:
+                    continue
+                if best is None or len(records) > len(best[0]):
+                    best = (records, expected_types, result_types.pop(), skipped)
+                if len(records) >= 2:
+                    break
+            if best is None:
+                reasons[unit["key"]] = "no scalar results"
+                continue
+            records, arg_types, return_type, skipped = best
+            infos[unit["key"]] = {
+                "key": unit["key"],
+                "module": unit["module"],
+                "func": unit["func"],
+                "file": unit["file"],
+                "line": unit["line"],
+                "params": unit.get("params") or [f"a{i}" for i in range(arity)],
+                "arg_types": arg_types,
+                "return_type": return_type,
+                "records": records,
+                "errors": [],
+                "skipped": skipped,
+                "backend": "awk",
+            }
+    return infos, reasons
+
+
 PERL_RECORD_SCRIPT = r"""
 use strict;
 use warnings;
@@ -3515,6 +3744,7 @@ def scan_units(project):
     units.extend(scan_bash_units(project))
     units.extend(scan_lua_units(project))
     units.extend(scan_perl_units(project))
+    units.extend(scan_awk_units(project))
     return units
 
 
@@ -4004,6 +4234,7 @@ def languages_payload():
             {"name": "bash", "extensions": [".sh", ".bash"], "recording": "built-in bash harness", "draft": False},
             {"name": "lua", "extensions": [".lua"], "recording": "built-in lua harness", "draft": True},
             {"name": "perl", "extensions": [".pl", ".pm"], "recording": "built-in perl harness", "draft": True},
+            {"name": "awk", "extensions": [".awk"], "recording": "built-in awk harness", "draft": False},
         ],
         "adapter": {
             "protocol": "docs/adapters.md",
@@ -4041,6 +4272,7 @@ def language_toolchains():
         "bash": (shutil.which("bash"), bool(shutil.which("bash"))),
         "lua": (lua, bool(lua)),
         "perl": (shutil.which("perl"), bool(shutil.which("perl"))),
+        "awk": (shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk"), bool(shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk"))),
     }
 
 
@@ -6746,6 +6978,7 @@ def collect_heldout(project, state, extra, timeout):
     infos = {}
     py_units = []
     js_keys = set()
+    awk_keys = set()
     adapter_keys = set()
     for key, info in state["units"].items():
         if key not in extra:
@@ -6766,6 +6999,8 @@ def collect_heldout(project, state, extra, timeout):
             })
         elif backend == "js":
             js_keys.add(key)
+        elif backend == "awk":
+            awk_keys.add(key)
         else:
             adapter_keys.add(key)
     if py_units:
@@ -6776,6 +7011,11 @@ def collect_heldout(project, state, extra, timeout):
         found, _reasons = record_js_units(project, {k: extra[k] for k in js_keys}, timeout, only=js_keys, samples=False, arg_types={k: state["units"][k].get("arg_types") or [] for k in js_keys})
         for key, info in found.items():
             if key in js_keys:
+                infos[key] = info
+    if awk_keys:
+        found, _reasons = record_awk_units(project, {k: extra[k] for k in awk_keys}, timeout, only=awk_keys, samples=False)
+        for key, info in found.items():
+            if key in awk_keys:
                 infos[key] = info
     if adapter_keys:
         command = state_adapter_command(project, state)
@@ -7433,9 +7673,10 @@ def cmd_transfuse(args):
     bash_units = discover_bash_units(project)
     lua_units = discover_lua_units(project)
     perl_units = discover_perl_units(project)
+    awk_units = discover_awk_units(project)
     adapter = adapter_command(project, getattr(args, "adapter", None))
-    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not cpp_units and not java_units and not bash_units and not lua_units and not perl_units and not adapter:
-        raise SystemExit("no Python, JavaScript, Go, C, Rust, Ruby, C++, Java, Bash, Lua or Perl functions found and no .blood-anything/adapter present")
+    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not cpp_units and not java_units and not bash_units and not lua_units and not perl_units and not awk_units and not adapter:
+        raise SystemExit("no Python, JavaScript, Go, C, Rust, Ruby, C++, Java, Bash, Lua, Perl or AWK functions found and no .blood-anything/adapter present")
     prepared = 0
     skipped = {}
     only = getattr(args, "only", None)
@@ -7538,6 +7779,15 @@ def cmd_transfuse(args):
             prepare(project, state, info, info)
             prepared += 1
         skipped.update(perl_reasons)
+    awk_infos = {}
+    if awk_units:
+        awk_infos, awk_reasons = record_awk_units(project, extra, timeout, only={only} if only else None)
+        for key, info in awk_infos.items():
+            if not update_existing and key in state["units"]:
+                continue
+            prepare(project, state, info, info)
+            prepared += 1
+        skipped.update(awk_reasons)
     g_infos = {}
     if adapter:
         g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout, only=only)
@@ -12288,6 +12538,7 @@ SNIPPET_FILES = {
     "bash": "app.sh",
     "lua": "app.lua",
     "perl": "app.pl",
+    "awk": "app.awk",
 }
 SNIPPET_ALIASES = {
     "py": "python",
@@ -12303,6 +12554,8 @@ SNIPPET_ALIASES = {
     "c++": "cpp",
     "cxx": "cpp",
     "golang": "go",
+    "gawk": "awk",
+    "mawk": "awk",
 }
 SNIPPET_LANGUAGES = sorted(set(SNIPPET_FILES) | set(SNIPPET_ALIASES))
 
