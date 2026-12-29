@@ -660,6 +660,25 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_confidence_command_summarizes_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["confidence", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["level"], "unverified")
+            self.assertEqual(payload["evidence"]["records"], payload["evidence"]["records"])
+            self.assertGreater(payload["evidence"]["records"], 0)
+            self.assertEqual(payload["evidence"]["passing_gates"], 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["confidence", str(project)]), 0)
+            self.assertIn("confidence: unverified", buf.getvalue())
+
     def test_rules_command_add_and_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
