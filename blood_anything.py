@@ -972,6 +972,12 @@ def contract_payload(project):
 def cmd_contract(args):
     project = Path(args.project).resolve()
     payload = contract_payload(project)
+    if getattr(args, "out", None):
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        if not getattr(args, "json", False):
+            print(f"wrote contract: {out_path}")
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7657,6 +7663,7 @@ def main(argv=None):
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
     contract.add_argument("project")
+    contract.add_argument("--out", help="write the JSON manifest to this path")
     contract.add_argument("--json", action="store_true")
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
