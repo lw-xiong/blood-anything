@@ -5526,6 +5526,23 @@ else:
             self.assertGreater(payload["summary"]["errors"], 0)
             self.assertIn("unported", [item["code"] for item in payload["findings"]])
 
+    def test_obligations_command_lists_contracts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state_dir = project / ".blood-anything"
+            state_dir.mkdir()
+            (state_dir / "contracts.json").write_text(json.dumps({"app:clamp": {"requires": "low <= high", "ensures": ["r >= low"]}}))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["obligations", str(project), "--json"]), 0)
+            rows = json.loads(buf.getvalue())["obligations"]
+            self.assertEqual(rows[0]["unit"], "app:clamp")
+            self.assertEqual(rows[0]["ensures"], ["r >= low"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["obligations", str(project)]), 0)
+            self.assertIn("app:clamp: 1 requires, 1 ensures", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
