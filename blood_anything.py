@@ -835,6 +835,9 @@ def cpp_blood_type(raw):
     return c_blood_type(raw)
 
 
+CPP_FUNC_RE = re.compile(r"(?m)^[ \t]*(?!if\b|for\b|while\b|switch\b|return\b)([A-Za-z_][\w \t\*:&]*?)\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:const\s*)?\{")
+
+
 def discover_cpp_units(project):
     units = []
     for pattern in ("*.cpp", "*.cc", "*.cxx"):
@@ -847,10 +850,10 @@ def discover_cpp_units(project):
             except OSError:
                 continue
             module = ".".join(rel.with_suffix("").parts)
-            for match in C_FUNC_RE.finditer(source):
+            for match in CPP_FUNC_RE.finditer(source):
                 raw_return = match.group(1).strip()
                 name = match.group(2)
-                if name in ("if", "for", "while", "switch", "return", "catch") or raw_return.endswith(("=", "(")) or "::" in raw_return:
+                if name in ("if", "for", "while", "switch", "return", "catch") or raw_return.endswith(("=", "(")):
                     continue
                 param_text = match.group(3).strip()
                 params = []
