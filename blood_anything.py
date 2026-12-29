@@ -8507,7 +8507,7 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name in ("__lua_len", "__rust_len") and len(args) == 1:
+            if name in ("__lua_len", "__rust_len", "__cpp_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "__rust_is_empty" and len(args) == 1:
                 return f"({args[0][0]}.len() == 0u64)", "bool"
@@ -10180,7 +10180,7 @@ class JsParser:
                     if self.accept(")"):
                         break
                     self.expect(",")
-            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max", "__lua_len"):
+            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max", "__lua_len", "__cpp_len"):
                 node = ast.Call(func=ast.Name(id=node.id, ctx=ast.Load()), args=values, keywords=[])
             else:
                 raise UnsupportedDraft("unsupported JS call")
@@ -11071,7 +11071,12 @@ def find_c_function(project, info):
     raise UnsupportedDraft("unterminated C function")
 
 
-def c_like_body_to_js(body):
+def c_like_body_to_js(body, byte_length=False):
+    if byte_length:
+        body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"__cpp_len(\1)", body)
+    else:
+        body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"\1.length", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.(?:empty|isEmpty)\s*\(\s*\)", r"(\1.length == 0)", body)
     body = re.sub(
         r"(?m)^([ \t]*)(?:const\s+)?(?:long\s+long|long|int|short|double|float|bool|boolean|String|std::string|int64_t)\s+([A-Za-z_]\w*)\s*=",
         r"\1let \2 =",
@@ -11158,7 +11163,7 @@ def draft_unit(project, info):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
         try:
-            stmts = JsParser(c_like_body_to_js(body), param_map).program()
+            stmts = JsParser(c_like_body_to_js(body, byte_length=backend in ("c", "cpp")), param_map).program()
             template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
             template.body = stmts
             type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
