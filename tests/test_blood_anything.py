@@ -6270,6 +6270,22 @@ else:
             self.assertEqual(sorted(payload["units"]), ["app:add"])
             self.assertTrue(all(record["result_type"] == "i64" for record in payload["units"]["app:add"]["records"]))
 
+    def test_languages_check_reports_toolchains(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--check", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        for row in payload["builtin"]:
+            self.assertIn("available", row)
+            self.assertIsInstance(row["available"], bool)
+            self.assertIn("toolchain", row)
+        python_row = next(row for row in payload["builtin"] if row["name"] == "python")
+        self.assertTrue(python_row["available"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--check", "--language", "rust"]), 0)
+        self.assertIn("built-in rustc harness", buf.getvalue())
+
     def test_languages_ext_filter(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
