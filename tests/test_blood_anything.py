@@ -2173,6 +2173,46 @@ else:
             self.assertEqual(module.app_scale_all([2.0, 4.0, 6.0]), [1.0, 2.0, 3.0])
             self.assertEqual(len(module.app_double_all(list(range(300)))), 300)
 
+    def test_bridge_exports_string_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def total_len(parts: list[str]) -> int:\n"
+                "    total = 0\n"
+                "    for part in parts:\n"
+                "        total += len(part)\n"
+                "    return total\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_total_len(parts: Vec<str>) -> i64 {\n"
+                "    let total = 0\n"
+                "    for part in parts {\n"
+                "        total = total + part.len().to_i64()\n"
+                "    }\n"
+                "    total\n"
+                "}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["exported"], ["app_total_len"])
+            spec = importlib.util.spec_from_file_location("bridge_strlists", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_total_len(["ab", "cde"]), 5)
+            self.assertEqual(module.app_total_len([]), 0)
+            self.assertEqual(module.app_total_len(["", "xyz"]), 3)
+
     def test_bridge_exports_bool_lists(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
