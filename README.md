@@ -80,7 +80,7 @@ blood-anything gate examples/demo
 ```
 
 ```text
-gate passed: 3 units, 77 cases match recorded and held-out behavior (seed 0)
+gate passed: 3 units, 79 cases match recorded and held-out behavior (seed 0)
 ```
 
 ### 4. Transfuse the whole project
@@ -181,7 +181,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 
 | Example | Language | Units | Cases checked by default gate |
 | --- | --- | --- | --- |
-| [`examples/demo`](examples/demo) | Python | `slugify`, `repeat`, `clamp` | 77 |
+| [`examples/demo`](examples/demo) | Python | `slugify`, `repeat`, `clamp` | 79 |
 | [`examples/jsdemo`](examples/jsdemo) | JavaScript | `slugify`, `sum`, `clamp` | 71 |
 | [`examples/godemo`](examples/godemo) | Go | `slugify`, `sum`, `clamp` | 77 |
 

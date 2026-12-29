@@ -1,5 +1,20 @@
 {
   "adapter": null,
+  "backend_version": "0.0.26",
+  "compiler": {
+    "backend_version": "0.0.26",
+    "name": "blood",
+    "stdlib_profile": "0.0.26",
+    "version": "0.0.26"
+  },
+  "last_gate": {
+    "backend_version": "0.0.26",
+    "compiler": "0.0.26",
+    "held_out": 8,
+    "seed": 0,
+    "tests": "ok listed=0 picked=79 executed=0 passed=79 failed=0 skipped=0 refused=0 cached=79",
+    "tool_version": "0.2.18"
+  },
   "mode": "transfuse",
   "schema": 2,
   "skipped": {},
@@ -14,12 +29,15 @@
       "backend": "python",
       "blood_fn": "app_clamp",
       "cases": 24,
+      "class": null,
       "errors": [],
       "errors_count": 0,
       "file": "app.py",
       "func": "clamp",
       "key": "app:clamp",
+      "kind": null,
       "line": 17,
+      "method": null,
       "module": "app",
       "params": [
         "value",
@@ -247,7 +265,7 @@
       "return_type": "i64",
       "skipped": 0,
       "source_sha256": "a844d09565cf4cd6c53b3a14a70737158aaf83affba530ca588945bdcc598386",
-      "stub": "pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {\n    0\n}"
+      "stub": "pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {\n    // stub\n    0\n}"
     },
     "app:repeat": {
       "arg_types": [
@@ -257,12 +275,15 @@
       "backend": "python",
       "blood_fn": "app_repeat",
       "cases": 24,
+      "class": null,
       "errors": [],
       "errors_count": 0,
       "file": "app.py",
       "func": "repeat",
       "key": "app:repeat",
+      "kind": null,
       "line": 11,
+      "method": null,
       "module": "app",
       "params": [
         "text",
@@ -465,7 +486,7 @@
       "return_type": "str",
       "skipped": 0,
       "source_sha256": "a844d09565cf4cd6c53b3a14a70737158aaf83affba530ca588945bdcc598386",
-      "stub": "pub fn app_repeat(text: str, times: i64) -> str {\n    \"\"\n}"
+      "stub": "pub fn app_repeat(text: str, times: i64) -> str {\n    // stub\n    \"\"\n}"
     },
     "app:slugify": {
       "arg_types": [
@@ -473,13 +494,16 @@
       ],
       "backend": "python",
       "blood_fn": "app_slugify",
-      "cases": 5,
+      "cases": 7,
+      "class": null,
       "errors": [],
       "errors_count": 0,
       "file": "app.py",
       "func": "slugify",
       "key": "app:slugify",
+      "kind": null,
       "line": 1,
+      "method": null,
       "module": "app",
       "params": [
         "text"
@@ -519,12 +543,26 @@
           ],
           "result": "padded",
           "result_type": "str"
+        },
+        {
+          "args": [
+            "Hello World"
+          ],
+          "result": "hello-world",
+          "result_type": "str"
+        },
+        {
+          "args": [
+            "Caf\u00e9"
+          ],
+          "result": "caf\u00e9",
+          "result_type": "str"
         }
       ],
       "return_type": "str",
       "skipped": 0,
       "source_sha256": "a844d09565cf4cd6c53b3a14a70737158aaf83affba530ca588945bdcc598386",
-      "stub": "pub fn app_slugify(text: str) -> str {\n    \"\"\n}"
+      "stub": "pub fn app_slugify(text: str) -> str {\n    // stub\n    \"\"\n}"
     }
   }
 }

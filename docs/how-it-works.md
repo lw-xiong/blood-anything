@@ -12,7 +12,7 @@ Recording runs in a subprocess worker, so a hang or crash in the target project 
 | --- | --- | --- |
 | `int` | `i64` | 0, 1, -1, 2, 10, 100 |
 | `float` | `f64` | 0.0, 1.5, -2.5, 10.25 |
-| `str` | `str` | empty, short, with punctuation, padded |
+| `str` | `str` | empty, short, with punctuation, padded, mixed case, accented |
 | `bool` | `bool` | true, false |
 
 If a function has no annotations, Blood Anything tries scalar, list and map argument type candidates, including mixed two-argument pairs, and keeps the highest-scoring signatures rather than stopping at a single accidental success. Integers outside the signed 64-bit range and non-finite floats are not recorded, so generated Blood literals always fit their types.
@@ -144,6 +144,6 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - Contracts are user-authored Blood expressions over parameter names and `r`; they are not inferred automatically.
 - Mutation testing can report equivalent mutants as survivors; review the list.
 - Bench includes process startup and is not a microbenchmark.
-- Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists. Numeric results that mix integers and floats are promoted to `f64` in the Python recorder, the JavaScript recorder and generic adapters (for example `sum([])` returning `0` for a `float` function records as `0.0`).
+- Held-out inputs use short strings of ASCII characters plus a few non-ASCII letters, moderate numbers, and short scalar lists. Numeric results that mix integers and floats are promoted to `f64` in the Python recorder, the JavaScript recorder and generic adapters (for example `sum([])` returning `0` for a `float` function records as `0.0`).
 - Generated stubs carry a `// stub` marker; remove it (or replace the body) when porting.
 - The Blood port is verified with tests; wiring it back into the original app is left to you.
