@@ -1116,6 +1116,35 @@ class FeatureTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_enumerate_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def weighted_total(xs: list[int]) -> int:\n"
+                "    total = 0\n"
+                "    for i, x in enumerate(xs):\n"
+                "        total = total + x * i\n"
+                "    return total\n\n"
+                "def indexed_names(names: list[str]) -> list[str]:\n"
+                "    out = []\n"
+                "    for i, name in enumerate(names):\n"
+                "        out.append(name)\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:indexed_names", "app:weighted_total"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:indexed_names", "app:weighted_total"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_augmented_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
