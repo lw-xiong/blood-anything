@@ -5128,10 +5128,15 @@ class RustParser:
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
         if self.accept("for"):
             return self.for_statement()
+        if self.accept("while"):
+            cond = self.expression()
+            self.expect("{")
+            body = self.block_items()
+            return ast.While(test=cond, body=body, orelse=[])
         if self.accept("if"):
             return self.if_statement()
         kind, first = self.peek()
-        if kind == "id" and first in ("while", "loop", "match", "struct", "enum", "impl"):
+        if kind == "id" and first in ("loop", "match", "struct", "enum", "impl"):
             raise UnsupportedDraft("unsupported Rust statement")
         expr = self.expression()
         if isinstance(expr, ast.Name):
