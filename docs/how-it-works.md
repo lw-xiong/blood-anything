@@ -40,7 +40,7 @@ Passing `--inputs` also refreshes existing units with the new cases. The file mu
 
 ## JavaScript
 
-For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder in a temporary directory. It imports each module, lists exported functions, and tries integer, string, boolean, float, one-level scalar list and flat string-keyed scalar object inputs. Types are inferred from the recorded argument and return values; array results become `list<T>`, plain object results become `map<str, T>`, and empty collections resolve against the non-empty cases. A function whose only results are empty lists or objects is skipped as `unresolved return type`. Write the module as ESM (`export function ...`).
+For `.js` and `.mjs` files, Blood Anything runs a small Node.js recorder in a temporary directory. It imports each module, lists exported functions, and tries integer, string, boolean, float, one-level scalar list and flat string-keyed scalar object inputs. Types are inferred from the recorded argument and return values; array results become `list<T>`, plain object results become `map<str, T>`, and empty collections resolve against the non-empty cases. A function whose only results are empty lists or objects is skipped as `unresolved return type`, and `async` exports are not invoked and are skipped as `async functions are not recorded`. Write the module as ESM (`export function ...`).
 
 Zero-argument functions record with an empty argument list. Because JavaScript has no type annotations, a function that accepts several types keeps the first type that produces scalar results. Pass `--inputs` to pin exact cases. Thrown errors are recorded by `error.name`.
 
