@@ -8681,6 +8681,31 @@ else:
             self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 6)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++"), "g++ not installed")
+    def test_cpp_std_math_and_mcp_rules_report_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text("#include <cmath>\n\ndouble root(double x) { return std::sqrt(x); }\ndouble fl(double x) { return std::floor(x); }\ndouble ce(double x) { return std::ceil(x); }\ndouble power(double x, double y) { return std::pow(x, y); }\ndouble ab(double x) { return std::fabs(x); }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "add": "Use loops"}, project)
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["added"], "Use loops")
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "remove": "Use loops"}, project)
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["removed"], "Use loops")
+            out, bad = ba.mcp_tool_call("rules", {"project": str(project), "clear": True}, project)
+            self.assertFalse(bad)
+            report = project / "report.json"
+            out, bad = ba.mcp_tool_call("report", {"project": str(project), "out": str(report)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(report.exists())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
