@@ -6740,6 +6740,8 @@ def cmd_doctor(args):
         "lua": {"path": lua, "version": probe_version(lua, ["-v"])},
         "perl": {"path": perl, "version": probe_version(perl, ["-v"])},
     }
+    toolchain_available = sorted(name for name, info in toolchains.items() if info.get("path") and info.get("available", True))
+    toolchain_missing = sorted(name for name in toolchains if name not in toolchain_available)
     git = shutil.which("git")
     git_version = None
     if git:
@@ -6763,6 +6765,7 @@ def cmd_doctor(args):
         "cc": cc,
         "compiler": compiler,
         "toolchains": toolchains,
+        "toolchain_summary": {"available": toolchain_available, "missing": toolchain_missing},
     }
     out = getattr(args, "out", None)
     if out:
