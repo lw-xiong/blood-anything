@@ -8245,7 +8245,7 @@ MCP_TOOLS = [
     {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "convert", "description": "Run transfuse, draft and gate on a project in one call and return combined JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "only": {"type": "string"}, "adapter": {"type": "string"}, "refresh": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}, "refresh": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8253,7 +8253,7 @@ MCP_TOOLS = [
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "min_recorded": {"type": "integer"}, "max_skipped": {"type": "integer"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "language": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "language": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -8389,6 +8389,12 @@ def mcp_tool_call(name, arguments, cwd):
             payload["files"] = dict(sorted(file_counts.items()))
         if not arguments.get("summary"):
             payload["units"] = units
+        out = arguments.get("out")
+        if isinstance(out, str) and out:
+            target = Path(out).resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            payload["out"] = str(target)
         return json.dumps(payload, indent=2), False
     if name == "ir":
         return json.dumps(build_ir(load_state(project)), indent=2, sort_keys=True), False
@@ -8417,7 +8423,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "coverage":
         return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), min_recorded=arguments.get("min_recorded"), max_skipped=arguments.get("max_skipped"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False))))
     if name == "draft":
-        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), language=arguments.get("language"), dry_run=bool(arguments.get("dry_run", False))))
+        return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), language=arguments.get("language"), limit=arguments.get("limit"), dry_run=bool(arguments.get("dry_run", False))))
     if name == "mutate":
         return capture_call(cmd_mutate, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 30)), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "bridge":
@@ -11060,6 +11066,8 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "Repeat" and len(args) == 2:
                     return ast.BinOp(left=args[0], op=ast.Mult(), right=args[1])
+                if name == "Fields" and len(args) == 1:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[], keywords=[])
                 if name == "SplitN" and len(args) == 3 and isinstance(args[2], ast.Constant) and isinstance(args[2].value, int):
                     n = args[2].value
                     if n == 0:
@@ -11370,6 +11378,15 @@ class RustParser:
                     raise UnsupportedDraft("bad Rust method")
                 if name == "len" and self.accept("(") and self.accept(")"):
                     node = ast.Call(func=ast.Name(id="__rust_len", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name == "sqrt" and self.accept("(") and self.accept(")"):
+                    node = ast.Call(func=ast.Name(id="sqrt", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name == "powf" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Rust powf")
+                    node = ast.BinOp(left=node, op=ast.Pow(), right=values[0])
                     continue
                 if name == "repeat" and self.peek()[1] == "(":
                     values = self.args()
