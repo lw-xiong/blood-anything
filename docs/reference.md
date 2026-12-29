@@ -120,3 +120,6 @@ No. Blood Anything is an independent project. It is inspired by rust-anything, g
 ## Compact status for agents
 
 `blood-anything status <project> --agent` prints one-line JSON with `summary`, `paths` (`port`, `tests`, `state`), `unported` keys, `skipped` reasons and `next` command.
+
+
+`doctor --json` includes `toolchain_summary` with sorted `available` and `missing` built-in language toolchains.
