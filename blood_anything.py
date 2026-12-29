@@ -3501,6 +3501,7 @@ def coverage_payload(project):
         "files": files,
         "units": unit_rows,
         "skipped": skipped,
+        "stale": stale_units(project, state) if state.get("schema") == SCHEMA else [],
     }
 
 
