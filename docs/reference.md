@@ -200,3 +200,5 @@ C++ drafts `std::sqrt`/`floor`/`ceil`/`pow`/`fabs`; MCP `rules` accepts remove/c
 Lua drafts `string.upper`/`lower`/`len` and `tostring`; Perl drafts single-arg `sprintf`; Go drafts `strings.Index`; MCP `ir` accepts out.
 
 MCP option parity: explain(search,count), context(unit,summary,out), obligations(check,filter,out), contract(out,check,diff), verifier(out), confidence(min,units), audit(strict,summary_only,out), log(event,out), status(unit,sort,stale_only,summary_only,out).
+
+Java drafts `Math.floor`/`ceil`; MCP `map` accepts sort/errors/cases_min/summary/out; MCP `rules` accepts export/import/has/count.
