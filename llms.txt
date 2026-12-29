@@ -1,6 +1,6 @@
 # Blood Anything
 
-Blood Anything is an open source CLI that moves code into Blood, the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box; any other language plugs in through a small JSON adapter. It has two modes:
+Blood Anything is an open source CLI that moves code into Blood, the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua, Perl and AWK work out of the box; any other language plugs in through a small JSON adapter. It has two modes:
 
 - `bleed` ports the one hottest function found by profiling a real workload.
 - `transfuse` ports every recordable function in the project.
@@ -40,7 +40,7 @@ Requires Blood, Python 3.10+, Node.js 18+ for JavaScript projects (Node 22.18+ f
 | `blood-anything languages` | Lists built-in backends and adapter support. `--json` supported. |
 | `blood-anything doctor` | Checks Blood, compiler support, and built-in language toolchains; includes `toolchains` in JSON. |
 | `blood-anything init <project>` | Installs the agent skill and merges `.mcp.json` (same as `setup --write`). |
-| `blood-anything scan <project>` | Lists Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl candidates without executing code. `--json` supported. |
+| `blood-anything scan <project>` | Lists Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua, Perl and AWK candidates without executing code. `--json` supported. |
 | `blood-anything audit <project>` | Reports stale, unported, unrecorded and skipped findings plus missing gate history; exits 1 on error findings. `--json` supported. |
 | `blood-anything obligations <project>` | Lists requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
 | `blood-anything log <project>` | Prints recent migration events from state. `--limit`, `--json`. |
@@ -54,7 +54,7 @@ Requires Blood, Python 3.10+, Node.js 18+ for JavaScript projects (Node 22.18+ f
 | `blood-anything` aliases | `plan`=analyze, `record`=transfuse, `translate`=draft, `verify`=gate, `compare`=diff, `shadow`=drift. |
 | `blood-anything` workflow flags | Extra filters: `analyze --sort`, `scan --async-only`, `map --limit`, `cases --sort`, `status --sort`, `projects --language/--min-units`, `history --out`, `coverage --files`, `diff --category`, `draft --limit`, `ci --check`, `audit --strict/--out`, `log --out`, `obligations --check`. |
 | `blood-anything` workflow flags | Filters and checks: `analyze --include/--exclude/--limit/--ready/--status/--blocked`, `scan --include/--exclude/--summary/--limit/--language`, `map --status/--ready/--sort/--errors/--cases-min`, `rules --remove/--clear/--export/--import`, `cases --errors/--limit/--search`, `contract --out/--check`, `confidence --min`, `next --all/--limit`, `explain --search`, `status --strict/--unit`, `projects --filter/--sort/--limit`, `history --reverse`, `gate --history --limit`, `coverage --stale/--missing/--skipped`, `diff --unit/--summary/--failures-out`, `fuzz --journal`, `context --unit/--summary`, `report --no-units/--title`. |
-| `blood-anything draft <project>` | Auto-fills supported Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Lua and Perl stubs with translated Blood drafts; gate verifies them. `--json` supported. |
+| `blood-anything draft <project>` | Auto-fills supported Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Lua, Perl and AWK stubs with translated Blood drafts; gate verifies them. `--json` supported. |
 | `blood-anything mutate <project>` | Runs operator mutation testing on the port and reports survivors. `--json` supported. |
 | `blood-anything fuzz <project> --cases N --seed S` | Runs seeded held-out cases from the live original through the gate. |
 | `blood-anything coverage <project>` | Reports discovered, recorded, skipped and missing units. `--json` supported. |

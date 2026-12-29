@@ -25,7 +25,7 @@ https://github.com/user-attachments/assets/92c53b70-9ff9-4110-96d5-97cc9335decf
 
 </div>
 
-**Blood Anything** is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl work out of the box; any other language plugs in through a small JSON adapter.
+**Blood Anything** is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua, Perl and AWK work out of the box; any other language plugs in through a small JSON adapter.
 
 ## Before and after
 
@@ -62,7 +62,7 @@ pub fn app_clamp(value: i64, low: i64, high: i64) -> i64 {
 gate passed: 1 units, 32 cases match recorded and held-out behavior (seed 0)
 ```
 
-Built-in backends: Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl. Any other language plugs in through a small JSON adapter; [docs/adapters.md](docs/adapters.md) explains how. The full translator and supported-type list is in [docs/reference.md](docs/reference.md#supported-today).
+Built-in backends: Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua, Perl and AWK. Any other language plugs in through a small JSON adapter; [docs/adapters.md](docs/adapters.md) explains how. The full translator and supported-type list is in [docs/reference.md](docs/reference.md#supported-today).
 
 > [!WARNING]
 > Blood is early pre-alpha and changes without backward compatibility before 1.0. Blood Anything runs the target project and generated code with your permissions. Use it on code you trust and review every port before shipping it.
