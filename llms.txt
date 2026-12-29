@@ -1,6 +1,6 @@
 # Blood Anything
 
-Blood Anything is an open source CLI that moves code into Blood, the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, Rust and Ruby work out of the box; any other language plugs in through a small JSON adapter. It has two modes:
+Blood Anything is an open source CLI that moves code into Blood, the systems programming language from Anomaly, and verifies each port against the original. Python, JavaScript, TypeScript, Go, C, C++, Rust and Ruby work out of the box; any other language plugs in through a small JSON adapter. It has two modes:
 
 - `bleed` ports the one hottest function found by profiling a real workload.
 - `transfuse` ports every recordable function in the project.
@@ -39,7 +39,7 @@ Requires Blood, Python 3.10+, Node.js 18+ for JavaScript projects (Node 22.18+ f
 | `blood-anything ci <project> [--write]` | Prints or writes a GitHub Actions workflow that installs Blood + blood-anything and runs `gate .`. |
 | `blood-anything languages` | Lists built-in backends and adapter support. `--json` supported. |
 | `blood-anything init <project>` | Installs the agent skill and merges `.mcp.json` (same as `setup --write`). |
-| `blood-anything scan <project>` | Lists Python, JavaScript, TypeScript, Go, C, Rust and Ruby candidates without executing code. `--json` supported. |
+| `blood-anything scan <project>` | Lists Python, JavaScript, TypeScript, Go, C, C++, Rust and Ruby candidates without executing code. `--json` supported. |
 | `blood-anything audit <project>` | Reports stale, unported, unrecorded and skipped findings plus missing gate history; exits 1 on error findings. `--json` supported. |
 | `blood-anything obligations <project>` | Lists requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
 | `blood-anything log <project>` | Prints recent migration events from state. `--limit`, `--json`. |
@@ -65,8 +65,8 @@ Requires Blood, Python 3.10+, Node.js 18+ for JavaScript projects (Node 22.18+ f
 | `blood-anything mcp` | Serves doctor, scan, analyze, profile, worth_it, report, projects, ci, languages, setup, history, drift, cases, contract, explain, next, map, diff, rules, confidence, ir, upgrade, bench, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio. |
 | `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
 | `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior and exceptions, writes a Blood port stub and replay tests. |
-| `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, Go, C, Rust, Ruby, or adapter function, without profiling. |
-| `blood-anything transfuse <project>` | Records every recordable function in Python, JavaScript, TypeScript, Go, C, Rust, Ruby, and any `.blood-anything/adapter`. `--refresh` re-records existing units and keeps the port; `--only module:func` records one key. |
+| `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, Go, C, C++, Rust, Ruby, or adapter function, without profiling. |
+| `blood-anything transfuse <project>` | Records every recordable function in Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, and any `.blood-anything/adapter`. `--refresh` re-records existing units and keeps the port; `--only module:func` records one key. |
 | `blood-anything gate <project>` | Checks source hashes, refuses stubs, regenerates tests from state, adds held-out inputs, runs `blood test`. `--json` supported. |
 | `blood-anything status <project>` | Lists each unit as ported, stale, stub, or missing. `--json` supported. |
 | `blood-anything context <project>` | Prints JSON state for coding agents: units, signatures, cases, errors, coverage, stale list, stubs remaining. |
@@ -125,7 +125,7 @@ State schema 2 stores a SHA-256 hash of each recorded source file and the adapte
 No. `blood/port_tests.blood` is regenerated from state before every gate run, and stubs are detected by their `// stub` marker plus normalized function body.
 
 ### Which languages are supported?
-Any language. Python, JavaScript, TypeScript, Go, C, Rust and Ruby work out of the box; other languages use an adapter at .blood-anything/adapter. The generated port and tests are Blood.
+Any language. Python, JavaScript, TypeScript, Go, C, C++, Rust and Ruby work out of the box; other languages use an adapter at .blood-anything/adapter. The generated port and tests are Blood.
 
 ### Can my app call the Blood port?
 Yes for Python and ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions: `blood-anything bridge <project>` builds `.blood-anything/libbridge.so` and `.blood-anything/bridge.py`; load the module and call the port directly.
