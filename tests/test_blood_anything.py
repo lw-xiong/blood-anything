@@ -545,6 +545,32 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["profile", str(project), "--limit", "1", "--", "python3", "run.py"]), 0)
             self.assertIn("app:slow", buf.getvalue())
 
+    def test_ci_command_prints_and_writes_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["ci", str(project)]), 0)
+            self.assertIn("blood-anything gate .", buf.getvalue())
+            self.assertIn(f"@v{ba.__version__}", buf.getvalue())
+            self.assertFalse((project / ".github/workflows/blood-anything.yml").exists())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["ci", str(project), "--write"]), 0)
+            target = project / ".github/workflows/blood-anything.yml"
+            self.assertTrue(target.exists())
+            self.assertIn("blood-anything gate .", target.read_text())
+            target.write_text("keep me\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["ci", str(project), "--write"]), 0)
+            self.assertEqual(target.read_text(), "keep me\n")
+            self.assertIn("kept existing", buf.getvalue())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["ci", str(project), "--write", "--force"]), 0)
+            self.assertIn("blood-anything gate .", target.read_text())
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
