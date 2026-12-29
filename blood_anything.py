@@ -3586,8 +3586,10 @@ class PyTranslator:
             args = [self.expr(arg) for arg in node.args]
             if name == "len" and len(args) == 1 and (args[0][1] == "str" or str(args[0][1]).startswith(("list<", "map<"))):
                 return f"({args[0][0]}.len().to_i64())", "i64"
-            if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+            if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64", "str"):
                 code, btype = args[0]
+                if btype == "str":
+                    return f"({code}.len() != 0u64)", "bool"
                 zero = "0" if btype == "i64" else "0.0"
                 return f"({code} != {zero})", "bool"
             if name == "abs" and len(args) == 1 and args[0][1] in ("i64", "f64"):
