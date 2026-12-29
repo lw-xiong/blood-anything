@@ -1123,6 +1123,58 @@ def cmd_rules(args):
     return 0
 
 
+def confidence_payload(project):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("confidence failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    analyze = analyze_payload(project)
+    coverage = coverage_payload(project)
+    history = list(state.get("gate_history") or [])
+    if not history and state.get("last_gate"):
+        history = [state["last_gate"]]
+    records = sum(len(info.get("records", [])) for info in state.get("units", {}).values())
+    errors = sum(len(info.get("errors", [])) for info in state.get("units", {}).values())
+    summary = analyze["summary"]
+    if not history:
+        level = "unverified"
+    elif summary["stubs"] or summary["stale"] or summary["unrecorded"]:
+        level = "partial"
+    else:
+        level = "gated"
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "level": level,
+        "evidence": {
+            "units": summary["total"],
+            "ported": summary["ported"],
+            "stubs": summary["stubs"],
+            "stale": summary["stale"],
+            "unrecorded": summary["unrecorded"],
+            "skipped": summary["skipped"],
+            "records": records,
+            "errors": errors,
+            "coverage_percent": coverage["percent"],
+            "passing_gates": len(history),
+            "last_gate": history[-1] if history else None,
+        },
+    }
+
+
+def cmd_confidence(args):
+    project = Path(args.project).resolve()
+    payload = confidence_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    ev = payload["evidence"]
+    print(f"confidence: {payload['level']}")
+    print(f"  units: {ev['units']} total, {ev['ported']} ported, {ev['stubs']} stubs, {ev['stale']} stale, {ev['unrecorded']} unrecorded, {ev['skipped']} skipped")
+    print(f"  evidence: {ev['records']} records, {ev['errors']} errors, coverage {ev['coverage_percent']}%, {ev['passing_gates']} passing gates")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7477,6 +7529,9 @@ def main(argv=None):
     rules.add_argument("project")
     rules.add_argument("--add", help="append a rule")
     rules.add_argument("--json", action="store_true")
+    confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
+    confidence.add_argument("project")
+    confidence.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7553,6 +7608,8 @@ def main(argv=None):
         return cmd_diff(args)
     if args.command == "rules":
         return cmd_rules(args)
+    if args.command == "confidence":
+        return cmd_confidence(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
