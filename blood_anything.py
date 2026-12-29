@@ -3519,8 +3519,48 @@ def languages_payload():
     }
 
 
+def language_toolchains():
+    node = shutil.which("node")
+    typescript_available = False
+    if node:
+        try:
+            version = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10).stdout.strip().lstrip("v").split(".")
+            typescript_available = (int(version[0]), int(version[1])) >= (22, 18)
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            typescript_available = False
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    cpp = shutil.which("g++") or shutil.which("clang++")
+    javac = shutil.which("javac")
+    java = shutil.which("java")
+    lua = shutil.which("lua") or shutil.which("lua5.4") or shutil.which("lua5.3")
+    return {
+        "python": (sys.executable, True),
+        "javascript": (node, bool(node)),
+        "typescript": (node, typescript_available),
+        "go": (shutil.which("go"), bool(shutil.which("go"))),
+        "c": (cc, bool(cc)),
+        "cpp": (cpp, bool(cpp)),
+        "rust": (shutil.which("rustc"), bool(shutil.which("rustc"))),
+        "ruby": (shutil.which("ruby"), bool(shutil.which("ruby"))),
+        "java": (javac, bool(javac and java)),
+        "bash": (shutil.which("bash"), bool(shutil.which("bash"))),
+        "lua": (lua, bool(lua)),
+    }
+
+
 def cmd_languages(args):
     payload = languages_payload()
+    if getattr(args, "check", False):
+        tools = language_toolchains()
+        payload = dict(payload)
+        enriched = []
+        for row in payload["builtin"]:
+            row = dict(row)
+            path, available = tools.get(row["name"], (None, False))
+            row["toolchain"] = path
+            row["available"] = bool(available)
+            enriched.append(row)
+        payload["builtin"] = enriched
     language = getattr(args, "language", None)
     if language:
         payload = dict(payload)
@@ -3536,7 +3576,10 @@ def cmd_languages(args):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     for row in payload["builtin"]:
-        print(f"{row['name']:12} {', '.join(row['extensions']):12} {row['recording']}")
+        suffix = ""
+        if getattr(args, "check", False):
+            suffix = f"  [{'available: ' + str(row.get('toolchain')) if row.get('available') else 'not found'}]"
+        print(f"{row['name']:12} {', '.join(row['extensions']):12} {row['recording']}{suffix}")
     print(f"adapter      {payload['adapter']['protocol']} (draft: {', '.join(payload['adapter']['draft_languages'])}; any language via adapter)")
     return 0
 
@@ -11561,6 +11604,7 @@ def main(argv=None):
     languages = sub.add_parser("languages", help="list built-in backends and adapter support")
     languages.add_argument("--language", help="show only this language")
     languages.add_argument("--ext", help="show languages with this file extension")
+    languages.add_argument("--check", action="store_true", help="report toolchain availability for built-in backends")
     languages.add_argument("--json", action="store_true")
     history = sub.add_parser("history", help="list passing gate history from state")
     history.add_argument("project")
