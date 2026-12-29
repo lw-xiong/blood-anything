@@ -3861,6 +3861,7 @@ class PyTranslator:
             if (
                 isinstance(stmt, ast.If)
                 and stmts[index + 1:]
+                and self.terminates(stmt.body)
                 and all(isinstance(s, (ast.If, ast.Return, ast.Raise)) for s in stmts[index + 1:])
                 and not (stmt.orelse and self.terminates(stmt.orelse))
             ):
