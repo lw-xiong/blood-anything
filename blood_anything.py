@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import typing
 from pathlib import Path
 
@@ -1136,6 +1137,12 @@ def safe_args(args):
 
 
 def type_from_annotation(annotation):
+    origin = typing.get_origin(annotation)
+    if origin in (typing.Union, types.UnionType):
+        args = typing.get_args(annotation)
+        if len(args) == 2 and type(None) in args:
+            return type_from_annotation(args[0] if args[1] is type(None) else args[1])
+        return None
     if annotation is bool:
         return "bool"
     if annotation is int:
