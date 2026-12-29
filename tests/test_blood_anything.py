@@ -772,6 +772,19 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["rules", str(project)]), 0)
             self.assertIn("clamp returns 0 for empty input", buf.getvalue())
 
+    def test_diff_failures_out_writes_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            failures = project / "failures.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["diff", str(project), "--failures-out", str(failures), "--json"]), 1)
+            payload = json.loads(failures.read_text())
+            self.assertTrue(payload["failures"])
+
     def test_diff_command_shows_port_differences(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
