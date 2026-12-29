@@ -8496,7 +8496,7 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
-            if name == "__lua_len" and len(args) == 1:
+            if name in ("__lua_len", "__rust_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "len" and len(args) == 1:
                 parts = tuple_parts(args[0][1])
@@ -10925,7 +10925,35 @@ class RustParser:
             return ast.UnaryOp(op=ast.USub(), operand=self.unary())
         if self.accept("+"):
             return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
-        return self.primary()
+        return self.postfix()
+
+    def postfix(self):
+        node = self.primary()
+        while True:
+            if self.accept("."):
+                kind, name = self.next()
+                if kind != "id":
+                    raise UnsupportedDraft("bad Rust method")
+                if name == "len" and self.accept("(") and self.accept(")"):
+                    node = ast.Call(func=ast.Name(id="__rust_len", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name == "chars" and self.accept("(") and self.accept(")"):
+                    self.expect(".")
+                    kind, method = self.next()
+                    self.expect("(")
+                    self.expect(")")
+                    if kind != "id" or method != "count":
+                        raise UnsupportedDraft("unsupported Rust chars method")
+                    node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                raise UnsupportedDraft("unsupported Rust method")
+            if self.accept("as"):
+                kind, _type = self.next()
+                if kind != "id":
+                    raise UnsupportedDraft("bad Rust cast")
+                continue
+            break
+        return node
 
     def args(self):
         self.expect("(")
