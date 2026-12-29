@@ -3491,6 +3491,8 @@ def cmd_status(args):
             "skipped": dict(sorted((state.get("skipped") or {}).items())),
             "units": rows,
         }, indent=2, sort_keys=True))
+    if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
+        return 1
     return 0
 
 
@@ -7604,6 +7606,7 @@ def main(argv=None):
     gate.add_argument("--history", action="store_true", help="print passing gate history instead of running gate")
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
+    status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
