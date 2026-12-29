@@ -402,17 +402,18 @@ def scan_js_units(project):
             if any(part in SKIP_DIRS for part in rel.parts):
                 continue
             module = ".".join(rel.with_suffix("").parts)
+            language = "typescript" if rel.suffix in (".ts", ".mts") else "javascript"
             text = path.read_text(errors="replace")
             for match in JS_FN_RE.finditer(text):
                 name = match.group(2)
                 line = text[: match.start()].count("\n") + 1
-                units.append({"key": f"{module}:{name}", "module": module, "func": name, "file": str(rel), "line": line, "language": "javascript", "async": bool(match.group(1))})
+                units.append({"key": f"{module}:{name}", "module": module, "func": name, "file": str(rel), "line": line, "language": language, "async": bool(match.group(1))})
             for match in JS_ARROW_RE.finditer(text):
                 name = match.group(1)
                 line = text[: match.start()].count("\n") + 1
                 if any(u["key"] == f"{module}:{name}" for u in units):
                     continue
-                units.append({"key": f"{module}:{name}", "module": module, "func": name, "file": str(rel), "line": line, "language": "javascript", "async": bool(match.group(2))})
+                units.append({"key": f"{module}:{name}", "module": module, "func": name, "file": str(rel), "line": line, "language": language, "async": bool(match.group(2))})
     return units
 
 
