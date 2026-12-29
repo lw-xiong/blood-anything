@@ -1506,6 +1506,14 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
 
 @unittest.skipUnless(shutil.which("blood") or (Path.home() / ".local/blood/blood").exists(), "blood compiler not installed")
 class FeatureTests(unittest.TestCase):
+    def test_translate_alias_runs_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+                self.assertEqual(ba.main(["translate", str(project), "--dry-run", "--json"]), 0)
+
     def test_draft_translates_simple_python_and_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
