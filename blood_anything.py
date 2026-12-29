@@ -809,6 +809,19 @@ def scan_c_units(project):
 def c_arg_literal(unit_param, value):
     btype = unit_param["blood"]
     raw = unit_param["raw"]
+    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+        vector_match = re.search(r"std::vector\s*<(.+)>", raw)
+        if not vector_match or not isinstance(value, list):
+            return None
+        inner_raw = vector_match.group(1).strip()
+        inner_type = btype[5:-1]
+        items = []
+        for item in value:
+            lit = c_arg_literal({"raw": inner_raw, "blood": inner_type}, item)
+            if lit is None:
+                return None
+            items.append(lit)
+        return "std::vector<" + inner_raw + ">{" + ", ".join(items) + "}"
     if btype == "i64":
         if not go_value_matches("i64", value):
             return None
@@ -832,10 +845,16 @@ def cpp_blood_type(raw):
     cleaned = " ".join(raw.replace("const", " ").replace("volatile", " ").replace("&", " ").split())
     if "std::string" in cleaned or cleaned == "string":
         return "str"
+    vector_match = re.search(r"std::vector\s*<(.+)>", cleaned)
+    if vector_match:
+        inner = cpp_blood_type(vector_match.group(1))
+        if inner in ("i64", "f64", "str", "bool"):
+            return f"list<{inner}>"
+        return None
     return c_blood_type(raw)
 
 
-CPP_FUNC_RE = re.compile(r"(?m)^[ \t]*(?!if\b|for\b|while\b|switch\b|return\b)([A-Za-z_][\w \t\*:&]*?)\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:const\s*)?\{")
+CPP_FUNC_RE = re.compile(r"(?m)^[ \t]*(?!if\b|for\b|while\b|switch\b|return\b)([A-Za-z_][\w \t\*:&<>]*?)\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:const\s*)?\{")
 
 
 def discover_cpp_units(project):
@@ -972,6 +991,7 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
             lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>", "#include <math.h>"]
             if is_cpp:
                 lines.append("#include <string>")
+                lines.append("#include <vector>")
             lines.append("")
             for unit, _ in entries:
                 lines.append(f"extern {unit['return_raw']} {unit['func']}({unit['param_raw']});")
@@ -994,7 +1014,9 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
                     lines.append("\t\t{")
                     call = f"{unit['func']}({', '.join(lits)})"
                     ret = unit["return_type"]
-                    if ret == "str":
+                    if isinstance(ret, str) and ret.startswith("list<"):
+                        lines.append(f"\t\t\t{unit['return_raw']} res = {call};")
+                    elif ret == "str":
                         if is_cpp and "string" in unit["return_raw"]:
                             lines.append(f"\t\t\tstd::string res = {call};")
                         else:
@@ -1010,7 +1032,22 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
                         if index:
                             lines.append('\t\t\tprintf(",");')
                         btype = param["blood"]
-                        if btype == "str":
+                        if isinstance(btype, str) and btype.startswith("list<"):
+                            inner = btype[5:-1]
+                            lines.append('\t\t\tprintf("[");')
+                            for item_index, item in enumerate(arg):
+                                if item_index:
+                                    lines.append('\t\t\tprintf(",");')
+                                if inner == "str":
+                                    lines.append(f"\t\t\tbl_str({c_string_literal(item)});")
+                                elif inner == "bool":
+                                    lines.append("\t\t\tbl_bool(" + ("true" if item else "false") + ");")
+                                elif inner == "f64":
+                                    lines.append(f"\t\t\tbl_f64({repr(float(item))});")
+                                else:
+                                    lines.append(f"\t\t\tbl_i64({int(item)}LL);")
+                            lines.append('\t\t\tprintf("]");')
+                        elif btype == "str":
                             if "string" in param["raw"]:
                                 lines.append(f"\t\t\tbl_str(({lit}).c_str());")
                             else:
@@ -1022,7 +1059,22 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
                         else:
                             lines.append(f"\t\t\tbl_i64((long long)({lit}));")
                     lines.append('\t\t\tprintf("],\\"result\\":");')
-                    if ret == "str":
+                    if isinstance(ret, str) and ret.startswith("list<"):
+                        inner = ret[5:-1]
+                        lines.append('\t\t\tprintf("[");')
+                        lines.append("\t\t\tfor (size_t bi = 0; bi < res.size(); bi++) {")
+                        lines.append('\t\t\t\tif (bi > 0) printf(",");')
+                        if inner == "str":
+                            lines.append("\t\t\t\tbl_str(res[bi].c_str());")
+                        elif inner == "bool":
+                            lines.append("\t\t\t\tbl_bool(res[bi]);")
+                        elif inner == "f64":
+                            lines.append("\t\t\t\tbl_f64((double)res[bi]);")
+                        else:
+                            lines.append("\t\t\t\tbl_i64((long long)res[bi]);")
+                        lines.append("\t\t\t}")
+                        lines.append('\t\t\tprintf("]");')
+                    elif ret == "str":
                         if is_cpp and "string" in unit["return_raw"]:
                             lines.append('\t\t\tbl_str(res.c_str());')
                         else:
