@@ -716,6 +716,10 @@ def cmd_projects(args):
             rows.sort(key=lambda row: (-rank.get(row.get("confidence"), -1), row["name"]))
         payload = dict(payload)
         payload["projects"] = rows
+    limit = getattr(args, "limit", None)
+    if limit is not None:
+        payload = dict(payload)
+        payload["projects"] = payload["projects"][:max(0, limit)]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8003,6 +8007,7 @@ def main(argv=None):
     projects.add_argument("folder")
     projects.add_argument("--filter", help="keep only project names or paths containing this text")
     projects.add_argument("--sort", choices=["name", "units", "recorded", "confidence"], help="sort order")
+    projects.add_argument("--limit", type=int, help="show at most this many projects")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
