@@ -8042,7 +8042,7 @@ def cmd_contracts(args):
 
 
 MCP_TOOLS = [
-    {"name": "snippet", "description": "Record a pasted function from source text and return drafted Blood as JSON.", "inputSchema": {"type": "object", "properties": {"source": {"type": "string"}, "language": {"type": "string"}, "gate": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["source", "language"]}},
+    {"name": "snippet", "description": "Record a pasted function from source text and return drafted Blood as JSON.", "inputSchema": {"type": "object", "properties": {"source": {"type": "string"}, "language": {"type": "string"}, "only": {"type": "string"}, "gate": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["source", "language"]}},
     {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
@@ -8117,7 +8117,7 @@ def mcp_tool_call(name, arguments, cwd):
         if not isinstance(source, str) or not source.strip() or not isinstance(language, str) or not language:
             return "missing source or language argument", True
         try:
-            payload = snippet_payload(language, source, timeout=float(arguments.get("timeout", 60)), gate=bool(arguments.get("gate", False)))
+            payload = snippet_payload(language, source, timeout=float(arguments.get("timeout", 60)), gate=bool(arguments.get("gate", False)), only=arguments.get("only"))
         except SystemExit as error:
             return str(error), True
         return json.dumps(payload, indent=2, sort_keys=True), False
