@@ -150,6 +150,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything context <project>` prints JSON with signatures, cases, coverage, stale units, and stubs remaining.
 - `blood-anything gate --json` returns failures, held-out count, and stale list for retry loops.
 - `blood-anything doctor --json` reports `tool_version` alongside Blood, Python, Node and compiler paths/versions; `draft --json` includes `tool_version` with `drafted`/`skipped`/`dry_run`.
+- `blood-anything projects <folder> [--json]` lists child projects with unit counts, languages, recorded/skipped counts and mode without executing code.
 - `blood-anything report <project> [--json] [--out PATH]` prints a Markdown migration report (status table, coverage, last gate, skipped reasons) or JSON and can write it to a file for CI artifacts.
 - `blood-anything ci <project> [--write]` prints or writes `.github/workflows/blood-anything.yml` that installs Blood + blood-anything and runs `gate` in CI.
 - `blood-anything profile <project> [--limit N] [--json] -- <python workload>` runs the workload under cProfile and ranks the hottest project functions with time and percentage; `bleed` uses the same profiler to pick its first unit.
