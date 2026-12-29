@@ -6,6 +6,114 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-12-29
+
+### feat: add built-in Perl recording and drafting
+
+- Perl subroutines are discovered with arity inferred from `@_`/`shift`/`$_[N]`, recorded through a generated JSON::PP Perl harness, drafted for simple scalar/conditional bodies, and gated without writing an adapter.
+
+### feat: draft Go map key/value range loops
+
+- Go drafts now translate `for k, v := range m` over map arguments into Blood map entry iteration (with `.0`/`.1` unpacking), while slice pairs still map to index/value enumeration.
+
+### feat: align generated language guidance with all built-in backends
+
+- Updated the generated agent skill, explain topic, MCP scan description, draft help and unsupported-draft message to list all 12 built-in languages and `languages --check`.
+
+### feat: draft Perl arrayref foreach loops and array shape guards
+
+- Perl drafts translate `for/foreach my $x (@$xs)` into Blood list iteration and skip `die ... unless ref($xs) eq 'ARRAY'` harness guards when inferring list argument types.
+
+### fix: make README Quick start work on a fresh clone
+
+- Added the missing clone step, a fresh unported `examples/quickstart` demo, and commands that actually record, draft and gate `app:clamp` (`gate passed: 1 units, 32 cases`).
+- Moved the full command and supported-types reference to `docs/reference.md`, added a real before/after Blood example and narrowed the tagline to supported functions.
+
+### feat: draft Go key-only map range loops
+
+- Go drafts now translate `for k := range m` over map arguments into Blood `.keys()` iteration while slice ranges keep index iteration.
+
+### feat: draft Perl functions using shift parameters
+
+- Perl source inspection recognizes `my $x = shift;` parameter declarations, skips those declarations during drafting, and maps parameters to positional Blood arguments.
+
+### feat: draft Perl unless blocks
+
+- Perl drafting translates `unless (cond) { ... }` blocks to Blood `if (!(cond))` blocks.
+
+### feat: draft Ruby until loops
+
+- Ruby drafting translates `until cond ... end` loops to negated `while` loops in Blood.
+
+### improvement: align draft language lists across docs, llms and site metadata
+
+- Updated `docs/reference.md`, `docs/how-it-works.md`, `llms.txt` and site JSON-LD to list C++, Ruby, Java, Lua and Perl where draft and built-in support is described.
+
+### fix: translate Lua string length with byte semantics
+
+- Lua `#s` drafts now use Blood string byte length (`.len()`) instead of character count, matching Lua semantics on held-out Unicode inputs.
+
+### feat: draft Rust string byte and character counts
+
+- Rust drafts now translate `s.len() as i64` to Blood string byte length and `s.chars().count() as i64` to character count; `as` casts and these postfix methods parse without an adapter.
+
+### feat: draft Ruby string case, strip and prefix/suffix methods
+
+- Ruby drafts translate `upcase`, `downcase`, `strip`, `start_with?`, `end_with?` and `include?` into Blood string methods.
+
+### feat: draft Rust trim and case string methods
+
+- Rust drafts now translate `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase` and `to_string` chains.
+
+### feat: draft Ruby empty? predicate
+
+- Ruby drafts translate `empty?` into a Blood length comparison for strings and list-like receivers.
+
+### feat: draft Rust string predicates, replace and string contains
+
+- Rust drafts translate `starts_with`, `ends_with`, `contains`, `replace` and `is_empty`, and Blood string `contains` now maps to `std.text.contains`.
+
+### feat: draft C++ and Java string length/empty methods
+
+- C++ `.size()`/`.length()` and `.empty()` plus Java `.length()`/`.isEmpty()` draft to Blood length/empty checks; C/C++ length counts bytes while Java counts characters.
+
+### feat: draft Java contains method
+
+- Java/C-like `.contains(...)` calls map to Blood string/list membership and predicate checks.
+
+### feat: draft Java equals method
+
+- C-like/Java `.equals(...)` calls translate to Blood equality comparisons.
+
+### feat: add compact status --agent JSON
+
+- `status --agent` prints one-line JSON with summary counts, port/test/state paths, unported keys, skipped reasons and a suggested next command for coding agents.
+
+### fix: draft Go len calls with byte semantics
+
+- Go drafts now parse `len(x)` calls (including inside scalar conversions) and translate strings/lists/maps through Blood length, with Go string byte-length semantics.
+
+### feat: summarize available and missing toolchains in doctor JSON
+
+- `doctor --json` now includes `toolchain_summary` with `available` and `missing` language toolchain names.
+
+### feat: summarize available and missing toolchains in languages --check
+
+- `languages --check --json` now includes `toolchain_summary` with sorted `available` and `missing` lists.
+
+### feat: include per-language counts in analyze summary
+
+- `analyze --json` summary now includes `by_language` counts so multi-language projects are visible in the migration plan.
+
+### feat: draft Rust split_whitespace and count chains
+
+- Rust drafts translate `split_whitespace()` to `std.text.split_whitespace` and `.count()` to list length for word counting.
+
+### improvement: point generated agent skill at status --agent
+
+- The setup skill now recommends one-line `status <project> --agent` JSON alongside `context` for agent handoffs.
+
+
 ## [0.2.27] - 2026-12-29
 
 ### feat: add built-in Go recording and drafting
@@ -2011,7 +2119,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.27...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.28...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2041,3 +2149,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.25]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.25
 [0.2.26]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.26
 [0.2.27]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.27
+[0.2.28]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.28
