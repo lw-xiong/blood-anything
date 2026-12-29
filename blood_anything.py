@@ -1084,12 +1084,15 @@ def cmd_cases(args):
         payload = dict(payload)
         payload["units"] = dict(items)
         payload["sort"] = order
+    if getattr(args, "summary_only", False):
+        payload = dict(payload)
+        payload.pop("units", None)
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     summary = payload["summary"]
     print(f"cases: {summary['units']} units, {summary['records']} records, {summary['errors']} errors")
-    for key, info in payload["units"].items():
+    for key, info in (payload.get("units") or {}).items():
         counts = info["counts"]
         types = ",".join(info["result_types"]) or "-"
         print(f"{key}: {counts['records']} records, {counts['errors']} errors, types {types}")
@@ -8571,6 +8574,7 @@ def main(argv=None):
     cases.add_argument("--search", help="keep units whose key or cases contain this text")
     cases.add_argument("--sort", choices=["key", "records", "errors"], help="unit sort order")
     cases.add_argument("--result-type", help="keep units and records with this result type")
+    cases.add_argument("--summary-only", action="store_true", help="omit per-unit rows")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
