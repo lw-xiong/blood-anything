@@ -715,6 +715,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(sum(payload["summary"]["by_language"].values()), len(units))
             self.assertGreaterEqual(payload["summary"]["async"], 1)
 
+    def test_gate_records_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+                self.assertEqual(ba.run_gate(project, load_state(project), held_out=0), 0)
+            saved = ba.load_state(project)
+            self.assertEqual(len(saved["gate_history"]), 2)
+            self.assertEqual(saved["gate_history"][-1]["tests"], saved["last_gate"]["tests"])
+
     def test_gate_json_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
