@@ -10838,6 +10838,14 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[1], attr="join", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "Split" and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[args[1]], keywords=[])
+                unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
+                if name in unary and len(args) == 1:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
+                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith"}
+                if name in binary and len(args) == 2:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
+                if name == "ReplaceAll" and len(args) == 3:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="replace", ctx=ast.Load()), args=[args[1], args[2]], keywords=[])
                 raise UnsupportedDraft(f"unsupported strings.{name}")
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
         if tok == "(":
