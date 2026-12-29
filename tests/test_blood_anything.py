@@ -4947,6 +4947,17 @@ else:
             self.assertFalse(result["result"]["isError"])
             self.assertIsNone(ba.mcp_handle({"jsonrpc": "2.0", "method": "notifications/initialized"}, project))
 
+    def test_init_command_writes_skill_and_mcp_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["init", str(project)]), 0)
+            self.assertTrue((project / ".agents/skills/blood-anything/SKILL.md").exists())
+            config = json.loads((project / ".mcp.json").read_text())
+            self.assertIn("blood-anything", config["mcpServers"])
+            self.assertIn("wrote", buf.getvalue())
+
     def test_setup_writes_skill_and_mcp_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
