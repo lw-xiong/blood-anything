@@ -1985,6 +1985,7 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.end_with\?", ".endsWith", expr)
     expr = re.sub(r"\.include\?", ".includes", expr)
     expr = re.sub(r"\.empty\?", ".length == 0", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.abs\b(?!\s*\()", r"Math.abs(\1)", expr)
     return expr
 
 
