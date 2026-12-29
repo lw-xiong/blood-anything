@@ -711,6 +711,295 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
             }
     return infos, reasons
 
+C_FUNC_RE = re.compile(r"(?m)^[ \t]*(?!if\b|for\b|while\b|switch\b|return\b)([A-Za-z_][\w \t\*]*?)\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{")
+
+
+def c_string_literal(value):
+    out = ['"']
+    for ch in value:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def c_blood_type(raw):
+    cleaned = " ".join(raw.replace("const", " ").replace("static", " ").replace("inline", " ").replace("register", " ").split())
+    if "*" in cleaned:
+        if "char" in cleaned:
+            return "str"
+        return None
+    if cleaned in ("bool", "_Bool"):
+        return "bool"
+    if cleaned in ("float", "double"):
+        return "f64"
+    if cleaned in ("int", "long", "short", "signed", "unsigned", "long long", "unsigned long", "unsigned long long",
+                   "short int", "long int", "unsigned int", "unsigned short", "unsigned char", "char",
+                   "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
+                   "size_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t"):
+        return "i64"
+    return None
+
+
+def discover_c_units(project):
+    units = []
+    for path in sorted(project.rglob("*.c")):
+        rel = path.relative_to(project)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        try:
+            source = path.read_text(errors="replace")
+        except OSError:
+            continue
+        module = ".".join(rel.with_suffix("").parts)
+        for match in C_FUNC_RE.finditer(source):
+            raw_return = match.group(1).strip()
+            name = match.group(2)
+            if name in ("if", "for", "while", "switch", "return") or raw_return.endswith(("=", "(")):
+                continue
+            param_text = match.group(3).strip()
+            params = []
+            if param_text and param_text != "void":
+                ok = True
+                for part in param_text.split(","):
+                    part = part.strip()
+                    if not part or part == "...":
+                        ok = False
+                        break
+                    names = re.findall(r"[A-Za-z_]\w*", part)
+                    if not names:
+                        ok = False
+                        break
+                    pname = names[-1]
+                    ptype = part[: part.rfind(pname)].strip()
+                    params.append({"name": pname, "raw": ptype, "blood": c_blood_type(ptype)})
+                if not ok:
+                    continue
+            ret_type = c_blood_type(raw_return)
+            units.append({
+                "key": f"{module}:{name}",
+                "module": module,
+                "func": name,
+                "file": str(rel),
+                "line": source[: match.start()].count("\n") + 1,
+                "language": "c",
+                "return_raw": raw_return,
+                "return_type": ret_type,
+                "params": params,
+                "param_raw": match.group(3).strip(),
+                "arg_types": [param["blood"] for param in params],
+            })
+    return units
+
+
+def scan_c_units(project):
+    return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_c_units(project)]
+
+
+def c_arg_literal(unit_param, value):
+    btype = unit_param["blood"]
+    raw = unit_param["raw"]
+    if btype == "i64":
+        if not go_value_matches("i64", value):
+            return None
+        return f"(({raw}){value})"
+    if btype == "f64":
+        if not go_value_matches("f64", value):
+            return None
+        return f"(({raw}){repr(float(value))})"
+    if btype == "bool":
+        return ("(({0})true)".format(raw) if value else "(({0})false)".format(raw)) if isinstance(value, bool) else None
+    if btype == "str":
+        return f"(({raw}){c_string_literal(value)})" if isinstance(value, str) else None
+    return None
+
+
+def record_c_units(project, extra, timeout=60, only=None, samples=True):
+    gcc = shutil.which("cc") or shutil.which("gcc")
+    if not gcc:
+        raise SystemExit("C compiler not found; install gcc or clang to record C projects")
+    units = discover_c_units(project)
+    if only is not None:
+        only_set = {only} if isinstance(only, str) else set(only)
+        units = [unit for unit in units if unit["key"] in only_set]
+    reasons = {}
+    infos = {}
+    files = {}
+    for unit in units:
+        key = unit["key"]
+        if not unit["return_type"] or any(t is None for t in unit["arg_types"]):
+            reasons[key] = "unsupported C signature"
+            continue
+        if not samples:
+            combos = []
+        else:
+            lists = [samples_for(t) for t in unit["arg_types"]]
+            combos = list(itertools.product(*lists)) if lists else [()]
+            if len(combos) > 24:
+                step = max(1, len(combos) // 24)
+                combos = combos[::step][:24]
+        extra_cases = extra.get(key) or extra.get(unit["func"]) or []
+        cases = [tuple(case) for case in extra_cases if isinstance(case, list)] + combos
+        valid, seen = [], set()
+        for args in cases:
+            if len(args) != len(unit["params"]):
+                continue
+            marker = json.dumps(list(args), sort_keys=True, default=str)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            if not all(go_value_matches(t, arg) for t, arg in zip(unit["arg_types"], args)):
+                continue
+            valid.append(list(args))
+        if not valid:
+            reasons[key] = "no valid argument cases"
+            continue
+        files.setdefault(unit["file"], []).append((unit, valid))
+    for rel_file, entries in files.items():
+        source_path = project / rel_file
+        project_dir = source_path.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source_obj = tmp_path / "source.o"
+            compiled = subprocess.run([gcc, "-std=c11", "-O0", "-Dmain=blood_source_main", "-I", str(project_dir), "-c", str(source_path), "-o", str(source_obj)], capture_output=True, text=True, timeout=timeout)
+            if compiled.returncode != 0:
+                detail = (compiled.stderr or compiled.stdout).strip().splitlines()
+                reason = "C compile failed" + (": " + detail[-1][:160] if detail else "")
+                for unit, _ in entries:
+                    reasons[unit["key"]] = reason
+                continue
+            lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>", "#include <math.h>", ""]
+            for unit, _ in entries:
+                lines.append(f"extern {unit['return_raw']} {unit['func']}({unit['param_raw']});")
+            lines += [
+                "static void bl_str(const char *s) { if (!s) { printf(\"null\"); return; } putchar('\"'); for (const unsigned char *p=(const unsigned char*)s; *p; p++) { unsigned char c=*p; if (c=='\"' || c=='\\\\') { putchar('\\\\'); putchar(c); } else if (c=='\\n') printf(\"\\\\n\"); else if (c=='\\r') printf(\"\\\\r\"); else if (c=='\\t') printf(\"\\\\t\"); else if (c < 0x20) printf(\"\\\\u%04x\", c); else putchar(c); } putchar('\"'); }",
+                "static void bl_i64(long long v) { printf(\"%lld\", v); }",
+                "static void bl_f64(double v) { if (!isfinite(v)) { printf(\"null\"); return; } printf(\"%.17g\", v); }",
+                "static void bl_bool(bool v) { printf(\"%s\", v ? \"true\" : \"false\"); }",
+                "int main(int argc, char **argv) {",
+                "\tif (argc < 2) return 2;",
+                "\tconst char *key = argv[1];",
+            ]
+            for unit, cases_list in entries:
+                params = unit["params"]
+                lines.append(f'\tif (strcmp(key, {c_string_literal(unit["key"])}) == 0) {{')
+                for args in cases_list:
+                    lits = [c_arg_literal(param, arg) for param, arg in zip(params, args)]
+                    if any(lit is None for lit in lits):
+                        continue
+                    lines.append("\t\t{")
+                    call = f"{unit['func']}({', '.join(lits)})"
+                    ret = unit["return_type"]
+                    if ret == "str":
+                        lines.append(f"\t\t\tconst char *res = {call};")
+                    elif ret == "f64":
+                        lines.append(f"\t\t\tdouble res = (double)({call});")
+                    elif ret == "bool":
+                        lines.append(f"\t\t\tbool res = (bool)({call});")
+                    else:
+                        lines.append(f"\t\t\tlong long res = (long long)({call});")
+                    lines.append(f'\t\t\tprintf("BLOODREC {{\\"key\\":\\"{unit["key"]}\\",\\"args\\":[");')
+                    for index, (arg, lit, param) in enumerate(zip(args, lits, params)):
+                        if index:
+                            lines.append('\t\t\tprintf(",");')
+                        btype = param["blood"]
+                        if btype == "str":
+                            lines.append(f"\t\t\tbl_str({lit});")
+                        elif btype == "f64":
+                            lines.append(f"\t\t\tbl_f64((double)({lit}));")
+                        elif btype == "bool":
+                            lines.append(f"\t\t\tbl_bool((bool)({lit}));")
+                        else:
+                            lines.append(f"\t\t\tbl_i64((long long)({lit}));")
+                    lines.append('\t\t\tprintf("],\\"result\\":");')
+                    if ret == "str":
+                        lines.append('\t\t\tbl_str(res);')
+                    elif ret == "f64":
+                        lines.append('\t\t\tbl_f64(res);')
+                    elif ret == "bool":
+                        lines.append('\t\t\tbl_bool(res);')
+                    else:
+                        lines.append('\t\t\tbl_i64(res);')
+                    lines.append('\t\t\tprintf(",\\"ok\\":true}\\n");')
+                    lines.append("\t\t}")
+                lines.append("\t\treturn 0;")
+                lines.append("\t}")
+            lines.append("\treturn 0;")
+            lines.append("}")
+            harness = tmp_path / "recorder.c"
+            write_text(harness, "\n".join(l for l in lines if l is not None) + "\n")
+            executable = tmp_path / "recorder"
+            compiled = subprocess.run([gcc, "-std=c11", "-O0", "-I", str(project_dir), str(harness), str(source_obj), "-o", str(executable), "-lm"], capture_output=True, text=True, timeout=timeout)
+            if compiled.returncode != 0:
+                detail = (compiled.stderr or compiled.stdout).strip().splitlines()
+                reason = "C harness compile failed" + (": " + detail[-1][:160] if detail else "")
+                for unit, _ in entries:
+                    reasons[unit["key"]] = reason
+                continue
+            for unit, cases_list in entries:
+                key = unit["key"]
+                try:
+                    completed = subprocess.run([str(executable), key], capture_output=True, text=True, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    reasons[key] = "C recorder timed out"
+                    continue
+                if completed.returncode != 0:
+                    reasons[key] = f"C recorder crashed with exit code {completed.returncode}"
+                    continue
+                rows = []
+                for line in completed.stdout.splitlines():
+                    if line.startswith("BLOODREC "):
+                        try:
+                            rows.append(json.loads(line[len("BLOODREC "):]))
+                        except json.JSONDecodeError:
+                            pass
+                records, errors, skipped = [], [], 0
+                for row in rows:
+                    args = row.get("args")
+                    if not isinstance(args, list) or len(args) != len(unit["arg_types"]):
+                        skipped += 1
+                        continue
+                    if not all(go_value_matches(t, arg) for t, arg in zip(unit["arg_types"], args)):
+                        skipped += 1
+                        continue
+                    args = [float(arg) if t == "f64" and isinstance(arg, int) else arg for t, arg in zip(unit["arg_types"], args)]
+                    if row.get("ok"):
+                        result = normalize_go_result(unit["return_type"], row.get("result"))
+                        if result is None:
+                            skipped += 1
+                            continue
+                        records.append({"args": args, "result": result, "result_type": unit["return_type"]})
+                    else:
+                        skipped += 1
+                if not records:
+                    reasons[key] = "no scalar results"
+                    continue
+                infos[key] = {
+                    "key": key,
+                    "module": unit["module"],
+                    "func": unit["func"],
+                    "file": unit["file"],
+                    "line": unit["line"],
+                    "params": [f"a{i}" for i in range(len(unit["params"]))],
+                    "arg_types": unit["arg_types"],
+                    "return_type": unit["return_type"],
+                    "records": records,
+                    "errors": errors,
+                    "skipped": skipped,
+                    "backend": "c",
+                }
+    return infos, reasons
+
 
 JS_FN_RE = re.compile(r"(?m)^\s*export\s+(async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(")
 JS_ARROW_RE = re.compile(r"(?m)^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(async\s*)?\([^)]*\)\s*=>")
@@ -749,6 +1038,7 @@ def scan_units(project):
         })
     units.extend(scan_js_units(project))
     units.extend(scan_go_units(project))
+    units.extend(scan_c_units(project))
     return units
 
 
@@ -1177,11 +1467,12 @@ def languages_payload():
             {"name": "javascript", "extensions": [".js", ".mjs"], "recording": "node", "draft": True},
             {"name": "typescript", "extensions": [".ts", ".mts"], "recording": "node native type stripping (22.18+)", "draft": True},
             {"name": "go", "extensions": [".go"], "recording": "built-in go test harness", "draft": True},
+            {"name": "c", "extensions": [".c"], "recording": "built-in C harness", "draft": True},
         ],
         "adapter": {
             "protocol": "docs/adapters.md",
             "recording": "JSON adapter executable in .blood-anything/adapter",
-            "draft_languages": ["rust", "c"],
+            "draft_languages": ["rust"],
             "note": "any language can record through the adapter protocol",
         },
     }
@@ -3998,6 +4289,11 @@ def record_one(project, unit, extra, adapter=None, timeout=60):
         if unit["key"] in infos:
             return infos[unit["key"]], None
         return None, reasons.get(unit["key"], "not found")
+    if str(unit["file"]).endswith(".c") and not (adapter and "arg_types" in unit):
+        infos, reasons = record_c_units(project, extra, timeout, only={unit["key"]})
+        if unit["key"] in infos:
+            return infos[unit["key"]], None
+        return None, reasons.get(unit["key"], "not found")
     if adapter and "arg_types" in unit:
         infos, reasons = record_generic(project, adapter, extra, only=unit["key"], timeout=timeout)
         if unit["key"] in infos:
@@ -4032,6 +4328,9 @@ def cmd_bleed(args):
         for go_unit in discover_go_units(project):
             if go_unit["key"] == args.unit:
                 matches.append(go_unit)
+        for c_unit in discover_c_units(project):
+            if c_unit["key"] == args.unit:
+                matches.append(c_unit)
         if not matches and adapter:
             matches = [u for u in generic_units(project, adapter, timeout) if u["key"] == args.unit]
         if not matches:
@@ -4092,9 +4391,10 @@ def cmd_transfuse(args):
     units = discover_units(project)
     js_units = discover_js_units(project)
     go_units = discover_go_units(project)
+    c_units = discover_c_units(project)
     adapter = adapter_command(project, getattr(args, "adapter", None))
-    if not units and not js_units and not go_units and not adapter:
-        raise SystemExit("no Python, JavaScript or Go functions found and no .blood-anything/adapter present")
+    if not units and not js_units and not go_units and not c_units and not adapter:
+        raise SystemExit("no Python, JavaScript, Go or C functions found and no .blood-anything/adapter present")
     prepared = 0
     skipped = {}
     only = getattr(args, "only", None)
@@ -4125,6 +4425,15 @@ def cmd_transfuse(args):
             prepare(project, state, info, info)
             prepared += 1
         skipped.update(go_reasons)
+    c_infos = {}
+    if c_units:
+        c_infos, c_reasons = record_c_units(project, extra, timeout, only={only} if only else None)
+        for key, info in c_infos.items():
+            if not update_existing and key in state["units"]:
+                continue
+            prepare(project, state, info, info)
+            prepared += 1
+        skipped.update(c_reasons)
     g_infos = {}
     if adapter:
         g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout, only=only)
@@ -4136,7 +4445,7 @@ def cmd_transfuse(args):
         skipped.update(g_reasons)
         record_adapter_meta(project, state, adapter)
     if update_existing:
-        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(g_infos)
+        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(c_infos) | set(g_infos)
         if only:
             state["skipped"].update(skipped)
         else:
@@ -8068,7 +8377,7 @@ def draft_unit(project, info):
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
-    if backend == "adapter" and str(info.get("file", "")).endswith(".c"):
+    if backend in ("adapter", "c") and str(info.get("file", "")).endswith(".c"):
         source_params, body = find_c_function(project, info)
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
