@@ -6226,7 +6226,7 @@ def cmd_draft(args):
     if not dry_run:
         port_path.write_text(port_text)
     if args.json:
-        print(json.dumps({"drafted": drafted, "skipped": dict(skipped), "dry_run": dry_run}, indent=2, sort_keys=True))
+        print(json.dumps({"drafted": drafted, "skipped": dict(skipped), "dry_run": dry_run, "tool_version": __version__}, indent=2, sort_keys=True))
     else:
         print(f"drafted {len(drafted)} units: {', '.join(drafted) if drafted else 'none'}{' (dry run)' if dry_run else ''}")
         for key, reason in skipped:
