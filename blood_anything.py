@@ -1983,6 +1983,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.strip\b(?!\s*\()", ".trim()", expr)
     expr = re.sub(r"\.lstrip\b(?!\s*\()", ".trimStart()", expr)
     expr = re.sub(r"\.rstrip\b(?!\s*\()", ".trimEnd()", expr)
+    expr = re.sub(r"\.delete_prefix\s*\(", ".removeprefix(", expr)
+    expr = re.sub(r"\.delete_suffix\s*\(", ".removesuffix(", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.chomp\b(?!\s*\()", r'\1.removesuffix("\\n")', expr)
     expr = re.sub(r"\.start_with\?", ".startsWith", expr)
     expr = re.sub(r"\.end_with\?", ".endsWith", expr)
@@ -3630,8 +3632,8 @@ def cmd_analyze(args):
         rows = list(payload["units"])
         if order == "key":
             rows.sort(key=lambda row: row["key"])
-        elif order in ("status", "readiness"):
-            rows.sort(key=lambda row: (str(row[order]), row["key"]))
+        elif order in ("status", "readiness", "backend"):
+            rows.sort(key=lambda row: (str(row.get(order) or ""), row["key"]))
         else:
             rows.sort(key=lambda row: (-row[order], row["key"]))
         payload = dict(payload)
@@ -4492,8 +4494,8 @@ def cmd_map(args):
         rows = list(payload["units"])
         if order == "key":
             rows.sort(key=lambda row: row["key"])
-        elif order in ("status", "readiness"):
-            rows.sort(key=lambda row: (str(row[order]), row["key"]))
+        elif order in ("status", "readiness", "backend"):
+            rows.sort(key=lambda row: (str(row.get(order) or ""), row["key"]))
         else:
             rows.sort(key=lambda row: (-row[order], row["key"]))
         payload["units"] = rows
@@ -11414,6 +11416,9 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\bString\.valueOf\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"\b(?:Integer|Long)\.toString\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"([A-Za-z_]\w*)\.isBlank\s*\(\s*\)", r"(\1.trim().length == 0)", body)
+    body = re.sub(r"\.stripLeading\s*\(\s*\)", ".trimStart()", body)
+    body = re.sub(r"\.stripTrailing\s*\(\s*\)", ".trimEnd()", body)
+    body = re.sub(r"\.strip\s*\(\s*\)", ".trim()", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
     body = re.sub(r"\bstd::abs\s*\(", "Math.abs(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
@@ -11662,9 +11667,10 @@ def snippet_payload(language, source, timeout=60, gate=False, only=None):
 
 
 def cmd_snippet(args):
-    if getattr(args, "file", None):
+    file_arg = getattr(args, "file", None)
+    if file_arg and file_arg != "-":
         try:
-            source = Path(args.file).read_text()
+            source = Path(file_arg).read_text()
         except OSError as exc:
             print(f"snippet failed: {exc}")
             return 1
@@ -12661,7 +12667,7 @@ def main(argv=None):
     map_cmd.add_argument("--status", help="only show units with this status")
     map_cmd.add_argument("--language", help="only show units from this backend")
     map_cmd.add_argument("--ready", action="store_true", help="only show units ready to port")
-    map_cmd.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="row sort order")
+    map_cmd.add_argument("--sort", choices=["key", "status", "readiness", "backend", "cases", "errors"], help="row sort order")
     map_cmd.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     map_cmd.add_argument("--cases-min", type=int, help="only show units with at least this many cases")
     map_cmd.add_argument("--limit", type=int, help="show at most this many rows")
