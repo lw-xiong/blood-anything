@@ -162,3 +162,5 @@ MCP `scan` filters: `language`, `limit`, `async_only`, `include`, `exclude`; `su
 MCP `scan` accepts `files: true` for per-file counts.
 
 `explain languages` summarizes built-in language coverage and toolchain checking.
+
+MCP `scan` accepts `sort` (`key`, `file`, `language`).

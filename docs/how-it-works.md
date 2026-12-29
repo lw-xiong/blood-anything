@@ -164,4 +164,4 @@ Perl functions that declare an arrayref parameter can guard it with `die "..." u
 
 ## Ruby loops
 
-Ruby drafts cover `if`/`unless`/`elsif`, `while` and `until` loops, `for` ranges and `each` blocks, and `upcase`/`downcase`/`strip`/`start_with?`/`end_with?`/`include?`/`empty?`/`abs`/`floor`/`ceil`/`split`/`gsub`/`to_s`/`to_i`/`zero?`/`positive?`/`negative?`/`even?`/`odd?` methods when the body stays within the supported scalar and list subset.
+Ruby drafts cover `if`/`unless`/`elsif`, `while` and `until` loops, `for` ranges and `each` blocks, and `upcase`/`downcase`/`strip`/`start_with?`/`end_with?`/`include?`/`empty?`/`abs`/`floor`/`ceil`/`split`/`gsub`/`lstrip`/`rstrip`, `to_s`/`to_i`/`to_f`/`zero?`/`positive?`/`negative?`/`even?`/`odd?` methods when the body stays within the supported scalar and list subset.
