@@ -679,7 +679,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash"])
         self.assertEqual(payload["adapter"]["draft_languages"], [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -6844,6 +6844,26 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("bash"), "bash not installed")
+    def test_bash_builtin_transfuse_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.sh").write_text(
+                "greet() {\n  echo \"hello $1\"\n}\n\n"
+                "add_shell() {\n  echo $(($1 + $2))\n}\n"
+            )
+            self.assertEqual([u["key"] for u in ba.discover_bash_units(project)], ["app:greet", "app:add_shell"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            unit = state["units"]["app:greet"]
+            self.assertEqual(unit["backend"], "bash")
+            self.assertEqual(unit["arg_types"], ["str"])
+            self.assertEqual(unit["return_type"], "str")
+            self.assertGreaterEqual(unit["cases"], 2)
+            self.assertIn("hello a", [record["result"] for record in unit["records"]])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -7063,7 +7083,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
