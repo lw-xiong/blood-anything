@@ -11448,13 +11448,18 @@ SNIPPET_FILES = {
 }
 SNIPPET_ALIASES = {
     "py": "python",
+    "python3": "python",
     "js": "javascript",
+    "node": "javascript",
+    "nodejs": "javascript",
     "ts": "typescript",
     "rb": "ruby",
     "pl": "perl",
     "rs": "rust",
     "sh": "bash",
     "c++": "cpp",
+    "cxx": "cpp",
+    "golang": "go",
 }
 SNIPPET_LANGUAGES = sorted(set(SNIPPET_FILES) | set(SNIPPET_ALIASES))
 
@@ -11503,7 +11508,15 @@ def snippet_payload(language, source, timeout=60, gate=False, only=None):
 
 
 def cmd_snippet(args):
-    payload = snippet_payload(args.language, sys.stdin.read(), timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False), only=getattr(args, "only", None))
+    if getattr(args, "file", None):
+        try:
+            source = Path(args.file).read_text()
+        except OSError as exc:
+            print(f"snippet failed: {exc}")
+            return 1
+    else:
+        source = sys.stdin.read()
+    payload = snippet_payload(args.language, source, timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False), only=getattr(args, "only", None))
     out = getattr(args, "out", None)
     if out:
         out_path = Path(out).resolve()
@@ -12320,6 +12333,7 @@ def main(argv=None):
     fuzz.add_argument("--json", action="store_true")
     snippet = sub.add_parser("snippet", help="record and draft a function pasted on stdin")
     snippet.add_argument("--language", required=True, choices=SNIPPET_LANGUAGES, help="source language")
+    snippet.add_argument("--file", help="read source from this file instead of stdin")
     snippet.add_argument("--timeout", type=float, default=60)
     snippet.add_argument("--only", help="draft only this unit key (module:func)")
     snippet.add_argument("--out", help="write drafted Blood to this path")
