@@ -6,6 +6,128 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-29
+
+### feat: draft Python str.strip(chars)
+
+- `text.strip("xy")` and `text.strip(cut)` now draft as `std.text.trim_matches(text, chars)`, matching Python's both-ends character-set strip for the recorded cases; no-arg `strip()`/`lstrip()`/`rstrip()` keep their existing `trim` mapping.
+- Covered by drafted and gated `trimmed` and `trimmed_var` functions.
+
+### feat: draft Python list value concatenation returns
+
+- `return a + b` where both sides are `list<T>` values now drafts as `let out = a.clone()`, a `for` loop pushing each item from `b` (cloning strings), and `out`; literal-side concatenation keeps its existing paths.
+- Covered by drafted and gated `concat` and `concat_names` functions.
+
+### feat: draft Python list value concatenation assignments
+
+- `out = a + b` for `list<T>` values now drafts a cloned `a` and a push loop over `b` (cloning strings), assigning directly for new locals and through a temporary for existing ones.
+- Covered by drafted and gated `joined_new` and `joined_rewrite` functions.
+
+### feat: draft Python str.splitlines calls
+
+- `text.splitlines()` now drafts as `std.text.lines(text)` returning `list<str>`, including trailing-newline, empty-string, lone-newline and CRLF cases verified by the gate.
+- Covered by drafted and gated `lines_of` and `count_lines` functions.
+
+### feat: draft Python dict.pop(k, default)
+
+- Local `out.pop(k, default)` on `map<str, T>` now drafts as `out.take_or(k, default)` returning `T` while removing the key, cloning non-constant string defaults; map parameters and single-argument `pop` stay skipped.
+- Covered by drafted and gated `pop_default` and `pop_str` functions.
+
+### feat: draft Python str.split with maxsplit
+
+- `text.split(sep, maxsplit)` now drafts using `std.text.splitn(text, sep, maxsplit + 1)` for constant non-negative maxsplit, `std.text.split` for constant negative maxsplit, and a runtime `if maxsplit < 0` branch for `i64` variables.
+- Covered by drafted and gated `head_two`, `unlimited` and `limited` functions.
+
+### feat: draft Python str.find calls
+
+- `text.find(needle)` now drafts as a contains guard returning `(std.text.find(text, needle) ?? 0u64).to_i64()` when present and `-1i64` otherwise, matching Python's index-or-minus-one result including empty needles.
+- Covered by drafted and gated `find_sub` and `has_sub` functions.
+
+### feat: draft guarded Python str.index calls
+
+- `text.index(needle)` now drafts as `(std.text.find(text, needle) ?? 0u64).to_i64()`, with the fallback unreachable when the source function guards the needle with `in`; unguarded functions keep their recorded `ValueError` and are skipped.
+- Covered by a drafted and gated `index_or_neg` function.
+
+### feat: draft Python removeprefix and removesuffix calls
+
+- `text.removeprefix(prefix)` and `text.removesuffix(suffix)` now draft as a `starts_with`/`ends_with` guard around `std.text.strip_prefix`/`strip_suffix` with `?? text.clone()` fallback and a cloned else branch, preserving Python's unchanged-string result on a miss.
+- Covered by drafted and gated `drop_prefix` and `drop_suffix` functions.
+
+### feat: draft Python range loops with positive constant steps
+
+- `for i in range(start, stop, step)` with a constant `step > 1` now drafts as `let i = start`, a saved `range_stop`, and a `while i < range_stop` loop incrementing by `step`; step 1 keeps the existing `start..stop` loop and other steps stay skipped.
+- Covered by drafted and gated `evens` and `skip_three` functions.
+
+### feat: draft Python range loops with negative constant steps
+
+- `for i in range(start, stop, step)` with a negative constant step now drafts as a `while i > range_stop` loop adding the signed step (`-1i64`, `-2i64`, ...); step 0 stays rejected and step 1 keeps the range loop.
+- Covered by drafted and gated `countdown` and `down_even` functions.
+
+### feat: draft unlimited Python str.rsplit calls
+
+- `text.rsplit(sep)` and no-arg `text.rsplit()` now draft as `std.text.split`/`std.text.split_whitespace`, matching Python when no maxsplit is given; rsplit with maxsplit stays skipped.
+- Covered by drafted and gated `rparts` and `rwords` functions.
+
+### feat: draft JavaScript array join calls
+
+- `parts.join(sep)` in JavaScript/TypeScript now translates to the string-join draft path (`std.text.join(parts, sep)`), accepting one separator argument; other arities stay skipped.
+- Covered by drafted and gated `joinWords` and `joinComma` TypeScript functions.
+
+### feat: include skipped units in status JSON
+
+- `blood-anything status --json` now emits the state's `skipped` mapping (unit key to reason) next to `units`, matching `context` and `ir` output for agent callers.
+
+### feat: include tool_version in scan JSON
+
+- `blood-anything scan --json` now emits `tool_version` alongside `project`, `units` and `adapter` so callers can pair scan output with the CLI release that produced it.
+
+### feat: include tool_version in coverage JSON
+
+- `coverage_payload` / `blood-anything coverage --json` now emits `tool_version` alongside `project`, `schema`, counts and rows, matching `scan`, `status` and `ir`.
+
+### feat: include tool_version in draft JSON
+
+- `blood-anything draft --json` now emits `tool_version` next to `drafted`, `skipped` and `dry_run` so batch draft reports record the producing CLI release.
+
+### feat: include tool_version in transfuse JSON
+
+- `blood-anything transfuse --json` now emits `tool_version` alongside `prepared`, `recorded`, `skipped` and `port`.
+
+### feat: include tool_version in bleed JSON
+
+- `blood-anything bleed --json` now emits `tool_version` in both the freshly prepared and already-prepared payloads.
+
+### feat: include tool_version in mutate JSON
+
+- `blood-anything mutate --json` reports now include `tool_version` alongside mutant counts, survivor labels and `passed`.
+
+### feat: include tool_version in contracts JSON
+
+- `blood-anything contracts --json` now emits `tool_version` alongside `applied` and `skipped`.
+
+### feat: include tool_version in bridge JSON
+
+- `blood-anything bridge --json` now emits `tool_version` in both successful and failed reports.
+
+### feat: include tool_version in gate JSON report
+
+- `gate --json` (and `fuzz --json`, which reuses the gate report) now emits `tool_version` alongside pass status, schema, stale/unported lists, seed and test counts.
+
+### feat: include tool_version in bench JSON reports
+
+- Each `blood-anything bench --json` report (single or `--all`) now includes `tool_version` next to timings and speedup.
+
+### feat: print blood-anything version in human doctor output
+
+- `blood-anything doctor` now prints a `blood-anything: <version>` line under the Blood compiler version, matching the `tool_version` field in `doctor --json`.
+
+### chore: add CodSpeed performance benchmarks
+
+- Added `benchmarks/` with pytest-codspeed benchmarks for scanning, in-process Python recording, Python/JavaScript/TypeScript/Go drafting, Blood test generation, stub detection and mutation candidates, using a new `benchmarks/fixtures/textkit` project plus the existing examples and corpus.
+- Added a `CodSpeed` workflow that runs them in CPU simulation on pull requests and `main`, so each pull request gets a performance report.
+- The benchmarks need `pytest` and `pytest-codspeed` (`benchmarks/requirements.txt`); the CLI and unit tests still use only the standard library. Verified with `codspeed run -m simulation -- pytest benchmarks --codspeed`.
+
+
 ## [0.2.18] - 2026-12-29
 
 ### feat: draft Python tuple unpacking from tuple values
@@ -1048,7 +1170,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.19...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1069,3 +1191,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.16]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.16
 [0.2.17]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.17
 [0.2.18]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.18
+[0.2.19]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.19

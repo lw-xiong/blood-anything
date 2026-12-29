@@ -21,7 +21,7 @@ import types
 import typing
 from pathlib import Path
 
-__version__ = "0.2.18"
+__version__ = "0.2.19"
 
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "blood", "build", "dist", ".blood-anything"}
 SCALARS = (bool, int, float, str)
