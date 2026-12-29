@@ -3040,6 +3040,19 @@ else:
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {"project": str(project)}}}, project)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_bridge_unit_argument(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, project)
+            bridge = next(tool for tool in tools["result"]["tools"] if tool["name"] == "bridge")
+            self.assertIn("unit", bridge["inputSchema"]["properties"])
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bridge", "arguments": {"project": str(project), "unit": "app:missing"}}}, project)
+            self.assertIn("unknown unit", result["result"]["content"][0]["text"])
+            self.assertTrue(result["result"]["isError"])
+
     def test_mcp_bench_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
