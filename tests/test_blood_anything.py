@@ -6638,6 +6638,17 @@ else:
                 self.assertEqual(ba.main(["next", str(project), "--out", str(target)]), 0)
             self.assertIn("next_step", json.loads(target.read_text()))
 
+    def test_coverage_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            target = project / "coverage.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["coverage", str(project), "--out", str(target)]), 0)
+            self.assertIn("percent", json.loads(target.read_text()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
