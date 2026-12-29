@@ -7968,6 +7968,12 @@ else:
             self.assertFalse(bad)
             payload = json.loads(out)
             self.assertEqual(payload["summary"]["total"], 1)
+            out, bad = ba.mcp_tool_call("status", {"project": str(project), "agent": True}, Path(tmp))
+            self.assertFalse(bad)
+            compact = json.loads(out)
+            self.assertIn("next", compact)
+            self.assertIn("paths", compact)
+            self.assertNotIn("units", compact)
 
     @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
     def test_rust_builtin_clone_chain_draft_and_gate(self):
