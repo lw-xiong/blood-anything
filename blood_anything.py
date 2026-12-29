@@ -1995,6 +1995,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"([A-Za-z_]\w*)\.floor\b(?!\s*\()", r"Math.floor(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.ceil\b(?!\s*\()", r"Math.ceil(\1)", expr)
     expr = re.sub(r"\.gsub\s*\(", ".replace(", expr)
+    expr = re.sub(r"\.push\s*\(", ".append(", expr)
+    expr = re.sub(r"\.reverse\b(?!\s*\()", ".reverse()", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_s\b(?!\s*\()", r"String(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_i\b(?!\s*\()", r"Math.trunc(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.to_f\b(?!\s*\()", r"float(\1)", expr)
@@ -2605,6 +2607,8 @@ def discover_lua_units(project):
             params = [part.strip() for part in raw_params.split(",") if part.strip()] if raw_params else []
             if any(not re.match(r"^[A-Za-z_]\w*$", part) for part in params):
                 continue
+            next_match = LUA_FUNC_RE.search(source, match.end())
+            block = source[match.start(): next_match.start() if next_match else len(source)]
             units.append({
                 "key": f"{module}:{name}",
                 "module": module,
@@ -2614,6 +2618,7 @@ def discover_lua_units(project):
                 "language": "lua",
                 "params": params,
                 "arity": len(params),
+                "prefers_str": "table.concat" in block or "string." in block,
             })
     return units
 
@@ -2668,6 +2673,8 @@ def record_lua_units(project, extra, timeout=60, only=None, samples=True):
             extra_cases = extra.get(unit["key"]) or extra.get(unit["func"]) or []
             valid_extra = [case for case in extra_cases if isinstance(case, list) and len(case) == unit["arity"]]
             groups = lua_groups_for_arity(unit["arity"]) if samples else []
+            if unit.get("prefers_str"):
+                groups = sorted(groups, key=lambda group: 0 if any(isinstance(t, str) and ("str" in t) for t in group["types"]) else 1)
             for group in groups:
                 group["args"] = valid_extra + group["args"]
             entries.append({"key": unit["key"], "name": unit["func"], "arity": unit["arity"], "groups": groups})
@@ -2939,6 +2946,8 @@ def lua_expr_to_js(text):
     text = re.sub(r"\bstring\.len\s*\(\s*([^()]+?)\s*\)", r"String(\1).length", text)
     text = re.sub(r"\btostring\s*\(\s*([^()]+?)\s*\)", r"String(\1)", text)
     text = re.sub(r"\bstring\.rep\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"(String(\1) * \2)", text)
+    text = re.sub(r"\btable\.concat\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"\1.join(\2)", text)
+    text = re.sub(r"\btable\.insert\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)", r"\1.push(\2)", text)
     return text
 
 
@@ -3072,7 +3081,7 @@ def lua_render_nodes(nodes, params, declared):
         else:
             if not node[1]:
                 continue
-            raise UnsupportedDraft("unsupported Lua statement")
+            parts.append(node[1] + ";")
     return " ".join(parts)
 
 
@@ -3691,6 +3700,7 @@ def perl_body_to_js(body, param_map=None):
         line = re.sub(r"\bmy\s+\$", "let ", line)
         line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
         line = re.sub(r"^unless\s*\((.*)\)\s*\{$", r"if (!(\1)) {", line)
+        line = re.sub(r"^until\s*\((.*)\)\s*\{$", r"while (!(\1)) {", line)
         line = re.sub(r"\belsif\b", "else if", line)
         if not line.endswith((";", "{", "}")):
             line += ";"
@@ -11146,6 +11156,13 @@ class JsParser:
                         raise UnsupportedDraft("unsupported JS join")
                     node = ast.Call(func=ast.Attribute(value=values[0], attr="join", ctx=ast.Load()), args=[node], keywords=[])
                     continue
+                if name == "reverse" and self.peek()[1] == "(":
+                    values = self.args()
+                    if values:
+                        raise UnsupportedDraft("unsupported JS reverse arguments")
+                    reversed_call = ast.Call(func=ast.Name(id="reversed", ctx=ast.Load()), args=[node], keywords=[])
+                    node = ast.Call(func=ast.Name(id="list", ctx=ast.Load()), args=[reversed_call], keywords=[])
+                    continue
                 if name == "find":
                     values = self.args()
                     if len(values) != 1:
@@ -11766,7 +11783,7 @@ class GoParser:
                         return ast.List(elts=[], ctx=ast.Load())
                     split_args = [args[1]] if n < 0 else [args[1], ast.Constant(value=n - 1)]
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=split_args, keywords=[])
-                unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
+                unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower", "ToTitle": "upper"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
                 if name == "EqualFold" and len(args) == 2:
@@ -12164,6 +12181,12 @@ class RustParser:
                     if values:
                         raise UnsupportedDraft("unsupported Rust iter arguments")
                     continue
+                if name == "join" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Rust join")
+                    node = ast.Call(func=ast.Attribute(value=values[0], attr="join", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
                 if name == "push" and self.peek()[1] == "(":
                     values = self.args()
                     if len(values) != 1:
@@ -12354,6 +12377,8 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
     body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.equalsIgnoreCase\s*\(\s*([^()]*)\s*\)", r"(\1.toLowerCase() == \2.toLowerCase())", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.front\s*\(\s*\)", r"\1[0]", body)
     body = re.sub(r"([A-Za-z_]\w*)\.concat\s*\(\s*([^()]*)\s*\)", r"(\1 + \2)", body)
     if byte_length:
         body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"__cpp_len(\1)", body)
