@@ -8286,6 +8286,12 @@ def verifier_payload(project):
 def cmd_verifier(args):
     project = Path(args.project).resolve()
     payload = verifier_payload(project)
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote verifier: {out_path}")
+        return 0 if payload["ok"] else 1
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -8551,6 +8557,7 @@ def main(argv=None):
     verifier = sub.add_parser("verifier", help="verify state, port and test integrity")
     verifier.add_argument("project")
     verifier.add_argument("--json", action="store_true")
+    verifier.add_argument("--out", help="write verifier JSON to this path")
     audit = sub.add_parser("audit", help="report findings for stale, unported, unrecorded or skipped units")
     audit.add_argument("project")
     audit.add_argument("--strict", action="store_true", help="exit 1 when warnings are present too")
