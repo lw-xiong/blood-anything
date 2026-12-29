@@ -527,6 +527,10 @@ def cmd_analyze(args):
         payload = dict(payload)
         payload["units"] = rows
         payload["filtered"] = len(rows)
+    limit = getattr(args, "limit", None)
+    if limit is not None:
+        payload = dict(payload)
+        payload["units"] = payload["units"][:max(0, limit)]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7534,6 +7538,7 @@ def main(argv=None):
     analyze.add_argument("--adapter", help="adapter command for other languages")
     analyze.add_argument("--include", help="keep only units whose key or file contains this text")
     analyze.add_argument("--exclude", help="drop units whose key or file contains this text")
+    analyze.add_argument("--limit", type=int, help="keep at most this many ranked units")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
