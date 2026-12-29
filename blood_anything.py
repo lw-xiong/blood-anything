@@ -999,6 +999,40 @@ def cmd_next(args):
     return 0
 
 
+def map_payload(project):
+    analyze = analyze_payload(project)
+    state_path = project / STATE_DIR / STATE_FILE
+    state = load_state(project) if state_path.exists() else None
+    recorded = (state or {}).get("units", {})
+    rows = []
+    for row in analyze["units"]:
+        info = recorded.get(row["key"], {})
+        rows.append({
+            "key": row["key"],
+            "status": row["status"],
+            "readiness": row["readiness"],
+            "blood_fn": info.get("blood_fn"),
+            "file": row.get("file"),
+            "line": row.get("line"),
+            "cases": row.get("cases", 0),
+            "errors": row.get("errors", 0),
+            "reason": row.get("reason"),
+        })
+    return {"project": str(project), "tool_version": __version__, "summary": analyze["summary"], "units": rows}
+
+
+def cmd_map(args):
+    project = Path(args.project).resolve()
+    payload = map_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    for row in payload["units"]:
+        fn = row["blood_fn"] or "-"
+        print(f"{row['status']:10} {row['key']:28} {fn:24} {row['cases']:4} cases  {row['errors']:3} errors")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7342,6 +7376,9 @@ def main(argv=None):
     next_cmd = sub.add_parser("next", help="print the next command to run for a project")
     next_cmd.add_argument("project")
     next_cmd.add_argument("--json", action="store_true")
+    map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
+    map_cmd.add_argument("project")
+    map_cmd.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7412,6 +7449,8 @@ def main(argv=None):
         return cmd_explain(args)
     if args.command == "next":
         return cmd_next(args)
+    if args.command == "map":
+        return cmd_map(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
