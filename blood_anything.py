@@ -11073,6 +11073,7 @@ def find_c_function(project, info):
 
 def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
     if byte_length:
         body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"__cpp_len(\1)", body)
     else:
