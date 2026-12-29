@@ -7983,7 +7983,7 @@ def main(argv=None):
     setup = sub.add_parser("setup", aliases=["setup-agent", "init"], help="install the agent skill and print MCP config (init writes .mcp.json)")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
-    analyze = sub.add_parser("analyze", help="rank candidate functions into a migration plan")
+    analyze = sub.add_parser("analyze", aliases=["plan"], help="rank candidate functions into a migration plan")
     analyze.add_argument("project")
     analyze.add_argument("--adapter", help="adapter command for other languages")
     analyze.add_argument("--include", help="keep only units whose key or file contains this text")
@@ -8142,7 +8142,7 @@ def main(argv=None):
         if args.command == "init":
             args.write = True
         return cmd_setup(args)
-    if args.command == "analyze":
+    if args.command in ("analyze", "plan"):
         return cmd_analyze(args)
     if args.command == "profile":
         return cmd_profile(args)
