@@ -160,3 +160,8 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 ## Perl lists
 
 Perl functions that declare an arrayref parameter can guard it with `die "..." unless ref($xs) eq 'ARRAY';`. The recorder uses the guard to infer `list<...>` argument types, and `draft` translates `for my $x (@$xs)` loops to Blood list iteration.
+
+
+## Ruby loops
+
+Ruby drafts cover `if`/`unless`/`elsif`, `while` and `until` loops, `for` ranges and `each` blocks when the body stays within the supported scalar and list subset.
