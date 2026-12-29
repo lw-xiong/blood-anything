@@ -7833,9 +7833,18 @@ def obligations_payload(project):
 def cmd_obligations(args):
     project = Path(args.project).resolve()
     payload = obligations_payload(project)
+    check = getattr(args, "check", False)
+    code = 0
+    if check:
+        state_path = project / STATE_DIR / STATE_FILE
+        state = load_state(project) if state_path.exists() else {"units": {}}
+        missing = [row["unit"] for row in payload["obligations"] if row["unit"] not in state.get("units", {})]
+        empty = [row["unit"] for row in payload["obligations"] if not row["requires"] and not row["ensures"]]
+        payload["check"] = {"ok": not missing and not empty, "missing_units": missing, "empty": empty}
+        code = 0 if payload["check"]["ok"] else 1
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
+        return code
     if not payload["obligations"]:
         print("obligations: none recorded")
         return 0
@@ -7845,7 +7854,14 @@ def cmd_obligations(args):
             print(f"  requires: {clause}")
         for clause in row["ensures"]:
             print(f"  ensures: {clause}")
-    return 0
+    if check:
+        result = payload["check"]
+        print(f"check: {'ok' if result['ok'] else 'failed'}")
+        if result["missing_units"]:
+            print("missing units: " + ", ".join(result["missing_units"]))
+        if result["empty"]:
+            print("empty contracts: " + ", ".join(result["empty"]))
+    return code
 
 
 def log_payload(project, limit=20):
@@ -7873,24 +7889,6 @@ def cmd_log(args):
         return 0
     for entry in payload["entries"]:
         print(f"gate seed={entry['seed']} held_out={entry['held_out']} tool={entry['tool_version']} tests={entry['tests']}")
-    return 0
-
-
-def cmd_obligations(args):
-    project = Path(args.project).resolve()
-    payload = obligations_payload(project)
-    if getattr(args, "json", False):
-        print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
-    if not payload["obligations"]:
-        print("obligations: none recorded")
-        return 0
-    for row in payload["obligations"]:
-        print(f"{row['unit']}: {len(row['requires'])} requires, {len(row['ensures'])} ensures")
-        for clause in row["requires"]:
-            print(f"  requires: {clause}")
-        for clause in row["ensures"]:
-            print(f"  ensures: {clause}")
     return 0
 
 
@@ -8019,6 +8017,7 @@ def main(argv=None):
     audit.add_argument("--json", action="store_true")
     obligations = sub.add_parser("obligations", help="list contracts from .blood-anything/contracts.json")
     obligations.add_argument("project")
+    obligations.add_argument("--check", action="store_true", help="fail when a contract names a unit not in state or has no clauses")
     obligations.add_argument("--json", action="store_true")
     log = sub.add_parser("log", help="print recent migration events from state")
     log.add_argument("project")
