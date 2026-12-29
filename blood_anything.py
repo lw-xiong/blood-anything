@@ -3450,7 +3450,49 @@ class PyTranslator:
             raise UnsupportedDraft("unsupported for iterable")
         return iter_code, iter_type[5:-1]
 
+    def enumerate_for(self, stmt):
+        if not (
+            isinstance(stmt.target, ast.Tuple)
+            and len(stmt.target.elts) == 2
+            and all(isinstance(element, ast.Name) for element in stmt.target.elts)
+        ):
+            raise UnsupportedDraft("unsupported for target")
+        call = stmt.iter
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "enumerate" and len(call.args) == 1 and not call.keywords):
+            raise UnsupportedDraft("unsupported for target")
+        index_name = stmt.target.elts[0].id
+        value_name = stmt.target.elts[1].id
+        seq_code, seq_type = self.expr(call.args[0])
+        if not (isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">")):
+            raise UnsupportedDraft("unsupported for iterable")
+        value_type = seq_type[5:-1]
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            self.types[index_name] = "i64"
+            self.types[value_name] = value_type
+            self.declared.add(index_name)
+            self.declared.add(value_name)
+            body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+        index_var = f"{index_name}_index"
+        while index_var in self.types or index_var in self.params:
+            index_var += "_"
+        access = f"{seq_code}[{index_var}.to_u64()]"
+        if value_type == "str":
+            access += ".clone()"
+        return (
+            f"for {index_var} in 0..({seq_code}.len().to_i64()) {{\n"
+            f"    let {index_name} = {index_var}\n"
+            f"    let {value_name} = {access}\n"
+            f"{body}\n}}"
+        )
+
     def for_text(self, stmt):
+        if isinstance(stmt.target, ast.Tuple):
+            return self.enumerate_for(stmt)
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
         target = stmt.target.id
