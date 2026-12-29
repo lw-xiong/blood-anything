@@ -4699,7 +4699,7 @@ def draft_unit(project, info):
         node = find_py_function(project, info)
         if node is None:
             return None, "source function not found"
-        if node.args.vararg or node.args.kwarg or node.args.defaults or any(default is not None for default in node.args.kw_defaults):
+        if node.args.vararg or node.args.kwarg:
             return None, "unsupported parameter shape"
         if len(node.args.args) + len(node.args.kwonlyargs) - drop_first != len(info["params"]):
             return None, "parameter count mismatch"
