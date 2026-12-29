@@ -8592,6 +8592,13 @@ class PyTranslator:
             self.declared = saved_declared
 
     def iter_expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_values" and len(node.args) == 1 and not node.keywords:
+            code, typ = self.expr(node.args[0])
+            if isinstance(typ, str) and typ.startswith("map<str, ") and typ.endswith(">"):
+                return f"{code}.values()", typ[9:-1]
+            if isinstance(typ, str) and typ.startswith("list<") and typ.endswith(">"):
+                return code, typ[5:-1]
+            raise UnsupportedDraft("unsupported Go range value source")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
             args = node.args
             if len(args) == 1:
@@ -9931,7 +9938,7 @@ class GoParser:
             iter_expr = self.expression()
             body = self.block()
             target = self.param_map.get(var, var)
-            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=iter_expr, body=body)
+            return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="__go_values", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
         if kind == "id" and first != "_":
             save = self.i
             self.next()
