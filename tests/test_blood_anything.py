@@ -5513,6 +5513,19 @@ else:
             self.assertTrue(entry["passed"])
             self.assertEqual(entry["cases"], 2)
 
+    def test_audit_command_reports_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["audit", str(project), "--json"]), 1)
+            payload = json.loads(buf.getvalue())
+            self.assertGreater(payload["summary"]["errors"], 0)
+            self.assertIn("unported", [item["code"] for item in payload["findings"]])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
