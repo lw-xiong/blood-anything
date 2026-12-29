@@ -650,6 +650,22 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(buf.getvalue())
             self.assertEqual([row["name"] for row in payload["projects"]], ["beta"])
 
+    def test_projects_sort_by_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            small = folder / "small"
+            small.mkdir()
+            (small / "app.py").write_text("def f(x: int) -> int:\n    return x\n")
+            large = folder / "large"
+            large.mkdir()
+            (large / "app.py").write_text("def f(x: int) -> int:\n    return x\n\ndef g(x: int) -> int:\n    return x + 1\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["projects", str(folder), "--sort", "units", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual([row["name"] for row in payload["projects"]], ["large", "small"])
+            self.assertGreaterEqual(payload["projects"][0]["units"], payload["projects"][1]["units"])
+
     def test_projects_command_lists_child_projects(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
