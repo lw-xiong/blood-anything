@@ -4052,6 +4052,11 @@ def cmd_coverage(args):
     payload = coverage_payload(project)
     if payload.get("schema") != SCHEMA:
         print(f"warning: state schema {payload.get('schema')} is old; run `blood-anything transfuse {project} --refresh`", file=sys.stderr)
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False) and not any(getattr(args, flag, False) for flag in ("stale", "skipped", "missing", "files", "recorded")):
+            print(f"wrote coverage: {out_path}")
     if getattr(args, "stale", False):
         stale = payload.get("stale", [])
         if getattr(args, "json", False):
@@ -8500,6 +8505,7 @@ def main(argv=None):
     coverage.add_argument("--skipped", action="store_true", help="only show skipped units and reasons")
     coverage.add_argument("--files", action="store_true", help="show recorded/discovered counts per file")
     coverage.add_argument("--recorded", action="store_true", help="only show recorded units")
+    coverage.add_argument("--out", help="write coverage JSON to this path")
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
     fuzz.add_argument("project")
