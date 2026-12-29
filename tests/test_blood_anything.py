@@ -4970,6 +4970,16 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_ci_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            text, failed = ba.mcp_tool_call("ci", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            self.assertIn("blood-anything gate .", text)
+            text, failed = ba.mcp_tool_call("ci", {"project": str(project), "write": True}, project)
+            self.assertFalse(failed)
+            self.assertTrue((project / ".github/workflows/blood-anything.yml").exists())
+
     def test_mcp_projects_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
