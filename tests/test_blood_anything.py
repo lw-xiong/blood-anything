@@ -6567,6 +6567,15 @@ else:
                 self.assertEqual(ba.main(["rules", str(project), "--count"]), 0)
             self.assertEqual(buf.getvalue().strip(), "1")
 
+    def test_scan_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            target = project / "scan.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["scan", str(project), "--out", str(target)]), 0)
+            self.assertEqual(json.loads(target.read_text())["summary"]["total"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
