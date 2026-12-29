@@ -5905,6 +5905,15 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_audit_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            text, failed = ba.mcp_tool_call("audit", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertIn("unrecorded", [item["code"] for item in payload["findings"]])
+
     def test_mcp_confidence_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
