@@ -2548,6 +2548,7 @@ def cmd_status(args):
             "schema": state.get("schema"),
             "compiler": state.get("compiler"),
             "stale": sorted(stale),
+            "skipped": dict(sorted((state.get("skipped") or {}).items())),
             "units": rows,
         }, indent=2, sort_keys=True))
     return 0
