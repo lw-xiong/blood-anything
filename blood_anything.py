@@ -3414,6 +3414,9 @@ def perl_body_to_js(body, param_map=None):
             source = param_map.get(match.group(2), match.group(2))
             lines.append(f"for (const {var} of {source}) {{")
             continue
+        line = re.sub(r"\buc\s*\(\s*\$(\w+)\s*\)", r"String($\1).toUpperCase()", line)
+        line = re.sub(r"\blc\s*\(\s*\$(\w+)\s*\)", r"String($\1).toLowerCase()", line)
+        line = re.sub(r"\blength\s*\(\s*\$(\w+)\s*\)", r"String($\1).length", line)
         line = re.sub(r"\bmy\s+\$", "let ", line)
         line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
         line = re.sub(r"^unless\s*\((.*)\)\s*\{$", r"if (!(\1)) {", line)
