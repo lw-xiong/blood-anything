@@ -914,6 +914,15 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(len(payload["units"]), 2)
             self.assertEqual(payload["top_unit"], payload["units"][0])
 
+    def test_next_limit_caps_ranked_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project), "--limit", "1", "--json"]), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["units"]), 1)
+
     def test_next_command_prints_next_step(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
