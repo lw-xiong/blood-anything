@@ -5011,10 +5011,12 @@ else:
     def test_mcp_history_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            state = self.setup_add(project)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
             (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+                self.assertEqual(ba.run_gate(project, ba.load_state(project), held_out=0), 0)
             text, failed = ba.mcp_tool_call("history", {"project": str(project)}, project)
             self.assertFalse(failed)
             payload = json.loads(text)
