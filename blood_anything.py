@@ -1181,6 +1181,11 @@ def scan_rust_units(project):
 
 
 def rust_value_matches(raw_type, btype, value):
+    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+        raw = raw_type.strip()
+        if not (raw.startswith("Vec<") and raw.endswith(">")) or not isinstance(value, list):
+            return False
+        return all(rust_value_matches(raw[4:-1].strip(), btype[5:-1], item) for item in value)
     if btype == "i64":
         if not go_value_matches("i64", value):
             return False
@@ -1204,6 +1209,17 @@ def rust_value_matches(raw_type, btype, value):
 
 def rust_arg_literal(raw_type, btype, value):
     raw = raw_type.strip()
+    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+        if not (raw.startswith("Vec<") and raw.endswith(">")) or not isinstance(value, list):
+            return None
+        inner_raw, inner_type = raw[4:-1].strip(), btype[5:-1]
+        items = []
+        for item in value:
+            lit = rust_arg_literal(inner_raw, inner_type, item)
+            if lit is None:
+                return None
+            items.append(lit)
+        return "vec![" + ", ".join(items) + "]"
     if btype == "i64":
         if not rust_value_matches(raw, btype, value):
             return None
@@ -1240,7 +1256,7 @@ def record_rust_units(project, extra, timeout=60, only=None, samples=True):
         if not unit["return_type"] or any(t is None for t in unit["arg_types"]):
             reasons[key] = "unsupported Rust signature"
             continue
-        if unit["return_type"] not in ("i64", "f64", "str", "bool") or any(t not in ("i64", "f64", "str", "bool") for t in unit["arg_types"]):
+        if any(not generic_type_supported(t) for t in [unit["return_type"], *unit["arg_types"]]):
             reasons[key] = "unsupported Rust signature"
             continue
         if not samples:
@@ -1291,13 +1307,46 @@ def record_rust_units(project, extra, timeout=60, only=None, samples=True):
                 lines.append(f"            let res = {unit['func']}({', '.join(lits)});")
                 prefix = f'BLOODREC {{"key":{key_json},"args":['
                 lines.append(f'            print!("{{}}", r#"{prefix}"#);')
-                for index, (lit, btype) in enumerate(zip(lits, unit["arg_types"])):
+                for index, (lit, btype, arg_value) in enumerate(zip(lits, unit["arg_types"], args)):
                     if index:
                         lines.append('            print!(",");')
-                    lines.append(f"            bl_{btype}({lit});")
+                    if isinstance(btype, str) and btype.startswith("list<"):
+                        inner = btype[5:-1]
+                        lines.append('            print!("[");')
+                        for item_index, item in enumerate(arg_value):
+                            if item_index:
+                                lines.append('            print!(",");')
+                            if inner == "str":
+                                lines.append(f"            bl_str({rust_string_literal(item)});")
+                            elif inner == "bool":
+                                lines.append("            bl_bool(" + ("true" if item else "false") + ");")
+                            elif inner == "f64":
+                                lines.append(f"            bl_f64({repr(float(item))});")
+                            else:
+                                lines.append(f"            bl_i64({int(item)}i64);")
+                        lines.append('            print!("]");')
+                    else:
+                        lines.append(f"            bl_{btype}({lit});")
                 lines.append('            print!("{}", r#"],"result":"#);')
                 ret = unit["return_type"]
-                if ret == "i64":
+                if isinstance(ret, str) and ret.startswith("list<"):
+                    inner = ret[5:-1]
+                    lines.append('            print!("[");')
+                    lines.append("            for (i, item) in res.iter().enumerate() {")
+                    lines.append('                if i > 0 { print!(","); }')
+                    if inner == "i64":
+                        lines.append("                bl_i64(*item as i64);")
+                    elif inner == "f64":
+                        lines.append("                bl_f64(*item as f64);")
+                    elif inner == "bool":
+                        lines.append("                bl_bool(*item);")
+                    elif "String" in str(unit.get("return_raw", "")):
+                        lines.append("                bl_str(item.as_str());")
+                    else:
+                        lines.append("                bl_str(*item);")
+                    lines.append("            }")
+                    lines.append('            print!("]");')
+                elif ret == "i64":
                     lines.append("            bl_i64(res as i64);")
                 elif ret == "f64":
                     lines.append("            bl_f64(res as f64);")
