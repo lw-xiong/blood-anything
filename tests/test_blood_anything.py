@@ -2731,6 +2731,25 @@ class FeatureTests(unittest.TestCase):
                 ba.load_state(project)
             self.assertIn("JSON object", str(ctx.exception))
 
+    def test_bleed_json_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ba.cmd_bleed(argparse.Namespace(project=str(project), unit="app:add", inputs=None, adapter=None, refresh=False, timeout=30, json=True))
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["key"], "app:add")
+            self.assertGreaterEqual(payload["cases"], 1)
+            self.assertTrue(payload["port"].endswith("blood/port.blood"))
+            self.assertTrue((project / "blood/port.blood").exists())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ba.cmd_bleed(argparse.Namespace(project=str(project), unit="app:add", inputs=None, adapter=None, refresh=False, timeout=30, json=True))
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(buf.getvalue())["already_prepared"])
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
