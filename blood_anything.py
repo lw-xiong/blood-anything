@@ -4236,6 +4236,34 @@ class PyTranslator:
                     and isinstance(self.ret, str)
                     and self.ret.startswith("list<")
                     and self.ret.endswith(">")
+                    and isinstance(stmt.value.left, ast.List)
+                    and not isinstance(stmt.value.right, ast.List)
+                ):
+                    right_code, right_type = self.expr(stmt.value.right)
+                    if right_type != self.ret:
+                        raise UnsupportedDraft("list concatenation type mismatch")
+                    inner = self.ret[5:-1]
+                    lines.append(("stmt", f"let out = Vec.new<{blood_type(inner)}>()"))
+                    for element in stmt.value.left.elts:
+                        element_code, element_type = self.expr(element)
+                        if element_type != inner:
+                            raise UnsupportedDraft("list concatenation element type mismatch")
+                        if inner == "str" and not isinstance(element, ast.Constant):
+                            element_code = f"{element_code}.clone()"
+                        lines.append(("stmt", f"out.push({element_code})"))
+                    item_var = "concat_item"
+                    while item_var in self.types or item_var in self.params:
+                        item_var += "_"
+                    pushed = f"{item_var}.clone()" if inner == "str" else item_var
+                    lines.append(("stmt", f"for {item_var} in {right_code} {{\n    out.push({pushed})\n}}"))
+                    lines.append(("expr", "out"))
+                    return lines
+                if (
+                    isinstance(stmt.value, ast.BinOp)
+                    and isinstance(stmt.value.op, ast.Add)
+                    and isinstance(self.ret, str)
+                    and self.ret.startswith("list<")
+                    and self.ret.endswith(">")
                     and isinstance(stmt.value.right, ast.List)
                 ):
                     left_code, left_type = self.expr(stmt.value.left)
