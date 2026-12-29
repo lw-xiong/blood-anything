@@ -8434,6 +8434,40 @@ else:
             self.assertIn("go", ba.EXPLAIN_TOPICS)
             self.assertIn("rust", ba.EXPLAIN_TOPICS)
 
+    @unittest.skipUnless(shutil.which("javac"), "javac not installed")
+    def test_java_concat_and_report_coverage_language_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text('public class App {\n    public static String cat(String s, String t) { return s.concat(t); }\n}\n')
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--language", "java", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["by_language"], {"java": 1})
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["report", str(project), "--language", "python", "--json"]), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["summary"]["total"], 1)
+            self.assertEqual(report["summary"]["by_language"], {"python": 1})
+            out, bad = ba.mcp_tool_call("coverage", {"project": str(project), "language": "python", "files": True}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(payload["by_language"], {"python": 1})
+            self.assertIn("calc.py", payload["files"])
+            out, bad = ba.mcp_tool_call("report", {"project": str(project), "language": "java", "no_units": True}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertNotIn("units", payload)
+            self.assertEqual(payload["summary"]["total"], 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
