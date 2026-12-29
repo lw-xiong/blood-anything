@@ -3361,6 +3361,8 @@ class PyTranslator:
                 arg = left_code
             elif container.startswith("list<") and container.endswith(">") and left_type == container[5:-1]:
                 arg = f"{left_code}.clone()" if left_type == "str" else left_code
+            elif container == "str" and left_type == "str":
+                arg = left_code
             else:
                 raise UnsupportedDraft("unsupported membership test")
             test = f"{right_code}.contains({arg})"
