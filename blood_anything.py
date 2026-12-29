@@ -4416,6 +4416,7 @@ MCP_TOOLS = [
     {"name": "obligations", "description": "List requires and ensures clauses from contracts.json as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "log", "description": "Return recent migration events from state as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "verifier", "description": "Verify state schema, blood function names, parameter/type lengths and port files.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -4511,6 +4512,8 @@ def mcp_tool_call(name, arguments, cwd):
         return capture_call(cmd_log, argparse.Namespace(project=str(project), limit=int(arguments.get("limit", 20)), json=True))
     if name == "verifier":
         return capture_call(cmd_verifier, argparse.Namespace(project=str(project), json=True))
+    if name == "canary":
+        return capture_call(cmd_canary, argparse.Namespace(project=str(project), unit=arguments.get("unit"), strict=bool(arguments.get("strict", False)), json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
