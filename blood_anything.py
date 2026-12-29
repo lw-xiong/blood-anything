@@ -3704,6 +3704,12 @@ class PyTranslator:
                 self.declared.add(name)
                 self.types[name] = self.ret
                 return f"let {name} = Vec.new<{blood_type(self.ret[5:-1])}>()"
+            if isinstance(stmt.value, ast.Dict) and not stmt.value.keys and name not in self.declared:
+                if isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">"):
+                    self.declared.add(name)
+                    self.types[name] = self.ret
+                    return f"let {name} = Map.new<str, {blood_type(self.ret[9:-1])}>()"
+                raise UnsupportedDraft("empty map literal")
             if isinstance(stmt.value, ast.Dict) and name not in self.declared:
                 entries = []
                 inner = None
