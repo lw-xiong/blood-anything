@@ -2317,6 +2317,7 @@ def cmd_doctor(args):
         compiler = {"supported": False, "error": str(error)}
     if getattr(args, "json", False):
         print(json.dumps({
+            "tool_version": __version__,
             "blood": blood,
             "version": version,
             "python": sys.version.split()[0],
