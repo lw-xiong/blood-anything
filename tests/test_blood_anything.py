@@ -855,6 +855,19 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["contract", str(project)]), 0)
             self.assertIn(payload["digest"], buf.getvalue())
 
+    def test_cases_errors_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def risky(x: int) -> int:\n    if x == 0:\n        raise ValueError('zero')\n    return x\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["cases", str(project), "--errors", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(sorted(payload["units"]), ["app:risky"])
+            self.assertGreater(payload["summary"]["errors"], 0)
+
     def test_cases_command_lists_records_and_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
