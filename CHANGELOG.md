@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-29
+
+### feat: add canary command for recorded evidence quality
+
+- `canary <project> [--unit KEY] [--strict] [--json]` reports units with no cases, errors-only, weak single-result cases, or varied results; strict exits 1 on weak units.
+
+### feat: expose verifier through the MCP server
+
+- The MCP server now advertises a `verifier` tool returning state integrity checks as JSON.
+
+### feat: expose canary through the MCP server
+
+- The MCP server now advertises a `canary` tool returning recorded-evidence quality rows as JSON.
+
+### feat: expose transfuse through the MCP server
+
+- The MCP server now advertises a `transfuse` tool that records units, writes state and returns a JSON report.
+
+### feat: save known failures with diff
+
+- `diff --write-known-failures PATH` writes the current failure strings as a JSON list.
+
+### feat: ignore known failures in diff
+
+- `diff --known-failures PATH` drops failures listed in PATH, adds `known_matches`, and exits 0 when only known failures remain.
+
+### feat: include per-unit rows in confidence
+
+- `confidence --units` adds per-unit status/readiness/case rows to JSON and prints them in human output.
+
+### feat: filter incomplete units with map --open
+
+- `map --open` keeps only units whose status is not `ported`.
+
+### feat: search map rows with --search
+
+- `map --search TEXT` keeps rows whose key or file contains TEXT.
+
+### feat: filter stale units in status
+
+- `status --stale-only` keeps only units whose recorded source hashes no longer match.
+
+### feat: diff contract manifests with --diff
+
+- `contract --diff PATH` lists files whose hashes differ from a saved manifest, adds `diff.changed` to JSON, and exits 1 when differences exist.
+
+### feat: list recorded units with coverage --recorded
+
+- `coverage --recorded` lists recorded unit keys or emits `{project, tool_version, recorded}` JSON.
+
+### feat: filter cases by result type
+
+- `cases --result-type TYPE` keeps units with records of that type and filters their records to that type.
+
+### feat: filter languages by extension
+
+- `languages --ext .ts` (or `--ext ts`) keeps built-in backends that support that file extension.
+
+### feat: add summary-only audit output
+
+- `audit --summary-only` prints only the findings summary, omitting the individual findings list from JSON.
+
+### feat: filter obligations by unit key
+
+- `obligations --filter TEXT` keeps only contract rows whose unit key contains TEXT.
+
+### feat: filter log events with --event
+
+- `log --event NAME` keeps only matching event types.
+
+### feat: print gate history count
+
+- `history --count` prints only the number of entries (or JSON `{project, tool_version, count}`).
+
+### feat: check generated setup files
+
+- `setup --check` verifies the installed skill and `.mcp.json` match current templates, exiting 1 with issue lines when missing or stale.
+
+### feat: omit gate history from reports
+
+- `report --no-history` removes `gate_history` from the JSON report payload.
+
+### feat: print only next command with next --quiet
+
+- `next --quiet` prints just the recommended next command line without the top-unit summary.
+
+### feat: summarize scan counts per file
+
+- `scan --files` prints candidate counts per file, or JSON `{project, tool_version, files}`.
+
+### feat: check rule presence with rules --has
+
+- `rules --has TEXT` exits 0 when the exact rule exists and 1 otherwise; JSON adds `has` and `found`.
+
+### feat: summarize map status counts
+
+- `map --summary` prints counts by status (or JSON with `shown` and `counts`) instead of rows.
+
+### feat: write doctor report with --out
+
+- `doctor --out PATH` writes the full JSON diagnostic report to PATH.
+
+
 ## [0.2.24] - 2026-12-29
 
 ### feat: expose audit through the MCP server
@@ -1702,7 +1805,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.24...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.25...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1729,3 +1832,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.22]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.22
 [0.2.23]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.23
 [0.2.24]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.24
+[0.2.25]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.25
