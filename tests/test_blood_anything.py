@@ -1847,6 +1847,10 @@ class FeatureTests(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["schema"], ba.SCHEMA)
             self.assertEqual(payload["stale"], [])
+            self.assertEqual(payload["project"], str(project.resolve()))
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["backend_version"], ba.BLOOD_BACKEND_VERSION)
+            self.assertIn("compiler", payload)
             marks = {row["key"]: row["status"] for row in payload["units"]}
             self.assertEqual(marks, {"app:add": "ported", "app:sub": "missing"})
 
