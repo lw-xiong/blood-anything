@@ -2879,7 +2879,7 @@ def find_lua_function(project, info):
 
 
 def lua_expr_to_js(text):
-    text = re.sub(r"#([A-Za-z_]\w*)", r"\1.length", text)
+    text = re.sub(r"#\s*([A-Za-z_]\w*)", r"__lua_len(\1)", text)
     def shift_index(match):
         name, expr = match.group(1), match.group(2).strip()
         if re.fullmatch(r"\d+", expr):
@@ -8496,6 +8496,8 @@ class PyTranslator:
         if isinstance(node.func, ast.Name):
             name = node.func.id
             args = [self.expr(arg) for arg in node.args]
+            if name == "__lua_len" and len(args) == 1:
+                return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "len" and len(args) == 1:
                 parts = tuple_parts(args[0][1])
                 if parts is not None:
@@ -10163,7 +10165,7 @@ class JsParser:
                     if self.accept(")"):
                         break
                     self.expect(",")
-            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max"):
+            if isinstance(node, ast.Name) and node.id in ("abs", "min", "max", "__lua_len"):
                 node = ast.Call(func=ast.Name(id=node.id, ctx=ast.Load()), args=values, keywords=[])
             else:
                 raise UnsupportedDraft("unsupported JS call")
