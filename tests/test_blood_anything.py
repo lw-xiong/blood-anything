@@ -6324,6 +6324,18 @@ else:
                 self.assertEqual(ba.main(["history", str(project), "--count"]), 0)
             self.assertEqual(buf.getvalue().strip(), "2")
 
+    def test_setup_check_detects_missing_and_stale_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["setup", str(project), "--check"]), 1)
+                self.assertEqual(ba.main(["setup", str(project), "--write"]), 0)
+                self.assertEqual(ba.main(["setup", str(project), "--check"]), 0)
+            skill = project / ".agents/skills/blood-anything/SKILL.md"
+            skill.write_text("stale\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["setup", str(project), "--check"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
