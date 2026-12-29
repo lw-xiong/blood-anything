@@ -3924,8 +3924,23 @@ class PyTranslator:
             if name not in self.types:
                 raise UnsupportedDraft("parameter type missing")
             args.append(f"{name}: {blood_type(self.types[name])}")
+        assigned = set()
+        for sub in ast.walk(node):
+            if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+                targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+                for target in targets:
+                    if isinstance(target, ast.Name) and target.id in self.params:
+                        assigned.add(target.id)
+        shadows = []
+        for param in source_args:
+            name = param.arg
+            if name not in assigned:
+                continue
+            if self.types[name] not in ("i64", "f64", "bool"):
+                raise UnsupportedDraft("reassigns a parameter")
+            shadows.append(f"    let {name} = {name}")
         body = self.block(node.body)
-        lines = []
+        lines = list(shadows)
         for kind, text in body:
             if kind == "stmt":
                 lines.append("    " + text)
