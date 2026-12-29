@@ -40,7 +40,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything upgrade <project>` | Checks an existing migration against the current Blood compiler, reports diagnostics by category and writes `.blood-anything/compatibility-report.json`; `--repair` applies safe syntax repairs kept only after behavioral tests. |
 | `blood-anything bridge <project>` | Builds a C ABI shared library and Python ctypes wrapper for ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions. `--json` supported. |
 | `blood-anything contracts <project>` | Applies Blood requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
-| `blood-anything mcp` | Serves scan, ir, context, gate, status, coverage, draft, mutate and bridge over MCP stdio. |
+| `blood-anything mcp` | Serves scan, ir, upgrade, context, gate, status, coverage, draft, mutate and bridge over MCP stdio. |
 | `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
 | `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior and exceptions, writes a Blood port stub and replay tests. |
 | `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, or adapter function, without profiling. |
