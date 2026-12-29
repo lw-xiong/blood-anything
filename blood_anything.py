@@ -11388,6 +11388,26 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust powf")
                     node = ast.BinOp(left=node, op=ast.Pow(), right=values[0])
                     continue
+                if name in ("abs", "floor", "ceil") and self.accept("(") and self.accept(")"):
+                    call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node], keywords=[])
+                    if name in ("floor", "ceil"):
+                        node = ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[call], keywords=[])
+                    else:
+                        node = call
+                    continue
+                if name in ("max", "min") and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Rust max/min")
+                    node = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node, values[0]], keywords=[])
+                    continue
+                if name == "clamp" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 2:
+                        raise UnsupportedDraft("unsupported Rust clamp")
+                    inner = ast.Call(func=ast.Name(id="min", ctx=ast.Load()), args=[node, values[1]], keywords=[])
+                    node = ast.Call(func=ast.Name(id="max", ctx=ast.Load()), args=[values[0], inner], keywords=[])
+                    continue
                 if name == "repeat" and self.peek()[1] == "(":
                     values = self.args()
                     if len(values) != 1:
