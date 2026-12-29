@@ -3722,7 +3722,16 @@ class PyTranslator:
         ):
             raise UnsupportedDraft("unsupported for target")
         call = stmt.iter
-        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "enumerate" and len(call.args) == 1 and not call.keywords):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "enumerate"):
+            raise UnsupportedDraft("unsupported for target")
+        start_node = None
+        if len(call.args) == 1 and not call.keywords:
+            pass
+        elif len(call.args) == 2 and not call.keywords:
+            start_node = call.args[1]
+        elif len(call.args) == 1 and len(call.keywords) == 1 and call.keywords[0].arg == "start":
+            start_node = call.keywords[0].value
+        else:
             raise UnsupportedDraft("unsupported for target")
         index_name = stmt.target.elts[0].id
         value_name = stmt.target.elts[1].id
@@ -3730,6 +3739,11 @@ class PyTranslator:
         if not (isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">")):
             raise UnsupportedDraft("unsupported for iterable")
         value_type = seq_type[5:-1]
+        start_code = None
+        if start_node is not None:
+            start_code, start_type = self.expr(start_node)
+            if start_type != "i64":
+                raise UnsupportedDraft("enumerate start must be i64")
         saved_types = dict(self.types)
         saved_declared = set(self.declared)
         try:
@@ -3747,9 +3761,17 @@ class PyTranslator:
         access = f"{seq_code}[{index_var}.to_u64()]"
         if value_type == "str":
             access += ".clone()"
+        start_lines = ""
+        index_expr = index_var
+        if start_code is not None:
+            start_var = f"{index_name}_start"
+            while start_var in self.types or start_var in self.params or start_var == index_var:
+                start_var += "_"
+            start_lines = f"let {start_var} = {start_code}\n"
+            index_expr = f"{index_var} + {start_var}"
         return (
-            f"for {index_var} in 0..({seq_code}.len().to_i64()) {{\n"
-            f"    let {index_name} = {index_var}\n"
+            f"{start_lines}for {index_var} in 0..({seq_code}.len().to_i64()) {{\n"
+            f"    let {index_name} = {index_expr}\n"
             f"    let {value_name} = {access}\n"
             f"{body}\n}}"
         )
