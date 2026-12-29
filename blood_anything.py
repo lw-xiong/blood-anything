@@ -4292,6 +4292,46 @@ class PyTranslator:
                         f"{body}\n}}"
                     )
             return self.enumerate_for(stmt)
+        if (
+            isinstance(stmt.target, ast.Name)
+            and isinstance(stmt.iter, ast.Call)
+            and isinstance(stmt.iter.func, ast.Name)
+            and stmt.iter.func.id == "range"
+            and len(stmt.iter.args) == 3
+            and not stmt.iter.keywords
+            and isinstance(stmt.iter.args[2], ast.Constant)
+            and isinstance(stmt.iter.args[2].value, int)
+            and not isinstance(stmt.iter.args[2].value, bool)
+            and stmt.iter.args[2].value > 1
+        ):
+            start_code, start_type = self.expr(stmt.iter.args[0])
+            stop_code, stop_type = self.expr(stmt.iter.args[1])
+            if start_type != "i64" or stop_type != "i64":
+                raise UnsupportedDraft("range bounds must be i64")
+            target = stmt.target.id
+            step = stmt.iter.args[2].value
+            already_declared = target in self.declared
+            saved_types = dict(self.types)
+            saved_declared = set(self.declared)
+            try:
+                self.types[target] = "i64"
+                self.declared.add(target)
+                body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+            finally:
+                self.types = saved_types
+                self.declared = saved_declared
+            stop_var = "range_stop"
+            while stop_var in self.types or stop_var in self.params or stop_var == target:
+                stop_var += "_"
+            decl = f"{target} = {start_code}" if already_declared else f"let {target} = {start_code}"
+            return (
+                f"{decl}\n"
+                f"let {stop_var} = {stop_code}\n"
+                f"while {target} < {stop_var} {{\n"
+                f"{body}\n"
+                f"    {target} = {target} + {step}i64\n"
+                f"}}"
+            )
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
         target = stmt.target.id
