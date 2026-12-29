@@ -3872,7 +3872,7 @@ class PyTranslator:
                 isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Name)
                 and stmt.value.func.id == "sum"
-                and len(stmt.value.args) == 1
+                and len(stmt.value.args) in (1, 2)
                 and not stmt.value.keywords
             ):
                 seq_code, seq_type = self.expr(stmt.value.args[0])
@@ -3884,6 +3884,10 @@ class PyTranslator:
                     while item_var in self.types or item_var in self.params:
                         item_var += "_"
                     zero = "0" if inner == "i64" else "0.0"
+                    if len(stmt.value.args) == 2:
+                        zero, start_type = self.expr(stmt.value.args[1])
+                        if start_type != inner:
+                            raise UnsupportedDraft("sum start type mismatch")
                     if name in self.declared:
                         acc = "sum_tmp"
                         while acc in self.types or acc in self.params:
