@@ -682,9 +682,26 @@ def ts_type_hints(project, file_unit):
     hints = {}
     ts_types = {"number": "i64", "string": "str", "boolean": "bool"}
 
+    def split_params(raw):
+        parts = []
+        depth = 0
+        current = []
+        for ch in raw:
+            if ch == "<":
+                depth += 1
+            elif ch == ">":
+                depth = max(0, depth - 1)
+            if ch == "," and depth == 0:
+                parts.append("".join(current))
+                current = []
+            else:
+                current.append(ch)
+        parts.append("".join(current))
+        return parts
+
     def parse_params(raw):
         params = []
-        for part in raw.split(","):
+        for part in split_params(raw):
             part = part.strip()
             if not part:
                 continue
@@ -699,6 +716,9 @@ def ts_type_hints(project, file_unit):
                 inner = array_match.group(1).strip() if array_match else generic_match.group(1).strip() if generic_match else None
                 if inner in ts_types:
                     mapped = f"list<{ts_types[inner]}>"
+                record_match = re.fullmatch(r"(?:Record|Readonly<Record>)<\s*string\s*,\s*(.+?)\s*>", typ)
+                if record_match and record_match.group(1) in ts_types:
+                    mapped = f"map<str, {ts_types[record_match.group(1)]}>"
             if mapped is None:
                 return None
             params.append(mapped)
@@ -727,6 +747,13 @@ const SAMPLES = {
 };
 const TYPES = ["i64", "str", "bool", "f64"];
 const LIST_TYPES = ["list<i64>", "list<str>", "list<bool>", "list<f64>"];
+const MAP_TYPES = ["map<str, i64>", "map<str, f64>", "map<str, bool>", "map<str, str>"];
+const MAP_SAMPLES = {
+  "map<str, i64>": [{}, { a: 0 }, { b: 1, a: 0 }],
+  "map<str, f64>": [{}, { a: 0.5 }, { b: 1.5, a: 0.25 }],
+  "map<str, bool>": [{}, { a: true }, { b: false, a: true }],
+  "map<str, str>": [{}, { a: "a" }, { b: "b", a: "a" }]
+};
 const LIST_SAMPLES = {
   "list<i64>": [[], [0], [1, 0]],
   "list<str>": [[], ["a"], ["b", "a"]],
@@ -734,7 +761,7 @@ const LIST_SAMPLES = {
   "list<f64>": [[], [0.5], [-1.5, 0.25]]
 };
 function samplesFor(type) {
-  return SAMPLES[type] || LIST_SAMPLES[type];
+  return SAMPLES[type] || LIST_SAMPLES[type] || MAP_SAMPLES[type];
 }
 
 function scalar(value) {
@@ -747,6 +774,17 @@ function scalar(value) {
 function classify(value) {
   const s = scalar(value);
   if (s) return s;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 0) return { value, type: "map<unknown>" };
+    const first = scalar(value[keys[0]]);
+    if (!first) return null;
+    for (const key of keys) {
+      const t = scalar(value[key]);
+      if (!t || t.type !== first.type) return null;
+    }
+    return { value, type: `map<str, ${first.type}>` };
+  }
   if (!Array.isArray(value)) return null;
   if (value.length === 0) return { value, type: "list<unknown>" };
   const inner = scalar(value[0]);
@@ -761,6 +799,13 @@ function classify(value) {
 function inferType(arg) {
   const s = scalar(arg);
   if (s) return s.type;
+  if (arg && typeof arg === "object" && !Array.isArray(arg)) {
+    const keys = Object.keys(arg);
+    if (keys.length === 0) return "map<unknown>";
+    const inner = inferType(arg[keys[0]]);
+    if (!inner || inner.startsWith("list<") || inner.startsWith("map<")) return null;
+    return keys.every((key) => inferType(arg[key]) === inner) ? `map<str, ${inner}>` : null;
+  }
   if (!Array.isArray(arg)) return null;
   if (arg.length === 0) return "list<unknown>";
   const inner = inferType(arg[0]);
@@ -784,7 +829,7 @@ function cartesian(lists, cap = 24) {
 
 function homogeneousGroups(arity) {
   if (arity === 0) return [{ types: [], args: [[]] }];
-  return TYPES.concat(LIST_TYPES).map((type) => ({ types: Array(arity).fill(type), args: cartesian(Array(arity).fill(samplesFor(type))) }));
+  return TYPES.concat(LIST_TYPES, MAP_TYPES).map((type) => ({ types: Array(arity).fill(type), args: cartesian(Array(arity).fill(samplesFor(type))) }));
 }
 
 function typedGroups(arity, hints) {
