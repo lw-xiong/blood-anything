@@ -8100,6 +8100,20 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:join_words", "app:split_words"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("go"), "go not installed")
+    def test_go_strings_helpers_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc trim_it(s string) string { return strings.TrimSpace(s) }\nfunc upper_it(s string) string { return strings.ToUpper(s) }\nfunc lower_it(s string) string { return strings.ToLower(s) }\nfunc has_it(s string, sub string) bool { return strings.Contains(s, sub) }\nfunc pref_it(s string, p string) bool { return strings.HasPrefix(s, p) }\nfunc suff_it(s string, p string) bool { return strings.HasSuffix(s, p) }\nfunc repl_it(s string, old string, new string) string { return strings.ReplaceAll(s, old, new) }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 7)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
