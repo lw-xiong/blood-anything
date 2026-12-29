@@ -748,6 +748,10 @@ def cmd_projects(args):
     if limit is not None:
         payload = dict(payload)
         payload["projects"] = payload["projects"][:max(0, limit)]
+    language = getattr(args, "language", None)
+    if language:
+        payload = dict(payload)
+        payload["projects"] = [row for row in payload["projects"] if language in row["languages"]]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8133,6 +8137,7 @@ def main(argv=None):
     projects.add_argument("--filter", help="keep only project names or paths containing this text")
     projects.add_argument("--sort", choices=["name", "units", "recorded", "confidence"], help="sort order")
     projects.add_argument("--limit", type=int, help="show at most this many projects")
+    projects.add_argument("--language", help="keep projects containing this language")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
