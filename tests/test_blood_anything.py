@@ -8469,6 +8469,30 @@ else:
             self.assertNotIn("units", payload)
             self.assertEqual(payload["summary"]["total"], 1)
 
+    def test_analyze_and_next_language_filters_cli_and_mcp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (project / "App.java").write_text('public class App {\n    public static String cat(String s, String t) { return s.concat(t); }\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--language", "java", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual([row["key"] for row in payload["units"]], ["App:cat"])
+            out, bad = ba.mcp_tool_call("analyze", {"project": str(project), "language": "python"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual([row["key"] for row in json.loads(out)["units"]], ["calc:add"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project), "--language", "java", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["top_unit"]["language"], "java")
+            out, bad = ba.mcp_tool_call("next", {"project": str(project), "language": "python", "all": True}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(len(json.loads(out)["units"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
