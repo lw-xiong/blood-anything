@@ -7403,6 +7403,38 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:empty", "app:ends", "app:has", "app:starts", "app:swap"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++"), "g++ not installed")
+    def test_cpp_builtin_string_length_and_empty_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.cpp").write_text(
+                "#include <string>\n\nlong long slen(std::string s) {\n    return s.size();\n}\n\nbool sempty(std::string s) {\n    return s.empty();\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:sempty", "app:slen"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    @unittest.skipUnless(shutil.which("javac"), "javac not installed")
+    def test_java_builtin_string_length_and_empty_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text(
+                "public class App {\n    public static long slen(String s) {\n        return s.length();\n    }\n    public static boolean sempty(String s) {\n        return s.isEmpty();\n    }\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["App:sempty", "App:slen"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
