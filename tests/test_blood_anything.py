@@ -3599,6 +3599,15 @@ else:
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {"project": str(project)}}}, project)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_doctor_tool(self):
+        tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, Path("."))
+        names = {tool["name"] for tool in tools["result"]["tools"]}
+        self.assertIn("doctor", names)
+        result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "doctor", "arguments": {}}}, Path("."))
+        payload = json.loads(result["result"]["content"][0]["text"])
+        self.assertIn("compiler", payload)
+        self.assertFalse(result["result"]["isError"])
+
     def test_mcp_bridge_unit_argument(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
