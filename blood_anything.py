@@ -4263,6 +4263,12 @@ class JsParser:
                     if token == "/=":
                         raise UnsupportedDraft("unsupported JS augmented division")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
+            if self.accept("++"):
+                self.accept(";")
+                return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=ast.Add(), value=ast.Constant(value=1))
+            if self.accept("--"):
+                self.accept(";")
+                return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=ast.Sub(), value=ast.Constant(value=1))
             if self.accept("."):
                 kind2, method = self.next()
                 if kind2 != "id" or method != "push":
