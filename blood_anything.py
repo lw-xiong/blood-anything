@@ -3724,6 +3724,10 @@ class PyTranslator:
                     return f"({recv_code}.{fn}({args[0][0]}))", "bool"
                 if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
                     return f"({recv_code}.replace({args[0][0]}, {args[1][0]}))", "str"
+                if method in ("removeprefix", "removesuffix") and len(args) == 1 and args[0][1] == "str" and not node.keywords:
+                    check = "starts_with" if method == "removeprefix" else "ends_with"
+                    strip = "strip_prefix" if method == "removeprefix" else "strip_suffix"
+                    return f"(if std.text.{check}({recv_code}, {args[0][0]}) {{ std.text.{strip}({recv_code}, {args[0][0]}) ?? {recv_code}.clone() }} else {{ {recv_code}.clone() }})", "str"
                 if method == "find" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
                     return f"(if std.text.contains({recv_code}, {args[0][0]}) {{ (std.text.find({recv_code}, {args[0][0]}) ?? 0u64).to_i64() }} else {{ -1i64 }})", "i64"
                 if method == "index" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
