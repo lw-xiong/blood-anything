@@ -2582,6 +2582,7 @@ description: Move code from any language into Blood with verified recordings and
 4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`.
 5. Never edit `blood/port_tests.blood`; gate regenerates it from state.
 6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `mcp`.
+7. Inspect migrations with `ir`, check compiler drift with `upgrade --json` (add `--repair` to apply safe syntax fixes), record one unit with `transfuse --only module:func`, and check the toolchain with `doctor`.
 """
 
 
