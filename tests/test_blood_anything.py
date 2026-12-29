@@ -657,6 +657,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["projects"][0]["languages"], ["python"])
             self.assertIn("last_gate", payload["projects"][0])
             self.assertIsNone(payload["projects"][0]["last_gate"])
+            self.assertIsNone(payload["projects"][0]["confidence"])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["projects", str(folder)]), 0)
