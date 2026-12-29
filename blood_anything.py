@@ -1139,14 +1139,26 @@ def cmd_rules(args):
         if added not in rules:
             rules.append(added)
             write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    removed = None
+    if getattr(args, "remove", None):
+        removed = args.remove.strip()
+        if not removed:
+            raise SystemExit("rules failed: --remove text is empty")
+        if removed in rules:
+            rules.remove(removed)
+            write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
     payload = {"project": str(project), "tool_version": __version__, "rules": rules}
     if added is not None:
         payload["added"] = added
+    if removed is not None:
+        payload["removed"] = removed
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     if added is not None:
         print(f"added rule: {added}")
+    if removed is not None:
+        print(f"removed rule: {removed}")
     if not rules:
         print("rules: none recorded")
         return 0
@@ -7639,6 +7651,7 @@ def main(argv=None):
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
     rules.add_argument("--add", help="append a rule")
+    rules.add_argument("--remove", help="remove a matching rule")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
