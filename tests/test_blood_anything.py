@@ -8170,7 +8170,7 @@ else:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
-            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 3)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
     @unittest.skipUnless(shutil.which("go"), "go not installed")
@@ -8546,6 +8546,34 @@ else:
             out, bad = ba.mcp_tool_call("bridge", {"project": str(project), "language": "go"}, Path(tmp))
             self.assertFalse(bad)
             self.assertEqual(json.loads(out)["exported"], ["app_inc"])
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("rustc"), "javac/rustc not installed")
+    def test_rust_java_repeat_and_mcp_project_history_cases_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            project = parent / "proj"
+            project.mkdir()
+            (project / "app.rs").write_text("fn rep(s: &str) -> String { s.repeat(3) }\n")
+            (project / "App.java").write_text('public class App {\n    public static String rep(String s) { return s.repeat(3); }\n}\n')
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 3)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("projects", {"folder": str(parent), "language": "rust", "summary": True}, parent)
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(payload["summary"]["projects"], 1)
+            out, bad = ba.mcp_tool_call("history", {"project": str(project), "count": True}, parent)
+            self.assertFalse(bad)
+            self.assertEqual(json.loads(out)["count"], 1)
+            out, bad = ba.mcp_tool_call("cases", {"project": str(project), "summary_only": True}, parent)
+            self.assertFalse(bad)
+            self.assertNotIn("units", json.loads(out))
 
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
