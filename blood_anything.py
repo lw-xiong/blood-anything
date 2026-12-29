@@ -11171,6 +11171,8 @@ def find_c_function(project, info):
 
 
 def c_like_body_to_js(body, byte_length=False):
+    body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
+    body = re.sub(r"\bstd::abs\s*\(", "Math.abs(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
     body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
