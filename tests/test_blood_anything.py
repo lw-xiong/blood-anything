@@ -6894,6 +6894,26 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:total"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_builtin_strings_record_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text(
+                "pub fn echo(s: String) -> String {\n    s\n}\n\n"
+                "pub fn is_blank(s: &str) -> bool {\n    s == \"\"\n}\n"
+            )
+            self.assertEqual([(u["key"], u["arg_types"], u["return_type"]) for u in ba.discover_rust_units(project)],
+                             [("app:echo", ["str"], "str"), ("app:is_blank", ["str"], "bool")])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:echo"]["arg_types"], ["str"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:echo", "app:is_blank"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
