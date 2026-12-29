@@ -6198,6 +6198,15 @@ else:
             self.assertTrue(rows)
             self.assertTrue(all(row["status"] != "ported" for row in rows))
 
+    def test_map_search_filters_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\ndef sub(a: int, b: int) -> int:\n    return a - b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--search", "sub", "--json"]), 0)
+            self.assertEqual([row["key"] for row in json.loads(buf.getvalue())["units"]], ["app:sub"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
