@@ -133,6 +133,6 @@ No. Blood Anything is an independent project. It is inspired by rust-anything, g
 
 ## Pasted snippets
 
-`blood-anything snippet --language python < function.py` (or `blood-anything translate - --language python`) records source from stdin in a temporary project and prints the drafted Blood port. `--json` returns `language`, `drafted`, `skipped`, `blood` and `tool_version`; use `--only module:func` to pick one unit; add `--gate` to verify the drafted function and include `gate.passed`/`gate.output`. The MCP server exposes the same as the `snippet` tool with `source` and `language` arguments. Supported choices match the built-in languages.
+`blood-anything snippet --language python < function.py` (or `blood-anything translate - --language python`) records source from stdin in a temporary project and prints the drafted Blood port. `--json` returns `language`, `drafted`, `skipped`, `blood` and `tool_version`; use `--only module:func` to pick one unit; `--out PATH` saves the drafted Blood file; add `--gate` to verify the drafted function and include `gate.passed`/`gate.output`. The MCP server exposes the same as the `snippet` tool with `source` and `language` arguments. Supported choices match the built-in languages.
 
 Human `doctor` output includes a `toolchains: X/Y available` line with missing backend names when applicable.
