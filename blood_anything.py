@@ -1333,6 +1333,12 @@ def cmd_map(args):
             for status, count in sorted(counts.items()):
                 print(f"{status:12} {count}")
         return 0
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote map: {out_path}")
+            return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8634,6 +8640,7 @@ def main(argv=None):
     map_cmd.add_argument("--open", action="store_true", help="only show units that are not ported")
     map_cmd.add_argument("--search", help="keep rows whose key or file contains this text")
     map_cmd.add_argument("--summary", action="store_true", help="print counts by status instead of rows")
+    map_cmd.add_argument("--out", help="write map JSON to this path")
     map_cmd.add_argument("--json", action="store_true")
     diff = sub.add_parser("diff", aliases=["compare"], help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
