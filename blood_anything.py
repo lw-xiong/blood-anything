@@ -3812,6 +3812,19 @@ class PyTranslator:
                 raise UnsupportedDraft("unsupported augmented assignment")
             code, btype = self.expr(stmt.value)
             left_type = self.types[name]
+            if isinstance(left_type, str) and left_type.startswith("list<") and left_type.endswith(">") and isinstance(stmt.op, ast.Add):
+                if btype != left_type or not isinstance(stmt.value, ast.List) or not stmt.value.elts:
+                    raise UnsupportedDraft("list += supports non-empty list literals only")
+                inner = left_type[5:-1]
+                pushes = []
+                for element in stmt.value.elts:
+                    element_code, element_type = self.expr(element)
+                    if element_type != inner:
+                        raise UnsupportedDraft("list += element type mismatch")
+                    if inner == "str" and not isinstance(element, ast.Constant):
+                        element_code = f"{element_code}.clone()"
+                    pushes.append(f"{name}.push({element_code})")
+                return "\n".join(pushes)
             if left_type == "str" and btype == "str" and isinstance(stmt.op, ast.Add):
                 chunks = [("expr", name)]
                 if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str) and safe_str(stmt.value.value):
