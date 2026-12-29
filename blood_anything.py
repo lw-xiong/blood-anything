@@ -552,12 +552,15 @@ def cmd_analyze(args):
         payload = dict(payload)
         payload["units"] = rows
         payload["sort"] = order
+    if getattr(args, "summary_only", False):
+        payload = dict(payload)
+        payload.pop("units", None)
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     summary = payload["summary"]
     print(f"analyze {payload['project']}: {summary['total']} units, {summary['ported']} ported, {summary['stubs']} stubs, {summary['stale']} stale, {summary['unrecorded']} unrecorded, {summary['skipped']} skipped")
-    for row in payload["units"]:
+    for row in payload.get("units") or []:
         note = f" ({row['reason']})" if row.get("reason") else ""
         print(f"{row['status']:10} {row['readiness']:7} {row['key']}  {row['file']}:{row['line']}  {row['cases']} cases, {row['errors']} errors{note}")
     return 0
@@ -8479,6 +8482,7 @@ def main(argv=None):
     analyze.add_argument("--status", help="keep only units with this status")
     analyze.add_argument("--blocked", action="store_true", help="keep only units blocked from porting")
     analyze.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="unit sort order")
+    analyze.add_argument("--summary-only", action="store_true", help="omit unit rows")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
