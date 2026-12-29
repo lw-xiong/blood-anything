@@ -5193,6 +5193,18 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_cases_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            text, failed = ba.mcp_tool_call("cases", {"project": str(project), "unit": "app:add"}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertGreater(payload["summary"]["records"], 0)
+            self.assertIn("app:add", payload["units"])
+
     def test_mcp_drift_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
