@@ -3476,6 +3476,20 @@ class PyTranslator:
                 return code, part_type
             if not (base_type.startswith("list<") and base_type.endswith(">")):
                 raise UnsupportedDraft("unsupported subscript target")
+            negative = (
+                isinstance(node.slice, ast.Constant)
+                and isinstance(node.slice.value, int)
+                and not isinstance(node.slice.value, bool)
+                and node.slice.value < 0
+            ) or (
+                isinstance(node.slice, ast.UnaryOp)
+                and isinstance(node.slice.op, ast.USub)
+                and isinstance(node.slice.operand, ast.Constant)
+                and isinstance(node.slice.operand.value, int)
+                and not isinstance(node.slice.operand.value, bool)
+            )
+            if negative:
+                raise UnsupportedDraft("negative list index")
             index_code, index_type = self.expr(node.slice)
             if index_type != "i64":
                 raise UnsupportedDraft("list index must be i64")
