@@ -3777,6 +3777,35 @@ class PyTranslator:
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             name = stmt.targets[0].id
+            if (
+                isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Name)
+                and stmt.value.func.id == "sum"
+                and len(stmt.value.args) == 1
+                and not stmt.value.keywords
+            ):
+                seq_code, seq_type = self.expr(stmt.value.args[0])
+                if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] in ("i64", "f64"):
+                    inner = seq_type[5:-1]
+                    if name in self.declared and self.types.get(name) != inner:
+                        raise UnsupportedDraft("sum assignment type mismatch")
+                    item_var = "sum_item"
+                    while item_var in self.types or item_var in self.params:
+                        item_var += "_"
+                    zero = "0" if inner == "i64" else "0.0"
+                    if name in self.declared:
+                        acc = "sum_tmp"
+                        while acc in self.types or acc in self.params:
+                            acc += "_"
+                        lines = [f"let {acc}: {blood_type(inner)} = {zero}"]
+                        lines.append(f"for {item_var} in {seq_code} {{\n    {acc} = {acc} + {item_var}\n}}")
+                        lines.append(f"{name} = {acc}")
+                        return "\n".join(lines)
+                    self.declared.add(name)
+                    self.types[name] = inner
+                    lines = [f"let {name}: {blood_type(inner)} = {zero}"]
+                    lines.append(f"for {item_var} in {seq_code} {{\n    {name} = {name} + {item_var}\n}}")
+                    return "\n".join(lines)
             if isinstance(stmt.value, ast.List) and not stmt.value.elts and isinstance(self.ret, str) and self.ret.startswith("list<") and name not in self.declared:
                 self.declared.add(name)
                 self.types[name] = self.ret
