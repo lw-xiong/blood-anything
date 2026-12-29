@@ -1075,6 +1075,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("1 static candidates", buf.getvalue())
             self.assertNotIn("app:add", buf.getvalue())
 
+    def test_analyze_ready_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\nasync def later(a: int) -> int:\n    return a\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["analyze", str(project), "--ready", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["units"])
+            self.assertTrue(all(row["readiness"] == "ready" for row in payload["units"]))
+            self.assertNotIn("app:later", [row["key"] for row in payload["units"]])
+
     def test_analyze_ranks_migration_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
