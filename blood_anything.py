@@ -1147,9 +1147,16 @@ def cmd_rules(args):
         if removed in rules:
             rules.remove(removed)
             write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    cleared = None
+    if getattr(args, "clear", False):
+        cleared = len(rules)
+        rules = []
+        write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
     payload = {"project": str(project), "tool_version": __version__, "rules": rules}
     if added is not None:
         payload["added"] = added
+    if cleared is not None:
+        payload["cleared"] = cleared
     if removed is not None:
         payload["removed"] = removed
     if getattr(args, "json", False):
@@ -1159,6 +1166,8 @@ def cmd_rules(args):
         print(f"added rule: {added}")
     if removed is not None:
         print(f"removed rule: {removed}")
+    if cleared is not None:
+        print(f"cleared {cleared} rules")
     if not rules:
         print("rules: none recorded")
         return 0
@@ -7652,6 +7661,7 @@ def main(argv=None):
     rules.add_argument("project")
     rules.add_argument("--add", help="append a rule")
     rules.add_argument("--remove", help="remove a matching rule")
+    rules.add_argument("--clear", action="store_true", help="remove all stored rules")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
