@@ -196,3 +196,5 @@ Rust drafts `.sqrt()`/`.powf(y)`; Go drafts `strings.Fields`; MCP `draft` accept
 Rust drafts float `.sqrt`, `.powf`, `.abs`, `.floor`, `.ceil`, `.min`, `.max` and `.clamp` methods.
 
 C++ drafts `std::sqrt`/`floor`/`ceil`/`pow`/`fabs`; MCP `rules` accepts remove/clear and MCP `report` accepts out.
+
+Lua drafts `string.upper`/`lower`/`len` and `tostring`; Perl drafts single-arg `sprintf`; Go drafts `strings.Index`; MCP `ir` accepts out.
