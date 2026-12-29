@@ -661,6 +661,38 @@ class FeatureTests(unittest.TestCase):
             ba.save_state(project, state)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_math_floor_and_sqrt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function floorDiv(a: number, b: number): number {\n"
+                "  return Math.floor(a / b);\n"
+                "}\n\n"
+                "export function root(x: number): number {\n"
+                "  return Math.sqrt(x);\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:floorDiv", "app:root"], reasons)
+            self.assertEqual(infos["app:floorDiv"]["return_type"], "i64")
+            self.assertEqual(infos["app:root"]["return_type"], "f64")
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:floorDiv", "app:root"])
+            port_text = port.read_text()
+            self.assertIn(".floor()", port_text)
+            self.assertIn(".sqrt()", port_text)
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_draft_translates_list_includes(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
