@@ -222,3 +222,5 @@ Python recorder supports `Option<T>` (including runtime `None` and `None` defaul
 Python recorder also snapshots project files around each call and records created/modified/deleted paths under `file_effects`; state mutating methods record `state_transitions`.
 
 AWK backend: `.awk` files expose `function name(a, b)` units through `discover_awk_units` / `record_awk_units`, snippet language `awk`, and held-out gate recording.
+
+Final draft coverage adds Go `strings.ToTitle`, Java `equalsIgnoreCase`, C++ `.front()`, Rust `Vec<String>::join`, Ruby list `.reverse`, Lua `table.concat`/`table.insert`, and Perl `until` loops.

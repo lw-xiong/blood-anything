@@ -9,7 +9,7 @@ Blood Anything supports thirteen built-in backends — Python, JavaScript, TypeS
 - [x] Record variadic parameters and test default values as omitted calls (`*args`, `**kwargs`, Blood default params).
 - [x] Bridge map and string-list signatures; generated Python, C, Rust and Go host bindings.
 - [x] Record state mutations and file side effects for functions that are not pure (`state_transitions`, `file_effects`).
-- Extend drafts for string APIs, collection operations and control flow across Go, Java, C++, Rust, Ruby, Lua, Perl and AWK.
+- [x] Extend drafts for string APIs, collection operations and control flow across Go, Java, C++, Rust, Ruby, Lua, Perl and AWK.
 
 ## Later
 
