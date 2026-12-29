@@ -745,6 +745,43 @@ class FeatureTests(unittest.TestCase):
             self.assertIn(".sqrt()", port_text)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_increment_statements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function countWhile(n: number): number {\n"
+                "  let i = 0;\n"
+                "  let total = 0;\n"
+                "  while (i < n) {\n"
+                "    total += i;\n"
+                "    i++;\n"
+                "  }\n"
+                "  return total;\n"
+                "}\n\n"
+                "export function countDown(n: number): number {\n"
+                "  let total = 0;\n"
+                "  while (n > 0) {\n"
+                "    total += n;\n"
+                "    n--;\n"
+                "  }\n"
+                "  return total;\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:countDown", "app:countWhile"], reasons)
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                ba.prepare(project, state, {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:countDown", "app:countWhile"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_draft_translates_inclusive_for_loop(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
