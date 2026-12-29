@@ -10240,8 +10240,8 @@ class JsParser:
                 if name == "length":
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase"):
-                    mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower"}[name]
+                if name in ("trim", "trimStart", "trimEnd", "startsWith", "endsWith", "replace", "toUpperCase", "toLowerCase", "split"):
+                    mapped = {"trim": "strip", "trimStart": "lstrip", "trimEnd": "rstrip", "startsWith": "startswith", "endsWith": "endswith", "replace": "replace", "toUpperCase": "upper", "toLowerCase": "lower", "split": "split"}[name]
                     values = self.args()
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
                     continue
