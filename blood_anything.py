@@ -10835,6 +10835,48 @@ class GoParser:
                 if len(args) != 1:
                     raise UnsupportedDraft("unsupported Go conversion")
                 return ast.Call(func=ast.Name(id=conversions[tok], ctx=ast.Load()), args=args, keywords=[])
+            if tok == "fmt" and self.peek()[1] == ".":
+                self.next()
+                _, name = self.next()
+                if name != "Sprintf" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported fmt.{name}")
+                call_args = self.args()
+                if not call_args or not isinstance(call_args[0], ast.Constant) or not isinstance(call_args[0].value, str):
+                    raise UnsupportedDraft("unsupported fmt.Sprintf format")
+                text = call_args[0].value
+                values = call_args[1:]
+                parts, current, index = [], "", 0
+                import re as _re
+                while index < len(text):
+                    if text[index] != "%":
+                        current += text[index]
+                        index += 1
+                        continue
+                    if index + 1 < len(text) and text[index + 1] == "%":
+                        current += "%"
+                        index += 2
+                        continue
+                    if index + 1 >= len(text) or text[index + 1] not in "sdfv":
+                        raise UnsupportedDraft("unsupported fmt.Sprintf verb")
+                    verb = text[index + 1]
+                    if not values:
+                        raise UnsupportedDraft("missing fmt.Sprintf value")
+                    if current:
+                        parts.append(ast.Constant(value=current))
+                        current = ""
+                    value = values.pop(0)
+                    parts.append(value if verb == "s" else ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[value], keywords=[]))
+                    index += 2
+                if current:
+                    parts.append(ast.Constant(value=current))
+                if values:
+                    raise UnsupportedDraft("extra fmt.Sprintf value")
+                if not parts:
+                    return ast.Constant(value="")
+                result = parts[0]
+                for part in parts[1:]:
+                    result = ast.BinOp(left=result, op=ast.Add(), right=part)
+                return result
             if tok == "math" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
@@ -11177,8 +11219,8 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust chars method")
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone", "as_str") and self.accept("(") and self.accept(")"):
-                    if name in ("to_string", "clone", "as_str"):
+                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone", "as_str", "to_owned") and self.accept("(") and self.accept(")"):
+                    if name in ("to_string", "clone", "as_str", "to_owned"):
                         continue
                     mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=[], keywords=[])
@@ -11254,6 +11296,11 @@ class RustParser:
                 self.expect("(")
                 self.expect(")")
                 return ast.List(elts=[], ctx=ast.Load())
+            if tok == "String" and self.accept(":") and self.accept(":") and self.accept("from"):
+                self.expect("(")
+                value = self.expression()
+                self.expect(")")
+                return value
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
@@ -11317,6 +11364,7 @@ def find_c_function(project, info):
 def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\bstd::to_string\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"\bString\.valueOf\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
+    body = re.sub(r"\b(?:Integer|Long)\.toString\s*\(\s*([^()]*)\s*\)", r"String(\1)", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
     body = re.sub(r"\bstd::abs\s*\(", "Math.abs(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
