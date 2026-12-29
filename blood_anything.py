@@ -3223,8 +3223,8 @@ class PyTranslator:
                 op = "<" if name == "min" else ">"
                 return f"(if {args[0][0]} {op} {args[1][0]} {{ {args[0][0]} }} else {{ {args[1][0]} }})", args[0][1]
             raise UnsupportedDraft(f"unsupported call {name}")
-        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-            recv_type = self.types.get(node.func.value.id)
+        if isinstance(node.func, ast.Attribute):
+            recv_code, recv_type = self.expr(node.func.value)
             if isinstance(recv_type, str) and recv_type.startswith("map<str, ") and recv_type.endswith(">"):
                 method = node.func.attr
                 inner = recv_type[9:-1]
@@ -3237,7 +3237,7 @@ class PyTranslator:
                         raise UnsupportedDraft("map default type mismatch")
                     if inner == "str" and not isinstance(node.args[1], ast.Constant):
                         default_code = f"{default_code}.clone()"
-                    return f"({node.func.value.id}.get({key_code}) ?? {default_code})", inner
+                    return f"({recv_code}.get({key_code}) ?? {default_code})", inner
                 raise UnsupportedDraft(f"unsupported map method {method}")
             if isinstance(recv_type, str) and recv_type.startswith("list<") and recv_type.endswith(">"):
                 method = node.func.attr
@@ -3248,19 +3248,19 @@ class PyTranslator:
                         raise UnsupportedDraft("list membership type mismatch")
                     if inner == "str":
                         arg_code = f"{arg_code}.clone()"
-                    return f"({node.func.value.id}.contains({arg_code}))", "bool"
+                    return f"({recv_code}.contains({arg_code}))", "bool"
                 raise UnsupportedDraft(f"unsupported list method {method}")
             if recv_type == "str":
                 method = node.func.attr
                 args = [self.expr(arg) for arg in node.args]
                 simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end", "upper": "upper", "lower": "lower"}
                 if method in simple and not args:
-                    return f"({node.func.value.id}.{simple[method]}())", "str"
+                    return f"({recv_code}.{simple[method]}())", "str"
                 if method in ("startswith", "endswith") and len(args) == 1 and args[0][1] == "str":
                     fn = "starts_with" if method == "startswith" else "ends_with"
-                    return f"({node.func.value.id}.{fn}({args[0][0]}))", "bool"
+                    return f"({recv_code}.{fn}({args[0][0]}))", "bool"
                 if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
-                    return f"({node.func.value.id}.replace({args[0][0]}, {args[1][0]}))", "str"
+                    return f"({recv_code}.replace({args[0][0]}, {args[1][0]}))", "str"
                 raise UnsupportedDraft(f"unsupported string method {method}")
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
