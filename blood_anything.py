@@ -2934,6 +2934,10 @@ def lua_expr_to_js(text):
     text = re.sub(r"\bor\b", "||", text)
     text = re.sub(r"\bnot\b", "!", text)
     text = re.sub(r"\bmath\.(abs|min|max|floor|ceil|sqrt|trunc)\b", r"Math.\1", text)
+    text = re.sub(r"\bstring\.upper\s*\(\s*([^()]+?)\s*\)", r"String(\1).toUpperCase()", text)
+    text = re.sub(r"\bstring\.lower\s*\(\s*([^()]+?)\s*\)", r"String(\1).toLowerCase()", text)
+    text = re.sub(r"\bstring\.len\s*\(\s*([^()]+?)\s*\)", r"String(\1).length", text)
+    text = re.sub(r"\btostring\s*\(\s*([^()]+?)\s*\)", r"String(\1)", text)
     return text
 
 
@@ -3453,6 +3457,7 @@ def perl_body_to_js(body, param_map=None):
         line = re.sub(r"\bint\s*\(\s*\$(\w+)\s*\)", r"Math.trunc($\1)", line)
         line = re.sub(r"\bsqrt\s*\(\s*\$(\w+)\s*\)", r"Math.sqrt($\1)", line)
         line = re.sub(r"\babs\s*\(\s*\$(\w+)\s*\)", r"Math.abs($\1)", line)
+        line = re.sub(r'\bsprintf\s*\(\s*"%[sd]i?"\s*,\s*(\$?\w+)\s*\)', r"String(\1)", line)
         line = re.sub(r"\bmy\s+\$", "let ", line)
         line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
         line = re.sub(r"^unless\s*\((.*)\)\s*\{$", r"if (!(\1)) {", line)
@@ -8248,7 +8253,7 @@ MCP_TOOLS = [
     {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
-    {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}, "language": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
@@ -8397,7 +8402,14 @@ def mcp_tool_call(name, arguments, cwd):
             payload["out"] = str(target)
         return json.dumps(payload, indent=2), False
     if name == "ir":
-        return json.dumps(build_ir(load_state(project)), indent=2, sort_keys=True), False
+        payload = build_ir(load_state(project))
+        out = arguments.get("out")
+        if isinstance(out, str) and out:
+            target = Path(out).resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            payload["out"] = str(target)
+        return json.dumps(payload, indent=2, sort_keys=True), False
     if name == "bench":
         return capture_call(cmd_bench, argparse.Namespace(
             project=str(project),
@@ -11068,6 +11080,8 @@ class GoParser:
                     return ast.BinOp(left=args[0], op=ast.Mult(), right=args[1])
                 if name == "Fields" and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="split", ctx=ast.Load()), args=[], keywords=[])
+                if name == "Index" and len(args) == 2:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="find", ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "SplitN" and len(args) == 3 and isinstance(args[2], ast.Constant) and isinstance(args[2].value, int):
                     n = args[2].value
                     if n == 0:
