@@ -11101,8 +11101,8 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust chars method")
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string") and self.accept("(") and self.accept(")"):
-                    if name == "to_string":
+                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone") and self.accept("(") and self.accept(")"):
+                    if name in ("to_string", "clone"):
                         continue
                     mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=[], keywords=[])
