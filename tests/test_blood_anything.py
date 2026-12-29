@@ -745,6 +745,31 @@ class FeatureTests(unittest.TestCase):
             self.assertIn(".sqrt()", port_text)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_math_trunc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function cut(x: number): number {\n  return Math.trunc(x);\n}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:cut"], reasons)
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                ba.prepare(project, state, {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:cut"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+            import ast
+            tree = ast.parse("def f(x):\n    return trunc(x)\n")
+            translator = ba.PyTranslator({"x": "f64", "__fn_name__": "f"}, "i64")
+            self.assertIn("(x.to_i64())", translator.translate(tree.body[0]))
+
     def test_ts_draft_translates_else_if_chains(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
