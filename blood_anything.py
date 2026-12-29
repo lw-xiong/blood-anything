@@ -1863,7 +1863,8 @@ def load_module(project, unit):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    source = path.read_text()
+    exec(compile(source, str(path), "exec"), module.__dict__)
     return module
 
 
