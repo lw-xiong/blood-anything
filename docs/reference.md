@@ -202,3 +202,5 @@ Lua drafts `string.upper`/`lower`/`len` and `tostring`; Perl drafts single-arg `
 MCP option parity: explain(search,count), context(unit,summary,out), obligations(check,filter,out), contract(out,check,diff), verifier(out), confidence(min,units), audit(strict,summary_only,out), log(event,out), status(unit,sort,stale_only,summary_only,out).
 
 Java drafts `Math.floor`/`ceil`; MCP `map` accepts sort/errors/cases_min/summary/out; MCP `rules` accepts export/import/has/count.
+
+Lua drafts `string.rep`; Rust drafts `x.powi(literal)`; MCP adds `bundle`, `selftest`, and `setup` check.
