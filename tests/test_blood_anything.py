@@ -1691,6 +1691,39 @@ class FeatureTests(unittest.TestCase):
             marks = {row["key"]: row["status"] for row in payload["units"]}
             self.assertEqual(marks, {"app:add": "ported", "app:sub": "missing"})
 
+    def test_coverage_counts_adapter_units(self):
+        adapter_src = """#!/usr/bin/env python3
+import json
+import sys
+
+if sys.argv[1] == "list":
+    print(json.dumps({"units": [
+        {"key": "app:sum", "module": "app", "func": "sum", "file": "app.rb", "params": [{"name": "a", "type": "i64"}, {"name": "b", "type": "i64"}], "returns": "i64"},
+        {"key": "app:weird", "module": "app", "func": "weird", "file": "app.rb", "params": [{"name": "x", "type": "option<i64>"}], "returns": "i64"},
+    ]}))
+else:
+    for line in sys.stdin:
+        req = json.loads(line)
+        a, b = req["args"]
+        print(json.dumps({"id": req["id"], "ok": True, "value": a + b}))
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            adapter = project / ".blood-anything/adapter"
+            adapter.parent.mkdir(parents=True)
+            adapter.write_text(adapter_src)
+            adapter.chmod(0o755)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            payload = ba.coverage_payload(project)
+            self.assertEqual(payload["discovered"], 2)
+            self.assertEqual(payload["recorded_in_scan"], 1)
+            self.assertEqual(payload["percent"], 50.0)
+            rows = {row["key"]: row for row in payload["units"]}
+            self.assertEqual(rows["app:sum"]["language"], "adapter")
+            self.assertEqual(rows["app:weird"]["language"], "adapter")
+
     def test_coverage_fail_under_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
