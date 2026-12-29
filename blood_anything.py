@@ -1681,8 +1681,16 @@ def function_body_index(text, start):
             newline = text.find("\n", i)
             i = len(text) if newline < 0 else newline
             continue
-        elif text.startswith("ensures", i) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) and (i + 7 >= len(text) or not (text[i + 7].isalnum() or text[i + 7] == "_")):
-            brace = text.find("{", i + 7)
+        elif any(
+            text.startswith(clause, i)
+            and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_"))
+            and (i + len(clause) >= len(text) or not (text[i + len(clause)].isalnum() or text[i + len(clause)] == "_"))
+            for clause in ("ensures", "fails", "needs")
+        ):
+            keyword_end = i
+            while keyword_end < len(text) and (text[keyword_end].isalnum() or text[keyword_end] == "_"):
+                keyword_end += 1
+            brace = text.find("{", keyword_end)
             if brace < 0:
                 return -1
             depth = 0
