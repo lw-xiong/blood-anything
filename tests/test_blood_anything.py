@@ -819,6 +819,22 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(failures.read_text())
             self.assertTrue(payload["failures"])
 
+    def test_diff_unit_filters_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["diff", str(project), "--unit", "app:add", "--json"]), 1)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["failures"])
+            self.assertTrue(all("app:add" in str(item) for item in payload["failures"]))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["diff", str(project), "--unit", "app:missing", "--json"]), 0)
+
     def test_diff_command_shows_port_differences(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
