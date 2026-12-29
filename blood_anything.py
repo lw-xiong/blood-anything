@@ -3801,6 +3801,47 @@ class PyTranslator:
             if (
                 isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Name)
+                and stmt.value.func.id in ("min", "max")
+                and len(stmt.value.args) == 1
+                and not stmt.value.keywords
+            ):
+                seq_code, seq_type = self.expr(stmt.value.args[0])
+                if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] in ("i64", "f64", "str"):
+                    inner = seq_type[5:-1]
+                    if name in self.declared and self.types.get(name) != inner:
+                        raise UnsupportedDraft("min/max assignment type mismatch")
+                    op = ">" if stmt.value.func.id == "max" else "<"
+                    first = f"{seq_code}[0u64].clone()" if inner == "str" else f"{seq_code}[0u64]"
+                    item_var = "best_item"
+                    while item_var in self.types or item_var in self.params:
+                        item_var += "_"
+                    item_value = f"{item_var}.clone()" if inner == "str" else item_var
+                    if name not in self.declared:
+                        self.declared.add(name)
+                        self.types[name] = inner
+                        return (
+                            f"let {name} = {first}\n"
+                            f"for {item_var} in {seq_code} {{\n"
+                            f"    if {item_var} {op} {name} {{\n"
+                            f"        {name} = {item_value}\n"
+                            f"    }}\n"
+                            f"}}"
+                        )
+                    temp = "best_tmp"
+                    while temp in self.types or temp in self.params or temp == item_var:
+                        temp += "_"
+                    return (
+                        f"let {temp} = {first}\n"
+                        f"for {item_var} in {seq_code} {{\n"
+                        f"    if {item_var} {op} {temp} {{\n"
+                        f"        {temp} = {item_value}\n"
+                        f"    }}\n"
+                        f"}}\n"
+                        f"{name} = {temp}"
+                    )
+            if (
+                isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Name)
                 and stmt.value.func.id == "sorted"
                 and len(stmt.value.args) == 1
             ):
