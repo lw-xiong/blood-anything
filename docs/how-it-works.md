@@ -117,7 +117,7 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - `coverage` reports discovered, recorded, skipped and missing units per file; `--fail-under N` exits 1 when recorded coverage percentage is below N. Adapter projects count the adapter's recorded and skipped units from state as discovered adapter rows.
 - `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend; map arguments are built with `Map.new` in the temporary `main`; `bench --all` loops over every ported success-only unit.
 - `mcp` serves scan, ir, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio JSON-RPC.
-- `setup` writes `.agents/skills/blood-anything/SKILL.md` and, with `--write`, merges `.mcp.json`.
+- `setup` writes `.agents/skills/blood-anything/SKILL.md` (covering scan, transfuse including `--only`, draft, gate, `ir`, `upgrade`, verification extras and `doctor`) and, with `--write`, merges `.mcp.json`.
 - `status` and `context` show ported, stubbed, stale, coverage, and skipped information.
 
 ## Limits in 0.2.x
