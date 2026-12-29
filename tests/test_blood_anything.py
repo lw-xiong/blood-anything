@@ -3899,6 +3899,20 @@ else:
             result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {"project": str(project)}}}, project)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_coverage_fail_under(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None))
+            tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, project)
+            coverage = next(tool for tool in tools["result"]["tools"] if tool["name"] == "coverage")
+            self.assertIn("fail_under", coverage["inputSchema"]["properties"])
+            result = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "coverage", "arguments": {"project": str(project), "fail_under": 101}}}, project)
+            payload = json.loads(result["result"]["content"][0]["text"])
+            self.assertEqual(payload["percent"], 100.0)
+            self.assertTrue(result["result"]["isError"])
+
     def test_mcp_doctor_tool(self):
         tools = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, Path("."))
         names = {tool["name"] for tool in tools["result"]["tools"]}
