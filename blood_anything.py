@@ -1159,6 +1159,11 @@ def cmd_diff(args):
         "categories": report.get("categories", {}),
         "tests": tests,
     }
+    out = getattr(args, "failures_out", None)
+    if out:
+        out_path = Path(out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps({"failures": payload["failures"], "diagnostics": payload["diagnostics"]}, indent=2, sort_keys=True) + "\n")
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0 if payload["passed"] else 1
@@ -7748,6 +7753,7 @@ def main(argv=None):
     diff = sub.add_parser("diff", help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
     diff.add_argument("--timeout", type=float, default=120)
+    diff.add_argument("--failures-out", help="write failures and diagnostics JSON to this path")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
