@@ -5008,6 +5008,18 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_history_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = self.setup_add(project)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            text, failed = ba.mcp_tool_call("history", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertEqual(len(payload["history"]), 1)
+
     def test_mcp_setup_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
