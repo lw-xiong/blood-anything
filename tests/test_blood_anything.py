@@ -1264,6 +1264,29 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:indexed_names", "app:weighted_total"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_numeric_conversions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def truncate(x: float) -> int:\n"
+                "    return int(x)\n\n"
+                "def widen(n: int) -> float:\n"
+                "    return float(n) * 0.5\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:truncate", "app:widen"], reasons)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:truncate", "app:widen"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_str_conversion(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
