@@ -6157,6 +6157,23 @@ else:
             self.assertIsInstance(data, list)
             self.assertTrue(data)
 
+    def test_diff_known_failures_suppresses_known(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            known = project / "known.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.main(["diff", str(project), "--write-known-failures", str(known), "--json"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["diff", str(project), "--known-failures", str(known), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["failures"], [])
+            self.assertGreater(payload["known_matches"], 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
