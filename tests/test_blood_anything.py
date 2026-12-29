@@ -8894,6 +8894,47 @@ else:
             self.assertFalse(bad)
             self.assertIn("calc:add", out)
 
+    @unittest.skipUnless(all(shutil.which(x) for x in ("rustc","ruby","g++","lua","go","python3")), "language toolchains missing")
+    def test_math_exp_log_atan2_and_mcp_file_inputs_out_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "pyapp.py").write_text("import math\n\ndef py_pow(x: float) -> float:\n    return math.pow(x, 2.0)\n\ndef py_hyp(x: float, y: float) -> float:\n    return math.hypot(x, y)\n\ndef py_exp(x: float) -> float:\n    return math.exp(x)\n\ndef py_log(x: float) -> float:\n    return math.log(x * x + 1.0)\n\ndef py_log2(x: float) -> float:\n    return math.log2(x * x + 1.0)\n\ndef py_atan2(y: float, x: float) -> float:\n    return math.atan2(y, x)\n")
+            (project / "rsapp.rs").write_text("fn rs_exp(x: f64) -> f64 { x.exp() }\nfn rs_ln(x: f64) -> f64 { (x * x + 1.0).ln() }\nfn rs_log2(x: f64) -> f64 { (x * x + 1.0).log2() }\nfn rs_atan2(y: f64, x: f64) -> f64 { y.atan2(x) }\n")
+            (project / "rbapp.rb").write_text("def rb_exp(x)\n  Math.exp(x)\nend\ndef rb_log2(x)\n  Math.log2(x * x + 1.0)\nend\ndef rb_atan2(y, x)\n  Math.atan2(y, x)\nend\n")
+            (project / "cppapp.cpp").write_text("#include <cmath>\ndouble cpp_exp(double x) { return std::exp(x); }\ndouble cpp_log(double x) { return std::log(x * x + 1.0); }\ndouble cpp_log2(double x) { return std::log2(x * x + 1.0); }\ndouble cpp_atan2(double y, double x) { return std::atan2(y, x); }\n")
+            (project / "luaapp.lua").write_text("function lua_exp(x)\n    return math.exp(x)\nend\n")
+            (project / "goapp.go").write_text("package goapp\n\nimport \"math\"\n\nfunc go_exp(x float64) float64 { return math.Exp(x * 0.01) }\nfunc go_log(x float64) float64 { return math.Log(x*x + 1.0) }\nfunc go_log2(x float64) float64 { return math.Log2(x*x + 1.0) }\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(len(state["units"]), 22)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 22)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            src = project / "src.py"
+            src.write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            out, bad = ba.mcp_tool_call("snippet", {"file": str(src), "language": "python"}, project)
+            self.assertFalse(bad)
+            self.assertIn("app_add", json.loads(out)["blood"])
+            pfile = project / "projects.json"
+            out, bad = ba.mcp_tool_call("projects", {"folder": str(project), "out": str(pfile)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(pfile.exists())
+            nfile = project / "next.json"
+            out, bad = ba.mcp_tool_call("next", {"project": str(project), "out": str(nfile)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(nfile.exists())
+            cproj = project / "conv"
+            cproj.mkdir()
+            (cproj / "c.py").write_text("def mul(a: int, b: int) -> int:\n    return a * b\n")
+            (cproj / "inputs.json").write_text(json.dumps({"c:mul": [[2, 3], [4, 5]]}))
+            out, bad = ba.mcp_tool_call("convert", {"project": str(cproj), "inputs": str(cproj / "inputs.json")}, project)
+            self.assertFalse(bad)
+            self.assertTrue(json.loads(out)["gate"]["passed"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
