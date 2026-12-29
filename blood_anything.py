@@ -4269,6 +4269,31 @@ class PyTranslator:
                 for target, tmp in zip(targets, temps):
                     lines.append(("stmt", f"{target.id} = {tmp}"))
                 continue
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
+                and len(stmt.targets[0].elts) >= 2
+                and all(isinstance(target, ast.Name) for target in stmt.targets[0].elts)
+            ):
+                value_code, value_type = self.expr(stmt.value)
+                parts = tuple_parts(value_type)
+                if parts is not None and len(parts) == len(stmt.targets[0].elts) and all(part in ("i64", "f64", "bool") for part in parts):
+                    tmp = "tuple_tmp"
+                    while tmp in self.types or tmp in self.params:
+                        tmp += "_"
+                    lines.append(("stmt", f"let {tmp} = {value_code}"))
+                    for index, (target, part) in enumerate(zip(stmt.targets[0].elts, parts)):
+                        name = target.id
+                        if name in self.declared or name in self.types:
+                            if self.types.get(name) != part:
+                                raise UnsupportedDraft("multiple assignment type mismatch")
+                            lines.append(("stmt", f"{name} = {tmp}.{index}"))
+                        else:
+                            self.declared.add(name)
+                            self.types[name] = part
+                            lines.append(("stmt", f"let {name}: {blood_type(part)} = {tmp}.{index}"))
+                    continue
             assign = self.assign_text(stmt)
             if assign is not None:
                 lines.append(("stmt", assign))
