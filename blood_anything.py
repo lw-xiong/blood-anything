@@ -3919,6 +3919,27 @@ class PyTranslator:
                         lines.append(("stmt", f"out.insert({key_code}, {val_code})"))
                     lines.append(("expr", "out"))
                     return lines
+                if (
+                    isinstance(stmt.value, ast.Call)
+                    and isinstance(stmt.value.func, ast.Name)
+                    and stmt.value.func.id == "sum"
+                    and len(stmt.value.args) == 1
+                    and not stmt.value.keywords
+                    and self.ret in ("i64", "f64")
+                ):
+                    seq_code, seq_type = self.expr(stmt.value.args[0])
+                    if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] == self.ret:
+                        total_var = "sum_total"
+                        while total_var in self.types or total_var in self.params:
+                            total_var += "_"
+                        item_var = "sum_item"
+                        while item_var in self.types or item_var in self.params or item_var == total_var:
+                            item_var += "_"
+                        zero = "0" if self.ret == "i64" else "0.0"
+                        lines.append(("stmt", f"let {total_var} = {zero}"))
+                        lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    {total_var} = {total_var} + {item_var}\n}}"))
+                        lines.append(("expr", total_var))
+                        return lines
                 code, btype = self.expr(stmt.value)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
