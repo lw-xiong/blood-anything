@@ -693,6 +693,43 @@ class FeatureTests(unittest.TestCase):
             self.assertIn(".sqrt()", port_text)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_records_and_gates_maps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function lookup(scores: Record<string, number>, key: string): number {\n"
+                "  if (!(key in scores)) return -1;\n"
+                "  return scores[key];\n"
+                "}\n\n"
+                "export function wrap(n: number): Record<string, number> {\n"
+                "  return { value: n };\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:lookup", "app:wrap"], reasons)
+            self.assertEqual(infos["app:lookup"]["arg_types"], ["map<str, i64>", "str"])
+            self.assertEqual(infos["app:wrap"]["return_type"], "map<str, i64>")
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            port.write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_lookup(scores: Map<str, i64>, key: str) -> i64 {\n"
+                "    scores.get(key) ?? -1\n"
+                "}\n\n"
+                "pub fn app_wrap(n: i64) -> Map<str, i64> {\n"
+                "    let out = Map.new<str, i64>()\n"
+                "    out.insert(\"value\", n)\n"
+                "    out\n"
+                "}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_draft_translates_list_includes(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
