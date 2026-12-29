@@ -182,3 +182,5 @@ Coverage JSON includes `by_language`; `explain go` and `explain rust` summarize 
 `status --language`, `report --status`, `next --status` and MCP `status`/`report`/`next` matching filters narrow rows and summaries.
 
 `draft --language <backend>` and `bridge --language <backend>` filter unit selection; MCP `draft`/`bridge` accept `language`.
+
+MCP `projects`, `history` and `cases` now expose their CLI filter/flag options.
