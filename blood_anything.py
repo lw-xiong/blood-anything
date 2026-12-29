@@ -4001,6 +4001,27 @@ class PyTranslator:
                 if (
                     isinstance(stmt.value, ast.Call)
                     and isinstance(stmt.value.func, ast.Name)
+                    and stmt.value.func.id in ("min", "max")
+                    and len(stmt.value.args) == 1
+                    and not stmt.value.keywords
+                    and self.ret in ("i64", "f64")
+                ):
+                    seq_code, seq_type = self.expr(stmt.value.args[0])
+                    if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] == self.ret:
+                        best_var = "best_value"
+                        while best_var in self.types or best_var in self.params:
+                            best_var += "_"
+                        item_var = "best_item"
+                        while item_var in self.types or item_var in self.params or item_var == best_var:
+                            item_var += "_"
+                        op = ">" if stmt.value.func.id == "max" else "<"
+                        lines.append(("stmt", f"let {best_var} = {seq_code}[0u64]"))
+                        lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    if {item_var} {op} {best_var} {{\n        {best_var} = {item_var}\n    }}\n}}"))
+                        lines.append(("expr", best_var))
+                        return lines
+                if (
+                    isinstance(stmt.value, ast.Call)
+                    and isinstance(stmt.value.func, ast.Name)
                     and stmt.value.func.id == "sorted"
                     and len(stmt.value.args) == 1
                     and isinstance(self.ret, str)
