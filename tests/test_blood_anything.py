@@ -745,6 +745,32 @@ class FeatureTests(unittest.TestCase):
             self.assertIn(".sqrt()", port_text)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_ts_draft_translates_else_if_chains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function grade(n: number): string {\n"
+                "  if (n >= 90) return \"A\";\n"
+                "  else if (n >= 80) return \"B\";\n"
+                "  else if (n >= 70) return \"C\";\n"
+                "  else return \"F\";\n"
+                "}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:grade"], reasons)
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                ba.prepare(project, state, {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:grade"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_ts_draft_translates_increment_statements(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
