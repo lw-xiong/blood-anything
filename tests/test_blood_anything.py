@@ -1757,6 +1757,27 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:swap_add", "app:swap_pair"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_sum_inside_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def sum_or_zero(xs: list[int]) -> int:\n"
+                "    if len(xs) == 0:\n"
+                "        return 0\n"
+                "    return sum(xs)\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:sum_or_zero", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:sum_or_zero"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_or_zero"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_sorted_reverse_returns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
