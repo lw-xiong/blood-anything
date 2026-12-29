@@ -1494,6 +1494,12 @@ def cmd_rules(args):
                 rules.append(text)
                 imported += 1
         write_text(rules_path(project), json.dumps(rules, indent=2) + "\n")
+    if getattr(args, "count", False):
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "count": len(rules)}, indent=2, sort_keys=True))
+        else:
+            print(len(rules))
+        return 0
     has = getattr(args, "has", None)
     found = None
     if has is not None:
@@ -8635,6 +8641,7 @@ def main(argv=None):
     rules.add_argument("--export", help="write the rules list to this JSON path")
     rules.add_argument("--import", dest="import_path", help="merge rules from this JSON list file")
     rules.add_argument("--has", help="exit 0 when this exact rule exists, 1 otherwise")
+    rules.add_argument("--count", action="store_true", help="print only the number of rules")
     rules.add_argument("--json", action="store_true")
     confidence = sub.add_parser("confidence", help="summarize evidence and gate confidence for a project")
     confidence.add_argument("project")
