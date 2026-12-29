@@ -6367,6 +6367,14 @@ else:
                 self.assertEqual(ba.main(["scan", str(project), "--files", "--json"]), 0)
             self.assertEqual(json.loads(buf.getvalue())["files"], {"app.py": 1, "other.py": 1})
 
+    def test_rules_has_checks_presence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "rule one"]), 0)
+                self.assertEqual(ba.main(["rules", str(project), "--has", "rule one"]), 0)
+                self.assertEqual(ba.main(["rules", str(project), "--has", "missing", "--json"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
