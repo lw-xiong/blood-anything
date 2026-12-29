@@ -6416,6 +6416,26 @@ else:
             self.assertIn("verifier", text)
             self.assertIn("contract", text)
 
+    def test_bundle_exports_and_lists_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "proj"
+            project.mkdir()
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            archive = Path(tmp) / "export.tar.gz"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["bundle", str(project), "--out", str(archive), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertIn("blood/port.blood", payload["files"])
+            self.assertIn(".blood-anything/state.json", payload["files"])
+            self.assertTrue(archive.exists())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["bundle", "--list", str(archive), "--json"]), 0)
+            self.assertIn("app.py", json.loads(buf.getvalue())["files"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
