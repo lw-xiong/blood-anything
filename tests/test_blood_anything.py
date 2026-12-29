@@ -6465,6 +6465,20 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--min-recorded", "1"]), 0)
                 self.assertEqual(ba.main(["coverage", str(project), "--min-recorded", "2"]), 1)
 
+    def test_coverage_max_skipped_enforced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_path = project / ".blood-anything/state.json"
+            state = json.loads(state_path.read_text())
+            state["skipped"] = {"app:later": "async"}
+            state_path.write_text(json.dumps(state))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["coverage", str(project), "--max-skipped", "0"]), 1)
+                self.assertEqual(ba.main(["coverage", str(project), "--max-skipped", "1"]), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
