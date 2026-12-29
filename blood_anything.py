@@ -907,6 +907,44 @@ def cmd_cases(args):
     return 0
 
 
+def contract_payload(project):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("contract failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    files = {}
+    for rel in (f"{STATE_DIR}/{STATE_FILE}", "blood/port.blood", "blood/port_tests.blood"):
+        path = project / rel
+        if path.is_file():
+            files[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for info in state.get("units", {}).values():
+        rel = info.get("file")
+        if rel and rel not in files:
+            path = project / rel
+            if path.is_file():
+                files[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    meta = state.get("adapter")
+    if meta and meta.get("path") and meta["path"] not in files:
+        path = project / meta["path"]
+        if path.is_file():
+            files[meta["path"]] = hashlib.sha256(path.read_bytes()).hexdigest()
+    canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+    digest = hashlib.sha256(canonical).hexdigest()
+    return {"project": str(project), "tool_version": __version__, "digest": digest, "files": files}
+
+
+def cmd_contract(args):
+    project = Path(args.project).resolve()
+    payload = contract_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    print(f"contract: {payload['digest']}")
+    for rel, digest in payload["files"].items():
+        print(f"  {digest}  {rel}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7241,6 +7279,9 @@ def main(argv=None):
     cases.add_argument("--unit")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
+    contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
+    contract.add_argument("project")
+    contract.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7305,6 +7346,8 @@ def main(argv=None):
         return cmd_drift(args)
     if args.command == "cases":
         return cmd_cases(args)
+    if args.command == "contract":
+        return cmd_contract(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
