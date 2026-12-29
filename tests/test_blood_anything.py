@@ -7215,6 +7215,15 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_a"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_language_guidance_mentions_all_builtin_backends(self):
+        guidance = ba.SETUP_SKILL
+        for name in ("Python", "JavaScript", "TypeScript", "Go", "C++", "Rust", "Ruby", "Java", "Bash", "Lua", "Perl"):
+            self.assertIn(name, guidance)
+        self.assertIn("languages --check", guidance)
+        scan_tool = next(tool for tool in ba.MCP_TOOLS if tool["name"] == "scan")
+        self.assertIn("built-in languages", scan_tool["description"])
+        self.assertIn("Perl", ba.EXPLAIN_TOPICS["draft"][1])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
