@@ -513,6 +513,20 @@ def analyze_payload(project, adapter=None):
 def cmd_analyze(args):
     project = Path(args.project).resolve()
     payload = analyze_payload(project, adapter_command(project, getattr(args, "adapter", None)))
+    include = getattr(args, "include", None)
+    exclude = getattr(args, "exclude", None)
+    if include or exclude:
+        rows = []
+        for row in payload["units"]:
+            hay = f"{row['key']} {row.get('file') or ''}"
+            if include and include not in hay:
+                continue
+            if exclude and exclude in hay:
+                continue
+            rows.append(row)
+        payload = dict(payload)
+        payload["units"] = rows
+        payload["filtered"] = len(rows)
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7518,6 +7532,8 @@ def main(argv=None):
     analyze = sub.add_parser("analyze", help="rank candidate functions into a migration plan")
     analyze.add_argument("project")
     analyze.add_argument("--adapter", help="adapter command for other languages")
+    analyze.add_argument("--include", help="keep only units whose key or file contains this text")
+    analyze.add_argument("--exclude", help="drop units whose key or file contains this text")
     analyze.add_argument("--json", action="store_true")
     profile = sub.add_parser("profile", help="profile a workload and rank hot project functions")
     profile.add_argument("project")
