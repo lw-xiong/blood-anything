@@ -660,6 +660,28 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_diff_command_shows_port_differences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            port = project / "blood/port.blood"
+            port.write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            state_before = (project / ".blood-anything/state.json").read_text()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["diff", str(project), "--json"]), 1)
+            payload = json.loads(buf.getvalue())
+            self.assertFalse(payload["passed"])
+            self.assertTrue(payload["failures"])
+            self.assertEqual((project / ".blood-anything/state.json").read_text(), state_before)
+            port.write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["diff", str(project), "--json"]), 0)
+            self.assertTrue(json.loads(buf.getvalue())["passed"])
+
     def test_map_command_lists_units_with_blood_fns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
