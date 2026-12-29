@@ -4261,6 +4261,7 @@ class FeatureTests(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["key"], "app:add")
             self.assertGreaterEqual(payload["cases"], 1)
+            self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertTrue(payload["port"].endswith("blood/port.blood"))
             self.assertTrue((project / "blood/port.blood").exists())
             buf = io.StringIO()
