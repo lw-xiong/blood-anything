@@ -6807,6 +6807,8 @@ def cmd_doctor(args):
             print(f"{name}: {info['path']} ({info.get('version') or 'version unknown'})")
         else:
             print(f"{name}: not found (built-in {name} backend unavailable)")
+    missing_text = f", missing: {', '.join(toolchain_missing)}" if toolchain_missing else ""
+    print(f"toolchains: {len(toolchain_available)}/{len(toolchains)} available{missing_text}")
     if compiler["supported"]:
         print(f"compiler check: supported ({compiler['version']}, backend {compiler['backend']}, stdlib profile {compiler['stdlib_profile']})")
     else:
