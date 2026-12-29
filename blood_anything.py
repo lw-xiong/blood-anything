@@ -3997,6 +3997,12 @@ def cmd_languages(args):
         ext = ext if ext.startswith(".") else "." + ext
         payload = dict(payload)
         payload["builtin"] = [row for row in payload["builtin"] if ext in row["extensions"]]
+    if "toolchain_summary" in payload and (language or ext):
+        payload = dict(payload)
+        payload["toolchain_summary"] = {
+            "available": sorted(row["name"] for row in payload["builtin"] if row["available"]),
+            "missing": sorted(row["name"] for row in payload["builtin"] if not row["available"]),
+        }
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
