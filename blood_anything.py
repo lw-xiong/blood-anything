@@ -8178,7 +8178,7 @@ def main(argv=None):
     history.add_argument("--reverse", action="store_true", help="newest entry first")
     history.add_argument("--out", help="write history JSON to this path")
     history.add_argument("--json", action="store_true")
-    drift = sub.add_parser("drift", help="re-ask the original every recorded input and report behavior changes")
+    drift = sub.add_parser("drift", aliases=["shadow"], help="re-ask the original every recorded input and report behavior changes")
     drift.add_argument("project")
     drift.add_argument("--timeout", type=float, default=60)
     drift.add_argument("--json", action="store_true")
@@ -8307,7 +8307,7 @@ def main(argv=None):
         return cmd_languages(args)
     if args.command == "history":
         return cmd_history(args)
-    if args.command == "drift":
+    if args.command in ("drift", "shadow"):
         return cmd_drift(args)
     if args.command == "cases":
         return cmd_cases(args)
