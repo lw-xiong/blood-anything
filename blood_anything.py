@@ -1084,6 +1084,8 @@ def cmd_next(args):
     }
     if getattr(args, "all", False):
         payload["units"] = analyze["units"]
+    elif getattr(args, "limit", None) is not None:
+        payload["units"] = analyze["units"][:max(0, args.limit)]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -1091,7 +1093,7 @@ def cmd_next(args):
     if top:
         note = f" ({top['reason']})" if top.get("reason") else ""
         print(f"top unit: {top['key']} [{top['status']}/{top['readiness']}]{note}")
-    if getattr(args, "all", False):
+    if getattr(args, "all", False) or getattr(args, "limit", None) is not None:
         for row in payload["units"]:
             note = f" ({row['reason']})" if row.get("reason") else ""
             print(f"  {row['key']} [{row['status']}/{row['readiness']}]{note}")
@@ -7983,6 +7985,7 @@ def main(argv=None):
     next_cmd = sub.add_parser("next", help="print the next command to run for a project")
     next_cmd.add_argument("project")
     next_cmd.add_argument("--all", action="store_true", help="include all ranked units")
+    next_cmd.add_argument("--limit", type=int, help="include at most this many ranked units")
     next_cmd.add_argument("--json", action="store_true")
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
