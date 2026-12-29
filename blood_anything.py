@@ -4302,6 +4302,25 @@ class JsParser:
                         break
                     self.expect(",")
             return ast.List(elts=values, ctx=ast.Load())
+        if tok == "{":
+            keys = []
+            values = []
+            if not self.accept("}"):
+                while True:
+                    key_kind, key_tok = self.next()
+                    if key_kind == "str":
+                        key_name = unescape_js_string(key_tok)
+                    elif key_kind == "id":
+                        key_name = key_tok
+                    else:
+                        raise UnsupportedDraft("unsupported JS object key")
+                    self.expect(":")
+                    keys.append(ast.Constant(value=key_name))
+                    values.append(self.expression())
+                    if self.accept("}"):
+                        break
+                    self.expect(",")
+            return ast.Dict(keys=keys, values=values)
         raise UnsupportedDraft("unsupported JS expression")
 
 
