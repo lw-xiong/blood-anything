@@ -4247,9 +4247,11 @@ class JsParser:
                 raise UnsupportedDraft("unsupported JS for post statement")
             self.expect(")")
             target = self.param_map.get(name, name)
-            if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], ast.Lt) and isinstance(cond.left, ast.Name) and cond.left.id == target):
+            if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], (ast.Lt, ast.LtE)) and isinstance(cond.left, ast.Name) and cond.left.id == target):
                 raise UnsupportedDraft("unsupported JS for condition")
             stop = cond.comparators[0]
+            if isinstance(cond.ops[0], ast.LtE):
+                stop = ast.BinOp(left=stop, op=ast.Add(), right=ast.Constant(value=1))
             body = self.branch()
             return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
         raise UnsupportedDraft("unsupported JS for loop")
