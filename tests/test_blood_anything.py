@@ -7467,6 +7467,24 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["App:same"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_status_agent_compact_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            write_text(project / "calc.py", "def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["status", str(project), "--agent"]), 0)
+            lines = buf.getvalue().splitlines()
+            self.assertEqual(len(lines), 1)
+            payload = json.loads(lines[0])
+            self.assertEqual(payload["summary"]["total"], 1)
+            self.assertEqual(payload["unported"], ["calc:add"])
+            self.assertTrue(payload["next"].startswith("blood-anything draft"))
+            self.assertTrue(payload["paths"]["port"].endswith("blood/port.blood"))
+            self.assertIn("skipped", payload)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
