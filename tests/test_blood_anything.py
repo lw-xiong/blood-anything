@@ -8086,6 +8086,20 @@ else:
             self.assertNotIn("units", payload)
             self.assertEqual(payload["summary"]["total"], 2)
 
+    @unittest.skipUnless(shutil.which("go"), "go not installed")
+    def test_go_strings_join_and_split_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc joinWords(xs []string) string {\n    return strings.Join(xs, ",")\n}\n\nfunc splitWords(s string) []string {\n    return strings.Split(s, ",")\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:join_words", "app:split_words"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
