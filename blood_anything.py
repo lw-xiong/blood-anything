@@ -693,6 +693,20 @@ def cmd_projects(args):
     if text:
         payload = dict(payload)
         payload["projects"] = [row for row in payload["projects"] if text in row["name"] or text in row["path"]]
+    order = getattr(args, "sort", None)
+    if order:
+        rows = list(payload["projects"])
+        if order == "name":
+            rows.sort(key=lambda row: row["name"])
+        elif order == "units":
+            rows.sort(key=lambda row: (-row["units"], row["name"]))
+        elif order == "recorded":
+            rows.sort(key=lambda row: (-row["recorded"], row["name"]))
+        else:
+            rank = {"unverified": 0, "partial": 1, "gated": 2}
+            rows.sort(key=lambda row: (-rank.get(row.get("confidence"), -1), row["name"]))
+        payload = dict(payload)
+        payload["projects"] = rows
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -7678,6 +7692,7 @@ def main(argv=None):
     projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
     projects.add_argument("folder")
     projects.add_argument("--filter", help="keep only project names or paths containing this text")
+    projects.add_argument("--sort", choices=["name", "units", "recorded", "confidence"], help="sort order")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
