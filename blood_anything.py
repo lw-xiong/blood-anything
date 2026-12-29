@@ -3341,6 +3341,20 @@ def blood_interp(chunks):
     return "".join(parts)
 
 
+def signed_int_literal(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+        return node.value
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, int)
+        and not isinstance(node.operand.value, bool)
+    ):
+        return -node.operand.value
+    return None
+
+
 class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -4299,17 +4313,16 @@ class PyTranslator:
             and stmt.iter.func.id == "range"
             and len(stmt.iter.args) == 3
             and not stmt.iter.keywords
-            and isinstance(stmt.iter.args[2], ast.Constant)
-            and isinstance(stmt.iter.args[2].value, int)
-            and not isinstance(stmt.iter.args[2].value, bool)
-            and stmt.iter.args[2].value > 1
+            and signed_int_literal(stmt.iter.args[2]) is not None
+            and signed_int_literal(stmt.iter.args[2]) not in (0, 1)
         ):
             start_code, start_type = self.expr(stmt.iter.args[0])
             stop_code, stop_type = self.expr(stmt.iter.args[1])
             if start_type != "i64" or stop_type != "i64":
                 raise UnsupportedDraft("range bounds must be i64")
             target = stmt.target.id
-            step = stmt.iter.args[2].value
+            step = signed_int_literal(stmt.iter.args[2])
+            comparison = "<" if step > 0 else ">"
             already_declared = target in self.declared
             saved_types = dict(self.types)
             saved_declared = set(self.declared)
@@ -4327,7 +4340,7 @@ class PyTranslator:
             return (
                 f"{decl}\n"
                 f"let {stop_var} = {stop_code}\n"
-                f"while {target} < {stop_var} {{\n"
+                f"while {target} {comparison} {stop_var} {{\n"
                 f"{body}\n"
                 f"    {target} = {target} + {step}i64\n"
                 f"}}"
