@@ -1206,6 +1206,7 @@ def cmd_diff(args):
         payload["diagnostics"] = [item for item in payload["diagnostics"] if unit in str(item)]
         payload["unit"] = unit
         payload["passed"] = not payload["failures"] and not payload["diagnostics"]
+    payload["summary"] = {"failures": len(payload["failures"]), "diagnostics": len(payload["diagnostics"])}
     out = getattr(args, "failures_out", None)
     if out:
         out_path = Path(out)
@@ -1213,6 +1214,9 @@ def cmd_diff(args):
         out_path.write_text(json.dumps({"failures": payload["failures"], "diagnostics": payload["diagnostics"]}, indent=2, sort_keys=True) + "\n")
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0 if payload["passed"] else 1
+    if getattr(args, "summary", False):
+        print(f"diff: {'passed' if payload['passed'] else 'failed'}: {payload['summary']['failures']} failures, {payload['summary']['diagnostics']} diagnostics")
         return 0 if payload["passed"] else 1
     if payload["passed"]:
         print("diff: no differences across recorded cases")
@@ -8045,6 +8049,7 @@ def main(argv=None):
     diff.add_argument("--timeout", type=float, default=120)
     diff.add_argument("--failures-out", help="write failures and diagnostics JSON to this path")
     diff.add_argument("--unit", help="only show failures and diagnostics containing this unit key")
+    diff.add_argument("--summary", action="store_true", help="print only failure and diagnostic counts")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
