@@ -3721,6 +3721,10 @@ class PyTranslator:
             return None
         call = stmt.value
         method = call.func.attr
+        if isinstance(call.func.value, ast.Name) and method == "clear" and not call.args:
+            target_type = self.types.get(call.func.value.id)
+            if isinstance(target_type, str) and target_type.startswith("map<") and target_type.endswith(">"):
+                return f"{call.func.value.id}.clear()"
         if isinstance(call.func.value, ast.Name) and method == "update" and len(call.args) == 1 and not call.keywords:
             name = call.func.value.id
             map_type = self.types.get(name)
