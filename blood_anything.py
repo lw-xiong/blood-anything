@@ -1636,13 +1636,19 @@ def cmd_scan(args):
             if not file_counts:
                 print("files: none")
         return 0
+    by_language = {}
+    for unit in units:
+        language = unit.get("language", "unknown")
+        by_language[language] = by_language.get(language, 0) + 1
+    summary = {"total": len(units), "async": sum(1 for unit in units if unit.get("async")), "by_language": by_language}
+    payload = {"project": str(project), "tool_version": __version__, "summary": summary, "units": units, "adapter": bool(adapter)}
+    out = getattr(args, "out", None)
+    if out:
+        out_path = write_json_out(out, payload)
+        if not getattr(args, "json", False):
+            print(f"wrote scan: {out_path}")
+            return 0
     if getattr(args, "json", False):
-        by_language = {}
-        for unit in units:
-            language = unit.get("language", "unknown")
-            by_language[language] = by_language.get(language, 0) + 1
-        summary = {"total": len(units), "async": sum(1 for unit in units if unit.get("async")), "by_language": by_language}
-        payload = {"project": str(project), "tool_version": __version__, "summary": summary, "units": units, "adapter": bool(adapter)}
         print(json.dumps(payload, indent=2))
         return 0
     if getattr(args, "summary", False):
@@ -8382,6 +8388,13 @@ def cmd_bundle(args):
     return 0
 
 
+def write_json_out(path, payload):
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    return out_path
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -8658,6 +8671,7 @@ def main(argv=None):
     scan.add_argument("--language", help="keep only units in this language")
     scan.add_argument("--async-only", action="store_true", help="keep only async functions")
     scan.add_argument("--files", action="store_true", help="show candidate counts per file")
+    scan.add_argument("--out", help="write full scan JSON to this path")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
