@@ -2486,6 +2486,9 @@ def cmd_status(args):
         rows.append({
             "key": key,
             "status": mark,
+            "backend": info.get("backend"),
+            "file": info.get("file"),
+            "stale": key in stale,
             "cases": len(info.get("records", [])),
             "errors": len(info.get("errors", [])),
             "return_type": info.get("return_type"),
