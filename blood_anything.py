@@ -4060,9 +4060,10 @@ description: Move code from any language into Blood with verified recordings and
 3. Run `blood-anything context <project>` for JSON state. Run `blood-anything draft <project> --dry-run --json`, then `blood-anything draft <project>`, or fill stubs in `blood/port.blood` yourself.
 4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`. `history <project> --json` shows passing gate history.
 5. Never edit `blood/port_tests.blood`; gate regenerates it from state.
-6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `report <project> --json`, `mcp`.
-7. Inspect migrations with `ir`, check compiler drift with `upgrade --json` (add `--repair` to apply safe syntax fixes), record one unit with `transfuse --only module:func`, and check the toolchain with `doctor`.
-8. Set up agents with `init <project>` (or `setup --write`) and add CI with `ci <project> --write`.
+6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `report <project> --json`, `mcp`, `verifier`, `canary --strict`, `audit --strict`.
+7. Inspect evidence with `map`, `cases`, `confidence`, `drift`, `diff --summary`, `contract --check`, `rules`, and `obligations --check`.
+8. Inspect migrations with `ir`, check compiler drift with `upgrade --json` (add `--repair` to apply safe syntax fixes), record one unit with `transfuse --only module:func`, and check the toolchain with `doctor`.
+9. Set up agents with `init <project>` (or `setup --write`) and add CI with `ci <project> --write`.
 """
 
 
