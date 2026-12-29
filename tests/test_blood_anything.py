@@ -5168,15 +5168,15 @@ class FeatureTests(unittest.TestCase):
             project = Path(tmp)
             (project / "app.py").write_text(
                 "def ok(a: int) -> int:\n    return a\n\n"
-                "def var(*args):\n    return 0\n"
+                "def var(*args: int):\n    return {0}\n"
             )
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
             state = ba.load_state(project)
-            self.assertEqual(state["skipped"].get("app:var"), "variadic parameters")
+            self.assertEqual(state["skipped"].get("app:var"), "no JSON-serializable calls")
             ir = ba.build_ir(state)
-            self.assertEqual(ir["skipped"].get("app:var"), "variadic parameters")
+            self.assertEqual(ir["skipped"].get("app:var"), "no JSON-serializable calls")
             self.assertEqual([unit["key"] for unit in ir["units"]], ["app:ok"])
 
     def test_inputs_file_validation(self):
@@ -9034,6 +9034,54 @@ else:
             run = subprocess.run([node, str(root_dir / "packaging/npm/bin/blood-anything.js"), "--version"], cwd=root_dir, capture_output=True, text=True, env=env)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("blood-anything 0.2.37", run.stdout)
+
+    def test_python_variadic_kwargs_and_default_omitted_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def app_count(*nums: int) -> int:\n    return len(nums)\n\n"
+                "def app_add(a: int, b: int = 10) -> int:\n    return a + b\n\n"
+                "def app_kw(**values: int) -> int:\n    return values.get(\"a\", 0) + values.get(\"b\", 0)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(reasons, {})
+            count = infos["app:app_count"]
+            self.assertEqual(count["arg_types"], ["list<i64>"])
+            self.assertTrue(any(len(record["args"][0]) == 0 for record in count["records"]))
+            self.assertTrue(any(len(record["args"][0]) > 0 for record in count["records"]))
+            add = infos["app:app_add"]
+            self.assertEqual(add["param_defaults"], {"b": 10})
+            omitted = [record for record in add["records"] if len(record["args"]) == 1]
+            self.assertTrue(omitted)
+            self.assertEqual(omitted[0]["result"], omitted[0]["args"][0] + 10)
+            kw = infos["app:app_kw"]
+            self.assertEqual(kw["arg_types"], ["map<str, i64>"])
+            self.assertTrue(any(record["args"] == [{}] for record in kw["records"]))
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            self.assertIn("b: i64 = 10", state["units"]["app:app_add"]["stub"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            draft_report = json.loads(buf.getvalue())
+            self.assertIn("app:app_add", draft_report["drafted"])
+            self.assertIn("app:app_count", draft_report["skipped"])
+            port = (project / "blood/port.blood").read_text()
+            self.assertIn("b: i64 = 10", port)
+            replacements = {
+                "app:app_count": "pub fn app_app_count(nums: Vec<i64>) -> i64 {\n    nums.len().to_i64()\n}",
+                "app:app_kw": "pub fn app_app_kw(values: Map<str, i64>) -> i64 {\n    (values.get(\"a\") ?? 0) + (values.get(\"b\") ?? 0)\n}",
+            }
+            for key, manual in replacements.items():
+                block = ba.extract_function(port, state["units"][key]["blood_fn"])
+                self.assertIsNotNone(block)
+                port = port.replace(block, manual, 1)
+            (project / "blood/port.blood").write_text(port)
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=0, seed=0), 0)
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=4, seed=1), 0)
 
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
