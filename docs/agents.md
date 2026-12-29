@@ -58,3 +58,6 @@ The repository ships an agent skill at `skills/blood-anything/SKILL.md`.
 
 
 Blood Anything discovers Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua and Perl out of the box. Run `blood-anything languages --check` to see which toolchains are available before recording or drafting.
+
+
+For a compact machine handoff, run `blood-anything status <project> --agent`: it prints one line of JSON with summary counts, port/test/state paths, unported keys, skipped reasons and the suggested next command.

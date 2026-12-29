@@ -115,3 +115,8 @@ Blood Anything is a zero-dependency harness that combines any-language adapters,
 ### Is Blood Anything affiliated with Anomaly?
 
 No. Blood Anything is an independent project. It is inspired by rust-anything, go-anything and fast-anything, and targets Blood.
+
+
+## Compact status for agents
+
+`blood-anything status <project> --agent` prints one-line JSON with `summary`, `paths` (`port`, `tests`, `state`), `unported` keys, `skipped` reasons and `next` command.
