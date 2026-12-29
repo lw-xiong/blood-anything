@@ -651,6 +651,8 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual([row["name"] for row in payload["projects"]], ["alpha", "beta"])
             self.assertEqual([row["units"] for row in payload["projects"]], [1, 2])
             self.assertEqual(payload["projects"][0]["languages"], ["python"])
+            self.assertIn("last_gate", payload["projects"][0])
+            self.assertIsNone(payload["projects"][0]["last_gate"])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["projects", str(folder)]), 0)
