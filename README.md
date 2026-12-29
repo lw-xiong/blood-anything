@@ -150,6 +150,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything context <project>` prints JSON with signatures, cases, coverage, stale units, and stubs remaining.
 - `blood-anything gate --json` returns failures, held-out count, and stale list for retry loops.
 - `blood-anything doctor --json` reports `tool_version` alongside Blood, Python, Node and compiler paths/versions; `draft --json` includes `tool_version` with `drafted`/`skipped`/`dry_run`.
+- `blood-anything diff <project> [--json]` replays only recorded cases against the port and reports failures/diagnostics without changing state or gate history (exit 1 on differences).
 - `blood-anything explain [topic] [--json]` shows offline guidance for stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage and drafting.
 - `blood-anything contract <project> [--json]` prints a SHA-256 digest and manifest over state, port, tests, recorded sources and adapter for cross-machine checks.
 - `blood-anything cases <project> [--unit KEY] [--show] [--json]` lists recorded cases/errors with counts and result types, optionally printing each case.
