@@ -3506,8 +3506,13 @@ def cmd_status(args):
     stale = set(stale_units(project, state))
     if state.get("schema") != SCHEMA and not getattr(args, "json", False):
         print("warning: state schema is old; run transfuse --refresh")
+    only = getattr(args, "unit", None)
+    if only and only not in state["units"]:
+        raise SystemExit(f"status failed: unknown unit {only}")
     rows = []
     for key, info in sorted(state["units"].items()):
+        if only and key != only:
+            continue
         if key in stale:
             mark = "stale"
         elif key in unported:
@@ -7838,6 +7843,7 @@ def main(argv=None):
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
+    status.add_argument("--unit", help="show only this unit key")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
