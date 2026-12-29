@@ -8016,6 +8016,7 @@ def cmd_contracts(args):
 
 
 MCP_TOOLS = [
+    {"name": "snippet", "description": "Record a pasted function from source text and return drafted Blood as JSON.", "inputSchema": {"type": "object", "properties": {"source": {"type": "string"}, "language": {"type": "string"}, "gate": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["source", "language"]}},
     {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
@@ -8084,6 +8085,16 @@ def mcp_tool_call(name, arguments, cwd):
         if not folder.is_absolute():
             folder = cwd / folder
         return capture_call(cmd_projects, argparse.Namespace(folder=str(folder.resolve()), json=True))
+    if name == "snippet":
+        source = arguments.get("source")
+        language = arguments.get("language")
+        if not isinstance(source, str) or not source.strip() or not isinstance(language, str) or not language:
+            return "missing source or language argument", True
+        try:
+            payload = snippet_payload(language, source, timeout=float(arguments.get("timeout", 60)), gate=bool(arguments.get("gate", False)))
+        except SystemExit as error:
+            return str(error), True
+        return json.dumps(payload, indent=2, sort_keys=True), False
     project_arg = arguments.get("project")
     if not isinstance(project_arg, str) or not project_arg:
         return "missing project argument", True
@@ -11315,11 +11326,10 @@ SNIPPET_FILES = {
 }
 
 
-def cmd_snippet(args):
-    language = args.language.lower()
+def snippet_payload(language, source, timeout=60, gate=False):
+    language = language.lower()
     if language not in SNIPPET_FILES:
         raise SystemExit(f"snippet failed: unsupported language {language}")
-    source = sys.stdin.read()
     if not source.strip():
         raise SystemExit("snippet failed: stdin is empty")
     with tempfile.TemporaryDirectory() as tmp:
@@ -11328,7 +11338,7 @@ def cmd_snippet(args):
         recorded = io.StringIO()
         try:
             with contextlib.redirect_stdout(recorded):
-                cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=getattr(args, "timeout", 60), only=None))
+                cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=timeout, only=None))
         except SystemExit:
             detail = recorded.getvalue().strip()
             raise SystemExit(f"snippet failed: {detail or 'could not record snippet'}")
@@ -11348,11 +11358,16 @@ def cmd_snippet(args):
             "blood": port_text,
             "tool_version": __version__,
         }
-        if getattr(args, "gate", False):
+        if gate:
             gate_out = io.StringIO()
             with contextlib.redirect_stdout(gate_out):
-                gate_rc = run_gate(project, load_state(project), timeout=getattr(args, "timeout", 60), held_out=4, seed=0)
+                gate_rc = run_gate(project, load_state(project), timeout=timeout, held_out=4, seed=0)
             payload["gate"] = {"passed": gate_rc == 0, "output": gate_out.getvalue().strip()}
+    return payload
+
+
+def cmd_snippet(args):
+    payload = snippet_payload(args.language, sys.stdin.read(), timeout=getattr(args, "timeout", 60), gate=getattr(args, "gate", False))
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
