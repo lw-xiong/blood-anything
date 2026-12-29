@@ -1244,6 +1244,29 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:root", "app:scaled_floor"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_elif_chain_with_final_return(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def band(n: int) -> int:\n"
+                "    if n < 0:\n"
+                "        return -1\n"
+                "    elif n == 0:\n"
+                "        return 0\n"
+                "    return 1\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:band", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:band"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:band"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_enumerate_loops(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
