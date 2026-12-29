@@ -765,6 +765,16 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(payload["rules"], [])
             self.assertEqual(ba.load_rules(project), [])
 
+    def test_rules_export_writes_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["rules", str(project), "--add", "rule one"]), 0)
+            target = project / "rules-export.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["rules", str(project), "--export", str(target)]), 0)
+            self.assertEqual(json.loads(target.read_text()), ["rule one"])
+
     def test_rules_command_add_and_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
