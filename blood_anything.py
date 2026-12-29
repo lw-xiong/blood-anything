@@ -3404,6 +3404,12 @@ class PyTranslator:
                 l = f"({left}.to_f64())" if lt == "i64" else left
                 r = f"({right}.to_f64())" if rt == "i64" else right
                 return f"({l} / {r})", "f64"
+            if isinstance(node.op, ast.Pow):
+                if lt not in ("i64", "f64") or rt not in ("i64", "f64") or (lt == "i64" and rt == "i64"):
+                    raise UnsupportedDraft("unsupported power operands")
+                l = self.as_f64(node.left, left) if lt == "i64" else left
+                r = self.as_f64(node.right, right) if rt == "i64" else right
+                return f"std.f64.pow({l}, {r})", "f64"
             if isinstance(node.op, ast.Add) and lt == "str" and rt == "str":
                 chunks = []
                 self.string_chunks(node.left, chunks)
