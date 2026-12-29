@@ -3440,6 +3440,8 @@ def context_payload(project):
             "ported_units": sum(1 for u in units.values() if u["ported"]),
         },
         "skipped": state.get("skipped") or {},
+        "confidence": confidence_payload(project)["level"],
+        "rules": load_rules(project),
         "units": units,
     }
 
