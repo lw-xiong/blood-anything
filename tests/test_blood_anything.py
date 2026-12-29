@@ -660,6 +660,26 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_cases_command_lists_records_and_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["cases", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertEqual(payload["summary"]["units"], 1)
+            self.assertGreater(payload["summary"]["records"], 0)
+            self.assertEqual(payload["units"]["app:add"]["result_types"], ["i64"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["cases", str(project), "--unit", "app:add", "--show"]), 0)
+            self.assertIn("app:add", buf.getvalue())
+            self.assertIn("->", buf.getvalue())
+
     def test_drift_detects_behavior_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
