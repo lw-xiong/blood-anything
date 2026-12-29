@@ -7757,6 +7757,24 @@ def cmd_obligations(args):
     return 0
 
 
+def cmd_audit_log_shim():
+    return 0
+
+
+def cmd_log(args):
+    project = Path(args.project).resolve()
+    payload = log_payload(project, getattr(args, "limit", 20))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["entries"]:
+        print("log: no events recorded yet")
+        return 0
+    for entry in payload["entries"]:
+        print(f"gate seed={entry['seed']} held_out={entry['held_out']} tool={entry['tool_version']} tests={entry['tests']}")
+    return 0
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
