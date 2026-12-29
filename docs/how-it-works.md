@@ -131,6 +131,6 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - Contracts are user-authored Blood expressions over parameter names and `r`; they are not inferred automatically.
 - Mutation testing can report equivalent mutants as survivors; review the list.
 - Bench includes process startup and is not a microbenchmark.
-- Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists. JavaScript numeric results that mix integers and floats are promoted to `f64`.
+- Held-out inputs use safe ASCII strings, moderate numbers, and short scalar lists. Numeric results that mix integers and floats are promoted to `f64` in the Python recorder, the JavaScript recorder and generic adapters (for example `sum([])` returning `0` for a `float` function records as `0.0`).
 - Generated stubs carry a `// stub` marker; remove it (or replace the body) when porting.
 - The Blood port is verified with tests; wiring it back into the original app is left to you.
