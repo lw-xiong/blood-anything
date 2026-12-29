@@ -6937,6 +6937,23 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["App:echo_java", "app:echo_cpp"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("g++") and shutil.which("javac") and shutil.which("java"), "g++/JDK not installed")
+    def test_cpp_and_java_multifile_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "helper.cpp").write_text("long long helper_double(long long x) {\n    return x * 2;\n}\n")
+            (project / "app.cpp").write_text("long long helper_double(long long x);\n\nlong long wrapper(long long x) {\n    return helper_double(x);\n}\n")
+            (project / "Helper.java").write_text("public class Helper {\n    public static long twice(long x) {\n        return x * 2;\n    }\n}\n")
+            (project / "App.java").write_text("public class App {\n    public static long wrapper(long x) {\n        return Helper.twice(x);\n    }\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            for key in ("app:wrapper", "helper:helper_double", "App:wrapper", "Helper:twice"):
+                self.assertIn(key, state["units"])
+                self.assertGreaterEqual(state["units"][key]["cases"], 2)
+            self.assertEqual(state["units"]["app:wrapper"]["backend"], "cpp")
+            self.assertEqual(state["units"]["App:wrapper"]["backend"], "java")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
