@@ -1989,6 +1989,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"([A-Za-z_]\w*)\.floor\b(?!\s*\()", r"Math.floor(\1)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.ceil\b(?!\s*\()", r"Math.ceil(\1)", expr)
     expr = re.sub(r"\.gsub\s*\(", ".replace(", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.to_s\b(?!\s*\()", r"String(\1)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.to_i\b(?!\s*\()", r"Math.trunc(\1)", expr)
     return expr
 
 
