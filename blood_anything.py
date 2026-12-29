@@ -3309,6 +3309,15 @@ class PyTranslator:
                 raise UnsupportedDraft("unsupported augmented assignment")
             code, btype = self.expr(stmt.value)
             left_type = self.types[name]
+            if left_type == "str" and btype == "str" and isinstance(stmt.op, ast.Add):
+                chunks = [("expr", name)]
+                if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str) and safe_str(stmt.value.value):
+                    chunks.append(("text", stmt.value.value))
+                else:
+                    if any(ch in code for ch in '{}"'):
+                        raise UnsupportedDraft("unsupported interpolated expression")
+                    chunks.append(("expr", code))
+                return f"{name} = {blood_interp(chunks)}"
             sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(stmt.op)]
             if left_type == btype and left_type in ("i64", "f64"):
                 return f"{name} = {name} {sym} {code}"
