@@ -619,6 +619,20 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
             self.assertIn("app:add", out.read_text())
 
+    def test_languages_command_lists_backends(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["tool_version"], ba.__version__)
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript"])
+        self.assertIn("go", payload["adapter"]["draft_languages"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages"]), 0)
+        self.assertIn("python", buf.getvalue())
+        self.assertIn("adapter", buf.getvalue())
+
     def test_projects_command_lists_child_projects(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
