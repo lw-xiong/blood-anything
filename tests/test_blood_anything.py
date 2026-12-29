@@ -6281,6 +6281,9 @@ else:
             self.assertIn("toolchain", row)
         python_row = next(row for row in payload["builtin"] if row["name"] == "python")
         self.assertTrue(python_row["available"])
+        summary = payload["toolchain_summary"]
+        self.assertEqual(set(summary["available"]) | set(summary["missing"]), {row["name"] for row in payload["builtin"]})
+        self.assertFalse(set(summary["available"]) & set(summary["missing"]))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self.assertEqual(ba.main(["languages", "--check", "--language", "rust"]), 0)
