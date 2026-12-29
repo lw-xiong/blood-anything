@@ -1037,7 +1037,7 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_typ
                     raw_types = types
                 if ok:
                     errors.append({"args": args, "error": error["error"]})
-            if not raw_types or any(t is None for t in raw_types):
+            if raw_types is None or any(t is None for t in raw_types):
                 reasons[key] = "mixed argument types"
                 continue
             if not records:
