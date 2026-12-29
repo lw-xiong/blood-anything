@@ -6268,6 +6268,17 @@ else:
             self.assertEqual(ba.main(["languages", "--ext", "py", "--json"]), 0)
         self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["builtin"]], ["python"])
 
+    def test_audit_summary_only_omits_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["audit", str(project), "--summary-only", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertGreaterEqual(payload["summary"]["findings"], 1)
+            self.assertNotIn("findings", payload)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
