@@ -3152,6 +3152,34 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:drop_prefix", "app:drop_suffix"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_range_step_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def evens(n: int) -> list[int]:\n"
+                "    out = []\n"
+                "    for i in range(0, n, 2):\n"
+                "        out.append(i)\n"
+                "    return out\n\n"
+                "def skip_three(n: int) -> int:\n"
+                "    total = 0\n"
+                "    for i in range(1, n, 3):\n"
+                "        total += i\n"
+                "    return total\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:evens", "app:skip_three"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:evens", "app:skip_three"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_find(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
