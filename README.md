@@ -11,8 +11,6 @@
 
 [Watch the workflow animation (MP4)](docs/assets/banner.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
 
-**Port supported functions to Blood, checked against the original.**
-
 [![CI](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml/badge.svg)](https://github.com/lw-xiong/blood-anything/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-v0.2.32-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-c1121f)](LICENSE)
