@@ -5989,6 +5989,21 @@ else:
             self.assertEqual(payload["category"], "syntax")
             self.assertTrue(all(item.get("category") == "syntax" for item in payload["diagnostics"]))
 
+    def test_coverage_files_lists_per_file_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--files", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["files"]["app.py"]["recorded"], 1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--files"]), 0)
+            self.assertIn("1/1", buf.getvalue())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
