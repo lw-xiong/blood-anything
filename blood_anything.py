@@ -2679,8 +2679,9 @@ def cmd_bridge(args):
         if ret_type not in BRIDGE_CTYPES and ret_type not in ("str", "list<str>") and ret_type not in bridge_lists:
             skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
             continue
-        if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists and btype != "list<str>" for btype in arg_type_list):
-            skipped[key] = "C ABI bridge arguments support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
+        bridge_maps = {"map<str, i64>": ("i64", "c_int64"), "map<str, f64>": ("f64", "c_double"), "map<str, bool>": ("bool", "c_bool")}
+        if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists and btype != "list<str>" and btype not in bridge_maps for btype in arg_type_list):
+            skipped[key] = "C ABI bridge arguments support i64, f64, bool, str, list<i64>, list<f64>, list<bool>, list<str> and numeric/bool string-keyed maps only"
             continue
         exported.append(info)
     artifact_dir = project / ".blood-anything"
@@ -2766,6 +2767,30 @@ def cmd_bridge(args):
                     "    }",
                 ])
                 call_parts.append(f"v{index}")
+            elif btype in bridge_maps:
+                elem, ctype = bridge_maps[btype]
+                blood_params.append(f"p{index}: [u8]")
+                blood_params.append(f"p{index}_lens: [u64]")
+                blood_params.append(f"p{index}_values: [{elem}]")
+                py_conversions.append(f"    {prefix}items{index} = list({name}.items())")
+                py_conversions.append(f'    {prefix}keys{index} = [key.encode("utf-8") if isinstance(key, str) else bytes(key) for key, _ in {prefix}items{index}]')
+                py_conversions.append(f'    {prefix}keydata{index} = b"".join({prefix}keys{index})')
+                py_conversions.append(f"    {prefix}keybuffer{index} = (ctypes.c_uint8 * max(len({prefix}keydata{index}), 1))(*{prefix}keydata{index})")
+                py_conversions.append(f"    {prefix}keylens{index} = (ctypes.c_uint64 * len({prefix}keys{index}))(*[len(key) for key in {prefix}keys{index}])")
+                py_conversions.append(f"    {prefix}values{index} = (ctypes.{ctype} * len({prefix}items{index}))(*[value for _, value in {prefix}items{index}])")
+                py_call_args.extend([f"{prefix}keybuffer{index}", f"len({prefix}keydata{index})", f"{prefix}keylens{index}", f"len({prefix}keylens{index})", f"{prefix}values{index}", f"len({prefix}values{index})"])
+                c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t", "ctypes.POINTER(ctypes.c_uint64)", "ctypes.c_size_t", f"ctypes.POINTER(ctypes.{ctype})", "ctypes.c_size_t"])
+                blood_setup.extend([
+                    f"    let m{index} = Map.new<str, {elem}>()",
+                    f"    let off{index} = 0",
+                    f"    for k{index} in 0..p{index}_lens.len() {{",
+                    f"        let n{index} = p{index}_lens[k{index}]",
+                    f'        let key{index} = try {{ std.text.from_utf8_slice(p{index}[off{index}..off{index} + n{index}])? }} catch {{ std.Malformed {{ .. }} => "" }}',
+                    f"        m{index}.insert(key{index}, p{index}_values[k{index}])",
+                    f"        off{index} = off{index} + n{index}",
+                    "    }",
+                ])
+                call_parts.append(f"m{index}")
             else:
                 blood_params.append(f"p{index}: {btype}")
                 py_call_args.append(name)
