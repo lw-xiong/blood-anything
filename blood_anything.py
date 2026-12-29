@@ -4299,14 +4299,7 @@ class JsParser:
             self.accept(";")
             return ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr)
         if self.accept("if"):
-            self.expect("(")
-            cond = self.expression()
-            self.expect(")")
-            body = self.branch()
-            orelse = []
-            if self.accept("else"):
-                orelse = self.branch()
-            return ast.If(test=cond, body=body, orelse=orelse)
+            return self.if_statement()
         if self.accept("for"):
             return self.for_statement()
         if self.accept("while"):
@@ -4353,6 +4346,19 @@ class JsParser:
                 return ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=self.param_map.get(name, name), ctx=ast.Load()), attr="append", ctx=ast.Load()), args=[value], keywords=[]))
             raise UnsupportedDraft("unsupported JS statement")
         raise UnsupportedDraft("unsupported JS statement")
+
+    def if_statement(self):
+        self.expect("(")
+        cond = self.expression()
+        self.expect(")")
+        body = self.branch()
+        orelse = []
+        if self.accept("else"):
+            if self.accept("if"):
+                orelse = [self.if_statement()]
+            else:
+                orelse = self.branch()
+        return ast.If(test=cond, body=body, orelse=orelse)
 
     def for_statement(self):
         self.expect("(")
