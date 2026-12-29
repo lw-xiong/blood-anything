@@ -8814,6 +8814,38 @@ else:
             out, bad = ba.mcp_tool_call("rules", {"project": str(project), "import": str(incoming)}, project)
             self.assertEqual(json.loads(out)["imported"], 1)
 
+    @unittest.skipUnless(shutil.which("rustc") and shutil.which("lua"), "rustc/lua not installed")
+    def test_lua_string_rep_rust_powi_and_mcp_bundle_setup_selftest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.lua").write_text("function rep(s, n)\n    return string.rep(s, n)\nend\n")
+            (project / "app.rs").write_text("fn square(x: f64) -> f64 { x.powi(2) }\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            archive = project / "bundle.tar.gz"
+            out, bad = ba.mcp_tool_call("bundle", {"project": str(project), "out": str(archive)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(archive.exists())
+            out, bad = ba.mcp_tool_call("bundle", {"project": str(project), "list": str(archive)}, project)
+            self.assertFalse(bad)
+            self.assertIn("calc.py", json.loads(out)["files"])
+            out, bad = ba.mcp_tool_call("setup", {"project": str(project), "check": True}, project)
+            self.assertTrue(bad)
+            out, bad = ba.mcp_tool_call("setup", {"project": str(project), "write": True}, project)
+            self.assertFalse(bad)
+            out, bad = ba.mcp_tool_call("setup", {"project": str(project), "check": True}, project)
+            self.assertFalse(bad)
+            if shutil.which("blood"):
+                out, bad = ba.mcp_tool_call("selftest", {}, project)
+                self.assertFalse(bad)
+                self.assertIn("selftest ok", out)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
