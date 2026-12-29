@@ -11182,6 +11182,7 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
     body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.concat\s*\(\s*([^()]*)\s*\)", r"(\1 + \2)", body)
     if byte_length:
         body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"__cpp_len(\1)", body)
     else:
