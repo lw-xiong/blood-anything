@@ -6,6 +6,134 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-29
+
+### improvement: draft Python string membership tests
+
+- Python drafts now translate `needle in text` and `needle not in text` for string operands into Blood `text.contains(needle)` (negated for `not in`).
+- Covered by drafted and gated `has_text` and `lacks_z` functions.
+
+### improvement: draft Python map key iteration
+
+- `for k in m:` over a `map<str, T>` now drafts as `for k in m.keys()`, so key-only loops and `m.get(k, default)` bodies translate.
+- Covered by drafted and gated `key_total` and `key_count` functions.
+
+### improvement: draft JavaScript C-style for loops with `<=`
+
+- The JS/TS parser accepted only `i < stop` in `for (let i = ...; i < stop; i++)`; `<=` now drafts with a `stop + 1` range bound.
+- Covered by a drafted and gated `sumTo(n)` function.
+
+### fix: reconcile mixed integer and float results in Python and generic recorders
+
+- A Python function such as `def sum_floats(xs: list[float]) -> float: return sum(xs)` records `0` (an int) for the empty list and floats otherwise, so it was skipped as `mixed return types`; the Python worker recorder now promotes all numeric results to `f64` when any float appears, matching the JavaScript recorder and the generic adapter recorder.
+- Covered by recording `sum_floats` and asserting `return_type == "f64"` and the empty-list result is `0.0`.
+
+### improvement: draft Python sum() returns over integer and float lists
+
+- A returned `sum(xs)` for a `list<i64>`/`list<f64>` and matching scalar return type now drafts as a zero-initialized accumulator, a `for` loop adding each item, and the accumulator as the result.
+- Covered by drafted and gated `sum_ints` and `sum_floats` functions.
+
+### improvement: draft Python sorted() returns over integer and string lists
+
+- A returned `sorted(xs)` for a `list<i64>`/`list<str>` return type now drafts as `let out = xs.clone()`, `out.sort()`, and `out`, matching Python's ascending order for the recorded cases.
+- Covered by drafted and gated `sorted_ints` and `sorted_names` functions.
+
+### improvement: draft JavaScript and TypeScript increment and decrement statements
+
+- The JS/TS statement parser now accepts `i++;` and `i--;` as `+= 1`/`-= 1`, so `while` loops that advance a counter inline draft and gate instead of failing with "unsupported JS statement".
+- Covered by drafted and gated `countWhile` and `countDown` functions.
+
+### improvement: draft Python parallel scalar tuple assignments
+
+- Python drafts now translate `a, b = expr1, expr2` for scalar local or parameter targets by evaluating each right side into a unique temporary, then assigning targets in order (so `a, b = b, a` swaps correctly); reassigned parameters are detected through tuple targets and receive `let` shadows.
+- Covered by drafted and gated `swap_add` and `swap_pair` functions.
+
+### fix: draft string += with concatenated or f-string right sides
+
+- String augmented assignment translated its right side with `expr` and rejected any result containing quotes or braces, so `out += k + ";"` failed with `unsupported interpolated expression`; it now decomposes the right side through `string_chunks` like plain concatenation returns.
+- Covered by a drafted and gated `bang(s)` function using `out += s + "!"`.
+
+### improvement: draft Python dict keys() and values() calls
+
+- Map method calls now translate `m.keys()` to a `list<str>` and `m.values()` to `list<T>` for scalar `T`, so `for v in m.values()` and `for k in m.keys()` loops draft; order-sensitive accumulations still rely on the gate since Blood map order is unspecified.
+- Covered by drafted and gated `long_keys` and `sum_values` functions.
+
+### improvement: draft Python dict items() iteration
+
+- `for k, v in m.items():` over a `map<str, T>` now drafts as a loop over `m.entries()` binding `k = entry.0` and `v = entry.1` with the recorded key/value types.
+- Covered by drafted and gated `sum_pairs` and `count_long` functions.
+
+### improvement: accept unit selection in the MCP bridge tool
+
+- The MCP `bridge` tool schema now exposes optional `unit`, forwarded to `bridge --unit` like the CLI (previously the handler ignored unit selection entirely).
+- Covered by listing the tool schema and calling `bridge` with an unknown unit, asserting the `unknown unit` error.
+
+### improvement: draft Go C-style for loops with `<=`
+
+- The Go parser accepted only `i < stop` in `for i := ...; i < stop; i++`; `<=` now drafts with a `stop + 1` range bound, matching the JavaScript/TypeScript fix.
+- Covered by a drafted and gated `SumTo` adapter unit with recorded cases.
+
+### improvement: draft Go compound assignment statements
+
+- The Go tokenizer did not emit `+=`, `-=`, `*=` and the statement parser rejected them (`unsupported Go statement`); they now draft as augmented assignments, including inside loop bodies.
+- Covered by a drafted and gated `SumTo` adapter unit using `total += i`.
+
+### improvement: draft Rust inclusive range loops
+
+- Rust `for i in a..=b` now tokenizes `..=` and drafts as a `range(a, b + 1)` loop; previously only the exclusive `..` form was accepted.
+- Covered by a drafted and gated `sum_to` adapter unit iterating `1..=n`.
+
+### fix: annotate new draft locals with their Blood type
+
+- Draft locals such as `unused = 0` emitted `let unused = 0`; Blood left the integer literal's type variable open when the local was never used (`untyped_literal`). New locals now emit `let unused: i64 = 0` using the translator's inferred type.
+- Covered by a drafted and gated `keep(a)` function declaring unused integer and string locals.
+
+### improvement: include backend, file and stale flag in status rows
+
+- `status --json` rows now carry `backend`, `file` and a boolean `stale` alongside status, counts and return type, so agents can route work without loading `context`.
+- Covered by assertions in the status JSON test.
+
+### improvement: draft JavaScript and TypeScript else-if chains
+
+- The JS/TS parser handled only a single `else` block (`else if` failed expecting `{`); `if` parsing moved into an `if_statement` helper that recurses for `else if`, so chains of any length draft as nested Blood `if` expressions.
+- Covered by a drafted and gated `grade(n)` function with two `else if` branches and an `else`.
+
+### improvement: draft Python str.count calls
+
+- Python drafts now translate `s.count(needle)` for string arguments into Blood `.count(needle).to_i64()`, with an empty-needle branch returning `s.len() + 1` to match Python's semantics (Blood's count returns 0 for an empty needle).
+- Covered by drafted and gated `count_a` and `count_needle` functions.
+
+### improvement: draft Rust while loops
+
+- `RustParser` rejected every `while` statement (`unsupported Rust statement`); it now parses `while cond { ... }` into a draftable loop, matching Go/C and Python/JS `while` support.
+- Covered by a drafted and gated `sum_to` adapter unit using a `while i <= n` loop.
+
+### improvement: draft Go condition-only for loops
+
+- Go's `for i <= n { ... }` form failed with `unsupported Go for loop` because only `for i := start; cond; post` was parsed; after a non-`:=` first token the parser rewinds and translates `for cond { ... }` as a Blood `while` loop.
+- Covered by a drafted and gated `SumTo` adapter unit using a condition-only loop.
+
+### improvement: bleed --json output
+
+- `bleed` gains `--json`, printing the bled unit key, blood function name, case/error/skipped counts and port/test paths, or `{ "key": ..., "already_prepared": true }` when the unit was already recorded.
+- Covered by a test bleeding a unit with `--json` and re-running it.
+
+### improvement: transfuse --json output
+
+- `transfuse` gains `--json`, printing `{prepared, recorded, skipped, port}` so scripts and agents can consume the summary without scraping text.
+- Covered by a test transfusing a one-function project with `--json`.
+
+### fix: skip negative constant list indexes in Python drafts
+
+- `xs[-1]` drafted as an unsigned index conversion that would trap at runtime; constant negative list indexes (literal `-N` or unary minus on a literal) now skip the unit with reason `negative list index` instead of emitting a trapping draft.
+- Covered by a drafted guard function that indexes `xs[-1]` only when non-empty.
+
+### improvement: draft Go break and continue statements
+
+- The Go parser rejected `break` and `continue` inside loops (`unsupported Go statement`); they now parse as Blood loop `break`/`continue`, matching the JavaScript/TypeScript and Python draft translators.
+- Covered by a drafted and gated `FirstPos` adapter unit using both `continue` and `break`.
+
+
 ## [0.2.15] - 2026-12-29
 
 ### improvement: draft Python enumerate loops
@@ -665,7 +793,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.15...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.16...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -683,3 +811,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.13]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.13
 [0.2.14]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.14
 [0.2.15]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.15
+[0.2.16]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.16
