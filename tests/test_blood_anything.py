@@ -4925,6 +4925,18 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(json.loads(buf.getvalue())["already_prepared"])
 
+    def test_status_strict_fails_on_stubs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["status", str(project), "--strict"]), 1)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a: i64, b: i64) -> i64 {\n    a + b\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["status", str(project), "--strict"]), 0)
+
     def test_status_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
