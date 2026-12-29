@@ -8125,7 +8125,7 @@ MCP_TOOLS = [
     {"name": "canary", "description": "Check recorded cases are varied enough to catch wrong ports.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "strict": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "convert", "description": "Run transfuse, draft and gate on a project in one call and return combined JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "only": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}}, "required": ["project"]}},
-    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
+    {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "summary": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8241,11 +8241,20 @@ def mcp_tool_call(name, arguments, cwd):
         language = arguments.get("language")
         if isinstance(language, str) and language:
             units = [unit for unit in units if unit.get("language") == language]
+        if arguments.get("async_only"):
+            units = [unit for unit in units if unit.get("async")]
+        include = arguments.get("include")
+        exclude = arguments.get("exclude")
+        if include or exclude:
+            units = [unit for unit in units if (not include or include in f"{unit['key']} {unit.get('file') or ''}") and not (exclude and exclude in f"{unit['key']} {unit.get('file') or ''}")]
         limit = arguments.get("limit")
         if isinstance(limit, int) and limit >= 0:
             units = units[:limit]
         adapter = adapter_command(project)
-        return json.dumps({"project": str(project), "adapter": bool(adapter), "units": units, "tool_version": __version__}, indent=2), False
+        payload = {"project": str(project), "adapter": bool(adapter), "summary": {"total": len(units), "async": sum(1 for u in units if u.get("async"))}, "tool_version": __version__}
+        if not arguments.get("summary"):
+            payload["units"] = units
+        return json.dumps(payload, indent=2), False
     if name == "ir":
         return json.dumps(build_ir(load_state(project)), indent=2, sort_keys=True), False
     if name == "bench":
@@ -11120,8 +11129,8 @@ class RustParser:
                         raise UnsupportedDraft("unsupported Rust chars method")
                     node = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[node], keywords=[])
                     continue
-                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone") and self.accept("(") and self.accept(")"):
-                    if name in ("to_string", "clone"):
+                if name in ("trim", "trim_start", "trim_end", "to_uppercase", "to_lowercase", "to_string", "clone", "as_str") and self.accept("(") and self.accept(")"):
+                    if name in ("to_string", "clone", "as_str"):
                         continue
                     mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=[], keywords=[])

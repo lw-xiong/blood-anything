@@ -8056,6 +8056,36 @@ else:
             self.assertEqual(ba.SNIPPET_ALIASES["cxx"], "cpp")
             self.assertIn("golang", ba.SNIPPET_LANGUAGES)
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_builtin_as_str_chain_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text("fn as_s(s: &str) -> String { s.to_string().as_str().to_string() }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:as_s"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_mcp_scan_async_include_exclude_summary_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n\nasync def fetch(a: int) -> int:\n    return a\n")
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "async_only": True}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual(len(json.loads(out)["units"]), 1)
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "include": "calc:add", "exclude": "fetch"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual([u["key"] for u in json.loads(out)["units"]], ["calc:add"])
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "summary": True}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertNotIn("units", payload)
+            self.assertEqual(payload["summary"]["total"], 2)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
