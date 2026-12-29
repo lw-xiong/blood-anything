@@ -6737,7 +6737,7 @@ def main(argv=None):
     contracts = sub.add_parser("contracts", help="apply Blood requires/ensures clauses from .blood-anything/contracts.json")
     contracts.add_argument("project")
     contracts.add_argument("--json", action="store_true")
-    setup = sub.add_parser("setup", aliases=["setup-agent"], help="install the agent skill and print MCP config")
+    setup = sub.add_parser("setup", aliases=["setup-agent", "init"], help="install the agent skill and print MCP config (init writes .mcp.json)")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
     analyze = sub.add_parser("analyze", help="rank candidate functions into a migration plan")
@@ -6790,7 +6790,9 @@ def main(argv=None):
         return cmd_bridge(args)
     if args.command == "contracts":
         return cmd_contracts(args)
-    if args.command in ("setup", "setup-agent"):
+    if args.command in ("setup", "setup-agent", "init"):
+        if args.command == "init":
+            args.write = True
         return cmd_setup(args)
     if args.command == "analyze":
         return cmd_analyze(args)
