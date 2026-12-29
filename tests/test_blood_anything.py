@@ -5604,6 +5604,13 @@ else:
             self.assertEqual(report["unit"], "app:add")
             self.assertGreater(report["original_ms"], 0)
             self.assertGreater(report["blood_ms"], 0)
+            self.assertGreater(report["original_startup_ms"], 0)
+
+    def test_bench_line_names_startup(self):
+        report = {"unit": "app:add", "original_ms": 31.0, "original_startup_ms": 30.5, "blood_ms": 1.2, "build_ms": 300.0, "speedup": 25.83}
+        self.assertIn("startup alone 30.5 ms", ba.bench_line(report))
+        self.assertIn("25.83x including startup", ba.bench_line(report))
+        self.assertIn("process startup included", ba.bench_line({**report, "original_startup_ms": None}))
 
 
 if __name__ == "__main__":
