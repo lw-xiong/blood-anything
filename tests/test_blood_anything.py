@@ -116,6 +116,25 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:doubled", "app:head"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_records_zero_argument_functions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text("export function answer() {\n  return 42;\n}\n")
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertIn("app:answer", infos, reasons)
+            self.assertEqual(infos["app:answer"]["arg_types"], [])
+            self.assertEqual(infos["app:answer"]["return_type"], "i64")
+            state = ba.new_state("transfuse")
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info["module"], "file": info["file"], "line": 0}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            port.write_text("namespace blood_port\n\npub fn app_answer() -> i64 {\n    42\n}\n")
+            self.assertEqual(ba.run_gate(project, state, held_out=2, seed=1), 0)
+
     def test_js_draft_translates_case_methods(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
