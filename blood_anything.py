@@ -7485,6 +7485,8 @@ def cmd_draft(args):
         return 1
     drafted = []
     skipped = []
+    limit = getattr(args, "limit", None)
+    considered = 0
     for key in sorted(state["units"]):
         if selected and key != selected:
             continue
@@ -7496,6 +7498,10 @@ def cmd_draft(args):
         if normalize_block(block) != normalize_block(info["stub"]):
             skipped.append((key, "already implemented"))
             continue
+        if limit is not None:
+            if considered >= max(0, limit):
+                break
+            considered += 1
         code, reason = draft_unit(project, info)
         if code is None:
             skipped.append((key, reason))
@@ -8084,6 +8090,7 @@ def main(argv=None):
     draft.add_argument("project")
     draft.add_argument("--dry-run", action="store_true")
     draft.add_argument("--only", help="draft only this unit key (module:func)")
+    draft.add_argument("--limit", type=int, help="draft at most this many eligible units")
     draft.add_argument("--json", action="store_true")
     mutate = sub.add_parser("mutate", help="run mutation testing on the Blood port")
     mutate.add_argument("project")
