@@ -6,6 +6,133 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-29
+
+### fix: validate the --inputs cases file shape
+
+- `load_extra` now exits with a clear message instead of a traceback when the file is not valid JSON, is not a JSON object, or maps a key to something other than a list of argument lists.
+- Covered by a unit test for the three malformed shapes plus a valid round trip.
+
+### improvement: context units report their backend
+
+- `context` and its MCP tool now list each unit's `backend`, and the CLI prints the shared `context_payload` result instead of a duplicate builder.
+- Covered by a test asserting the backend field and CLI/API payload equality.
+
+### improvement: expose the migration IR over MCP
+
+- The MCP server now lists an `ir` tool returning the same JSON as `blood-anything ir`; docs and tool lists mention it, and the MCP section also names the previously omitted bridge, contracts and fuzz tools.
+- Covered by a test that transfuses a project, lists tools, calls `ir` and checks the payload.
+
+### improvement: support scalar tuple arguments and returns in adapters
+
+- `generic_type_supported` accepts `tuple<...>` of scalar elements, adapter responses that are JSON arrays are read as tuples when the declared return type is a tuple, and generated stubs and tests render tuple arguments and tuple equality.
+- Covered by an adapter exposing `app:swap(pair: tuple<i64, str>) -> tuple<i64, str>` that records and gates.
+
+### improvement: draft Python list membership tests
+
+- Python drafts translate `x in xs` and `x not in xs` for `list<T>` arguments into Blood `.contains(x)` calls (negated for `not in`), cloning string elements for `list<str>`.
+- Element type mismatches and unsupported containers report a reason and stay manual stubs.
+
+### improvement: draft JavaScript and TypeScript array includes
+
+- The JS/TS parser maps `xs.includes(x)` to a list `.contains(x)` call, which the translator lowers to Blood `.contains(...)` (cloning string elements for `list<str>`).
+- Covered by drafted and gated TypeScript `has` and negated `missing` functions over `number[]` and `Array<string>`.
+
+### fix: remove accidental probe directory from the repository
+
+- Release's `git add -A` had picked up a local `.probe/` Blood package; the directory is deleted and `.probe/` is ignored so stray probes never re-enter the tree.
+
+### fix: report corrupt state files with a clear error
+
+- `load_state` now exits with the file path when `state.json` is not valid JSON or is not a JSON object, instead of raising a traceback from `json.loads`.
+- Covered by a test with a truncated file and an array-shaped state file.
+
+### fix: reject integers outside the i64 range during type detection
+
+- `type_name` now returns no type for integers outside `[-2**63, 2**63)`, so custom inputs or literals that would not compile as Blood `i64` values are skipped instead of producing invalid tests.
+- Covered by boundary assertions for the largest and smallest signed 64-bit integers.
+
+### fix: validate adapter request arguments against declared types
+
+- `record_generic` now skips `--inputs` cases whose arguments do not match the declared parameter types (with JSON arrays read as tuples), and skips non-serializable argument values, instead of forwarding mismatched calls that produced unusable records.
+- Covered by a tuple adapter test that includes a good tuple case and a wrong-type case.
+
+### improvement: count adapter units in coverage reports
+
+- `coverage` now adds recorded and skipped adapter units from state as discovered rows with the `adapter` language, so adapter projects no longer report 100% regardless of skipped signatures and `--fail-under` reflects them.
+- Covered by a two-unit adapter where one unit records and one is skipped, expecting 50% coverage.
+
+### improvement: draft chained method calls on strings and collections
+
+- `PyTranslator.call` now evaluates any attribute receiver expression instead of only a bare parameter name, so `text.strip().lower()` and `text.upper().replace("A", "B")` draft into nested Blood method calls.
+- Covered by drafted and gated `clean` and `tag` functions.
+
+### improvement: draft Python functions with default parameters
+
+- `draft_unit` no longer rejects functions whose parameters have default values; the drafted Blood signature lists every parameter and recorded cases pass all values explicitly, so the gate checks the default-sampled cases too.
+- Covered by drafted and gated functions with integer and string defaults.
+
+### improvement: record Optional-annotated Python parameters as their inner type
+
+- `type_from_annotation` unwraps `typing.Optional[T]`, `Union[T, None]` and `T | None` to `T`, so functions with optional annotations record, draft and gate on the non-None values they are likely to see.
+- Runtime `None` values remain skipped; docs state the limit.
+
+### improvement: draft Python string augmented assignment
+
+- Python drafts translate `out += suffix` on string locals by rebuilding the local with Blood string interpolation (`"${out}${suffix}"`), with literal suffixes folded as escaped text.
+- Covered by a drafted and gated `wrap` builder that appends two parameters and literals.
+
+### fix: locate function bodies past fails and needs clauses
+
+- `function_body_index` only skipped `ensures { ... }` clauses before the opening brace, so functions typed `fails { PortError }` (or `needs { ... }`) were extracted as just their signature header; stub detection, drafting, contracts and diagnostics then misread them.
+- Now all braced signature clauses (`ensures`, `fails`, `needs`) are skipped. Covered by a test extracting a failing function and a needing function.
+
+### improvement: draft Python functions with explicit raise statements
+
+- `PyTranslator` now renders `fail PortError.Failed { kind: "Kind" }` for `raise Kind(...)` statements, adds `fails { PortError }` to drafted headers when the unit recorded errors, and `draft_unit` only accepts exception-bearing functions when every recorded kind appears in an explicit raise.
+- Covered by a drafted and gated `classify` function raising `ValueError` and `ZeroDivisionError`.
+
+### fix: list ir, upgrade, transfuse --only and doctor in the generated setup skill
+
+- The agent skill written by `setup` still stopped at the old command list; it now tells agents to inspect IR, run `upgrade`, record one unit with `transfuse --only` and check `doctor`.
+- Covered by assertions on the generated SKILL.md.
+
+### improvement: draft JavaScript Math.floor, Math.ceil and Math.sqrt
+
+- JavaScript and TypeScript drafts translate `Math.floor(x)` and `Math.ceil(x)` to Blood `.floor()`/`.ceil()` with `.to_i64()` (integers pass through), and `Math.sqrt(x)` to `.sqrt()`, converting integer inputs with `.to_f64()`.
+- Covered by drafted and gated `floorDiv` (integer result) and `root` (float result) TypeScript functions.
+
+### improvement: status JSON reports project and toolchain metadata
+
+- `status --json` now includes `project`, `tool_version`, `backend_version` and the recorded `compiler` blocks alongside `schema`, `stale` and `units`.
+- Covered by extended assertions in the status JSON test.
+
+### fix: MCP tool failures return error results instead of exiting the server
+
+- `tools/call` now catches `SystemExit` and unexpected exceptions from `mcp_tool_call`, returning an `isError` result with the message so one failing call (for example `context` on a project with no state) no longer terminates the stdio server.
+- Covered by a test calling `context` without state and an unknown tool name.
+
+### improvement: include compiler and last gate provenance in the IR
+
+- The `ir.json` envelope now carries the recorded `compiler` block and the `last_gate` summary (seed, held-out count, compiler, tool and backend versions, test summary), so IR consumers can see freshness and provenance without reading state separately.
+- Covered by a gate run followed by IR assertions on the saved compiler and gate fields.
+
+### fix: fail clearly when transfuse --only matches no unit
+
+- `transfuse --only module:func` with an unknown key used to print "prepared 0 units" and exit 0; it now exits with `no recordable unit matched --only <key>` unless the unit is already recorded.
+- Covered by an assertion in the transfuse --only test.
+
+### fix: skip signatures with needs or fails clauses when bridging
+
+- A ported function declaring `needs { ... }` or `fails { ... }` compiled into a bridge wrapper that could not satisfy the clause, failing the whole library build; `bridge` now skips such units with a reason.
+- Covered by a test bridging a `needs`-declaring function and checking the JSON skipped reason.
+
+### improvement: report state schema in coverage and warn when it is old
+
+- `coverage --json` now carries the state `schema`, and human-readable coverage prints a warning telling users to run `transfuse --refresh` when the schema is not current.
+- Covered by assertions on the payload schema and the stderr warning for a schema-1 state file.
+
+
 ## [0.2.13] - 2026-12-29
 
 ### fix: doctor exits non-zero for unsupported Blood compilers
@@ -407,7 +534,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.13...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.14...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -423,3 +550,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.11]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.11
 [0.2.12]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.12
 [0.2.13]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.13
+[0.2.14]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.14
