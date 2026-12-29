@@ -3104,6 +3104,32 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:head_two", "app:limited", "app:unlimited"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_string_find(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def find_sub(text: str, needle: str) -> int:\n"
+                "    return text.find(needle)\n\n"
+                "def has_sub(text: str, needle: str) -> bool:\n"
+                "    return text.find(needle) >= 0\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            extra = {
+                "app:find_sub": [["hello", "lo"], ["hello", "z"], ["", ""], ["a@b", "b"]],
+                "app:has_sub": [["hello", "lo"], ["hello", "z"], ["", ""], ["a@b", "b"]],
+            }
+            infos, reasons = ba.record_python_units(project, units, extra, 30)
+            self.assertEqual(sorted(infos), ["app:find_sub", "app:has_sub"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:find_sub", "app:has_sub"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_split(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
