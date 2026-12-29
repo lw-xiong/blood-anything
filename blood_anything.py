@@ -3128,13 +3128,14 @@ description: Move code from any language into Blood with verified recordings and
 
 # Blood Anything
 
-1. Run `blood-anything scan <project> --json` to list candidates without executing code.
-2. Run `blood-anything transfuse <project>` or `blood-anything bleed <project> -- <workload>`.
+1. Run `blood-anything scan <project> --json` or `blood-anything analyze <project> --json` to list and rank candidates without executing code. `projects <folder> --json` surveys child projects, and `languages --json` shows backends.
+2. Run `blood-anything transfuse <project>` or `blood-anything bleed <project> -- <workload>`. Use `profile <project> -- <workload> --json` for hot functions and `worth-it <project> -- <workload> --json` to estimate the speedup ceiling before porting.
 3. Run `blood-anything context <project>` for JSON state. Run `blood-anything draft <project> --dry-run --json`, then `blood-anything draft <project>`, or fill stubs in `blood/port.blood` yourself.
-4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`.
+4. Run `blood-anything gate <project> --json` until it passes. For `stale_recordings`, run `blood-anything transfuse <project> --refresh`. `history <project> --json` shows passing gate history.
 5. Never edit `blood/port_tests.blood`; gate regenerates it from state.
-6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `mcp`.
+6. Verification extras: `coverage --fail-under N`, `fuzz --cases N --seed S`, `mutate --limit N`, `bench --all --json`, `bridge`, `contracts`, `status --json`, `report <project> --json`, `mcp`.
 7. Inspect migrations with `ir`, check compiler drift with `upgrade --json` (add `--repair` to apply safe syntax fixes), record one unit with `transfuse --only module:func`, and check the toolchain with `doctor`.
+8. Set up agents with `init <project>` (or `setup --write`) and add CI with `ci <project> --write`.
 """
 
 
