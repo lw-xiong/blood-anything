@@ -1463,6 +1463,8 @@ def cmd_scan(args):
     language = getattr(args, "language", None)
     if language:
         units = [unit for unit in units if unit.get("language") == language]
+    if getattr(args, "async_only", False):
+        units = [unit for unit in units if unit.get("async")]
     limit = getattr(args, "limit", None)
     if limit is not None:
         units = units[:max(0, limit)]
@@ -8249,6 +8251,7 @@ def main(argv=None):
     scan.add_argument("--summary", action="store_true", help="print counts by language instead of each unit")
     scan.add_argument("--limit", type=int, help="show at most this many units")
     scan.add_argument("--language", help="keep only units in this language")
+    scan.add_argument("--async-only", action="store_true", help="keep only async functions")
     scan.add_argument("--json", action="store_true")
     sub.add_parser("selftest", help="run the built-in end-to-end check")
     args = parser.parse_args(argv)
