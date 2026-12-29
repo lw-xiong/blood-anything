@@ -212,3 +212,5 @@ Math drafts additionally cover f64 exp, natural log, log2 and atan2 across Pytho
 WebAssembly checks: `gate --wasm` and `upgrade --wasm` (and MCP `wasm: true`) build the port for `wasm32-unknown` and `wasm32-wasi` in a temporary package copy.
 
 Bridge bindings now generate `bridge.py`, `bridge.h`, `bridge.rs` and `bridge.go`; Rust and Go wrappers cover scalar i64/f64/bool exports.
+
+Python recorder supports `*args` (`Vec<T>`), `**kwargs` (`Map<str, T>`), and scalar default parameters; defaulted functions generate omitted-call test cases and Blood signatures keep the defaults.
