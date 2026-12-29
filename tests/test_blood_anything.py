@@ -8310,6 +8310,26 @@ else:
             keys = [u["key"] for u in json.loads(buf.getvalue())["units"]]
             self.assertEqual(keys, sorted(keys))
 
+    @unittest.skipUnless(shutil.which("javac"), "javac not installed")
+    def test_java_is_blank_and_map_language_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text('public class App {\n    public static boolean blank(String s) { return s.isBlank(); }\n}\n')
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--language", "java", "--json"]), 0)
+            mapping = json.loads(buf.getvalue())
+            self.assertEqual([row["key"] for row in mapping["units"]], ["App:blank"])
+            self.assertEqual(mapping["units"][0]["backend"], "java")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
