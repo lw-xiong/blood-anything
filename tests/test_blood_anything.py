@@ -8706,6 +8706,27 @@ else:
             self.assertFalse(bad)
             self.assertTrue(report.exists())
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("lua") and shutil.which("perl"), "go/lua/perl not installed")
+    def test_lua_string_helpers_perl_sprintf_go_index_mcp_ir_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.lua").write_text("function upper(s)\n    return string.upper(s)\nend\nfunction lower(s)\n    return string.lower(s)\nend\nfunction slen(s)\n    return string.len(s)\nend\nfunction to_s(n)\n    return tostring(n)\nend\n")
+            (project / "app.pl").write_text('sub fmt_num {\n    my ($n) = @_;\n    return sprintf("%d", $n);\n}\n')
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc idx(s string, sub string) int { return strings.Index(s, sub) }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 6)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            ir_file = project / "ir.json"
+            out, bad = ba.mcp_tool_call("ir", {"project": str(project), "out": str(ir_file)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(ir_file.exists())
+            self.assertEqual(json.loads(out)["out"], str(ir_file.resolve()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
