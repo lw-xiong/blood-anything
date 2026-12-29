@@ -116,6 +116,17 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:doubled", "app:head"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_skips_async_functions_with_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text(
+                "export async function later(x) {\n  return x;\n}\n\n"
+                "export function now(x) {\n  return x + 1;\n}\n"
+            )
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:now"])
+            self.assertEqual(reasons, {"app:later": "async functions are not recorded"})
+
     def test_js_skips_unknown_empty_collection_returns(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
