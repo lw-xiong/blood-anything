@@ -1413,6 +1413,34 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:offset", "app:positions"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_map_key_iteration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def key_total(m: dict[str, int]) -> int:\n"
+                "    total = 0\n"
+                "    for k in m:\n"
+                "        total += m.get(k, 0)\n"
+                "    return total\n\n"
+                "def key_count(m: dict[str, int]) -> int:\n"
+                "    count = 0\n"
+                "    for k in m:\n"
+                "        count += 1\n"
+                "    return count\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:key_count", "app:key_total"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:key_count", "app:key_total"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_membership(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
