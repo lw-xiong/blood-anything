@@ -1679,6 +1679,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:lengths", "app:positive"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_map_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def clear_big(m: dict[str, int]) -> dict[str, int]:\n"
+                "    out = m.copy()\n"
+                "    if len(out) > 1:\n"
+                "        out.clear()\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:clear_big", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:clear_big"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:clear_big"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_map_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
