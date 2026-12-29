@@ -166,3 +166,5 @@ MCP `scan` accepts `files: true` for per-file counts.
 MCP `scan` accepts `sort` (`key`, `file`, `language`).
 
 `scan --sort key|file|language` matches MCP scan sorting before limiting.
+
+`map --language <backend>` filters map rows and adds `backend` to JSON rows.
