@@ -3626,7 +3626,7 @@ class PyTranslator:
                 return f"{name} = {code}"
             self.declared.add(name)
             self.types[name] = btype
-            return f"let {name} = {code}"
+            return f"let {name}: {blood_type(btype)} = {code}"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
             if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
