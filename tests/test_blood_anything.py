@@ -5828,6 +5828,18 @@ else:
             self.assertTrue(entry["passed"])
             self.assertEqual(entry["cases"], 2)
 
+    def test_audit_strict_fails_on_warnings_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["audit", str(project)]), 0)
+                self.assertEqual(ba.main(["audit", str(project), "--strict"]), 1)
+            out = project / "audit.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                ba.main(["audit", str(project), "--out", str(out)])
+            self.assertIn("findings", json.loads(out.read_text()))
+
     def test_audit_command_reports_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
