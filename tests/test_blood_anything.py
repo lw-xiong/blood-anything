@@ -8114,6 +8114,30 @@ else:
             self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 7)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("go"), "go not installed")
+    def test_go_math_and_strconv_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport (\n    "math"\n    "strconv"\n)\n\nfunc absv(x float64) float64 { return math.Abs(x) }\nfunc max2(a float64, b float64) float64 { return math.Max(a, b) }\nfunc min2(a float64, b float64) float64 { return math.Min(a, b) }\nfunc floorv(x float64) float64 { return math.Floor(x) }\nfunc ceilv(x float64) float64 { return math.Ceil(x) }\nfunc to_text(x int) string { return strconv.Itoa(x) }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 6)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_mcp_scan_files_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            out, bad = ba.mcp_tool_call("scan", {"project": str(project), "files": True, "summary": True}, Path(tmp))
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(payload["files"], {"calc.py": 1})
+            self.assertNotIn("units", payload)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
