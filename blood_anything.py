@@ -513,6 +513,50 @@ def cmd_analyze(args):
     return 0
 
 
+def ci_workflow_text():
+    return (
+        "name: Blood Anything\n"
+        "on:\n"
+        "  push:\n"
+        "    branches: [main]\n"
+        "  pull_request:\n"
+        "jobs:\n"
+        "  gate:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - uses: actions/setup-python@v5\n"
+        "        with:\n"
+        "          python-version: \"3.14\"\n"
+        "      - uses: actions/setup-node@v4\n"
+        "        with:\n"
+        "          node-version: \"22\"\n"
+        "      - name: Install Blood\n"
+        "        run: |\n"
+        "          curl -fsSL https://blood-lang.org/install.sh | sh\n"
+        "          echo \"$HOME/.blood/bin\" >> \"$GITHUB_PATH\"\n"
+        "      - name: Install blood-anything\n"
+        f"        run: pip install \"git+https://github.com/lw-xiong/blood-anything@v{__version__}\"\n"
+        "      - name: Gate\n"
+        "        run: blood-anything gate .\n"
+    )
+
+
+def cmd_ci(args):
+    project = Path(args.project).resolve()
+    text = ci_workflow_text()
+    target = project / ".github/workflows/blood-anything.yml"
+    if not getattr(args, "write", False):
+        sys.stdout.write(text)
+        return 0
+    if target.exists() and not getattr(args, "force", False):
+        print(f"kept existing {target} (pass --force to overwrite)")
+        return 0
+    write_text(target, text)
+    print(f"wrote {target}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -6750,6 +6794,10 @@ def main(argv=None):
     profile.add_argument("--limit", type=int, default=10)
     profile.add_argument("--json", action="store_true")
     profile.add_argument("workload", nargs="*")
+    ci = sub.add_parser("ci", help="print or write a GitHub Actions workflow that runs gate")
+    ci.add_argument("project")
+    ci.add_argument("--write", action="store_true")
+    ci.add_argument("--force", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -6798,6 +6846,8 @@ def main(argv=None):
         return cmd_analyze(args)
     if args.command == "profile":
         return cmd_profile(args)
+    if args.command == "ci":
+        return cmd_ci(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
