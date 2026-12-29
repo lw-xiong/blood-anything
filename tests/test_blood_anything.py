@@ -2173,6 +2173,49 @@ else:
             self.assertEqual(module.app_scale_all([2.0, 4.0, 6.0]), [1.0, 2.0, 3.0])
             self.assertEqual(len(module.app_double_all(list(range(300)))), 300)
 
+    def test_bridge_exports_map_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def add_fee(prices: dict[str, int], fee: int) -> dict[str, int]:\n"
+                "    out = {}\n"
+                "    for key in prices:\n"
+                "        out[key] = prices[key] + fee\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, _ = ba.record_python_units(project, units, {}, 30)
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_add_fee(prices: Map<str, i64>, fee: i64) -> Map<str, i64> {\n"
+                "    let out = Map.new<str, i64>()\n"
+                "    for key in prices.keys() {\n"
+                "        let value = prices.get(key.clone()) ?? 0\n"
+                "        out.insert(key.clone(), value + fee)\n"
+                "    }\n"
+                "    out\n"
+                "}\n"
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ba.cmd_bridge(argparse.Namespace(project=str(project), json=True, timeout=120, unit=None))
+            self.assertEqual(code, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["exported"], ["app_add_fee"])
+            spec = importlib.util.spec_from_file_location("bridge_map_ret", report["module"])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.app_add_fee({"a": 1, "b": 2}, 10), {"a": 11, "b": 12})
+            self.assertEqual(module.app_add_fee({}, 5), {})
+            self.assertEqual(module.app_add_fee({"": 5}, 1), {"": 6})
+            big = "k" * 300
+            self.assertEqual(module.app_add_fee({big: 1}, 1), {big: 2})
+
     def test_bridge_exports_map_arguments(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
