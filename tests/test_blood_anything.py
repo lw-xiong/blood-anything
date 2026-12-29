@@ -7224,6 +7224,24 @@ else:
         self.assertIn("built-in languages", scan_tool["description"])
         self.assertIn("Perl", ba.EXPLAIN_TOPICS["draft"][1])
 
+    @unittest.skipUnless(shutil.which("perl"), "perl not installed")
+    def test_perl_builtin_arrayref_loop_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.pl").write_text(
+                "sub sum_all {\n    my ($xs) = @_;\n    die \"not array\" unless ref($xs) eq 'ARRAY';\n"
+                "    my $total = 0;\n    for my $x (@$xs) {\n        $total += $x;\n    }\n    return $total;\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:sum_all"]["arg_types"], ["list<i64>"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:sum_all"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
