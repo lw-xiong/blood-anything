@@ -3456,7 +3456,7 @@ def cmd_context(args):
 
 def cmd_gate(args):
     if getattr(args, "history", False):
-        return cmd_history(argparse.Namespace(project=args.project, limit=10, json=getattr(args, "json", False)))
+        return cmd_history(argparse.Namespace(project=args.project, limit=getattr(args, "limit", 10), json=getattr(args, "json", False)))
     project = Path(args.project).resolve()
     return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json)
 
@@ -7622,6 +7622,7 @@ def main(argv=None):
     gate.add_argument("--seed", type=int, default=0)
     gate.add_argument("--json", action="store_true")
     gate.add_argument("--history", action="store_true", help="print passing gate history instead of running gate")
+    gate.add_argument("--limit", type=int, default=10, help="number of history entries with --history")
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
