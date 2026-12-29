@@ -3123,6 +3123,7 @@ MCP_TOOLS = [
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -3160,6 +3161,15 @@ def mcp_tool_call(name, arguments, cwd):
         return json.dumps({"project": str(project), "adapter": bool(adapter), "units": units}, indent=2), False
     if name == "ir":
         return json.dumps(build_ir(load_state(project)), indent=2, sort_keys=True), False
+    if name == "bench":
+        return capture_call(cmd_bench, argparse.Namespace(
+            project=str(project),
+            unit=arguments.get("unit"),
+            runs=int(arguments.get("runs", 3)),
+            timeout=float(arguments.get("timeout", 120)),
+            json=True,
+            all=bool(arguments.get("all", False)),
+        ))
     if name == "upgrade":
         return capture_call(cmd_upgrade, argparse.Namespace(
             project=str(project),
