@@ -6033,6 +6033,19 @@ else:
                 self.assertEqual(ba.main(["projects", str(folder), "--min-units", "2", "--json"]), 0)
             self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["projects"]], ["large"])
 
+    def test_status_sort_by_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def safe(x: int) -> int:\n    return x\n\ndef risky(x: int) -> int:\n    if x == 0:\n        raise ValueError('zero')\n    return x\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["status", str(project), "--sort", "errors", "--json"]), 0)
+            rows = json.loads(buf.getvalue())["units"]
+            self.assertEqual(rows[0]["key"], "app:risky")
+            self.assertGreaterEqual(rows[0]["errors"], rows[1]["errors"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
