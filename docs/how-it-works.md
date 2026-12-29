@@ -118,7 +118,7 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - `bench` builds a temporary Blood binary around one ported unit and compares process time with the original backend; map arguments are built with `Map.new` in the temporary `main`; `bench --all` loops over every ported success-only unit.
 - `mcp` serves doctor, scan, ir, upgrade, bench, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio JSON-RPC. A tool that fails (missing state, adapter error) returns an `isError` result with the message instead of terminating the server.
 - `setup` writes `.agents/skills/blood-anything/SKILL.md` (covering scan, transfuse including `--only`, draft, gate, `ir`, `upgrade`, verification extras and `doctor`) and, with `--write`, merges `.mcp.json`.
-- `status` and `context` show ported, stubbed, stale, coverage, and skipped information.
+- `status` and `context` show ported, stubbed, stale, coverage, and skipped information; `status --json` includes the `skipped` map alongside unit rows.
 
 ## Limits in 0.2.x
 
