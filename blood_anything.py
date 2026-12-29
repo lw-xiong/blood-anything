@@ -2667,6 +2667,9 @@ def cmd_bridge(args):
         if info.get("errors"):
             skipped[key] = "recorded exceptions need manual error handling"
             continue
+        if re.search(r"\b(?:needs|fails)\s*\{", block):
+            skipped[key] = "signatures with needs or fails clauses are not bridged"
+            continue
         bridge_lists = {"list<i64>": "i64", "list<f64>": "f64", "list<bool>": "bool"}
         types = [info.get("return_type", "")] + list(info.get("arg_types") or [])
         if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists for btype in types):
