@@ -6397,6 +6397,16 @@ else:
             self.assertIn("blood", payload)
             self.assertEqual(payload["tool_version"], ba.__version__)
 
+    def test_setup_skill_mentions_new_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["setup", str(project)]), 0)
+            skill = (project / ".agents/skills/blood-anything/SKILL.md").read_text()
+            self.assertIn("canary --strict", skill)
+            self.assertIn("verifier", skill)
+            self.assertIn("obligations --check", skill)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
