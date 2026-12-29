@@ -7110,6 +7110,26 @@ else:
             self.assertEqual(unit["return_type"], "i64")
             self.assertGreaterEqual(unit["cases"], 2)
 
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_builtin_map_range_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func SumMap(m map[string]int64) int64 {\n\ttotal := int64(0)\n\tfor _, v := range m {\n\t\ttotal += v\n\t}\n\treturn total\n}\n\n"
+                "func EchoMap(m map[string]int64) map[string]int64 {\n\treturn m\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:sum_map"]["arg_types"], ["map<str, i64>"])
+            self.assertEqual(state["units"]["app:echo_map"]["return_type"], "map<str, i64>")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:echo_map", "app:sum_map"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
