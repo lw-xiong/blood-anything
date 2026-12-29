@@ -7560,6 +7560,18 @@ else:
         self.assertTrue(payload["gate"]["passed"])
         self.assertIn("gate passed", payload["gate"]["output"])
 
+    def test_mcp_snippet_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, failed = ba.mcp_tool_call(
+                "snippet",
+                {"source": "def double(x: int) -> int:\n    return x * 2\n", "language": "python"},
+                Path(tmp),
+            )
+        self.assertFalse(failed)
+        payload = json.loads(output)
+        self.assertEqual(payload["drafted"], ["app:double"])
+        self.assertIn("pub fn app_double", payload["blood"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
