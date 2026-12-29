@@ -3957,6 +3957,10 @@ def cmd_languages(args):
             row["available"] = bool(available)
             enriched.append(row)
         payload["builtin"] = enriched
+        payload["toolchain_summary"] = {
+            "available": sorted(row["name"] for row in enriched if row["available"]),
+            "missing": sorted(row["name"] for row in enriched if not row["available"]),
+        }
     language = getattr(args, "language", None)
     if language:
         payload = dict(payload)
