@@ -3675,8 +3675,29 @@ def cmd_coverage(args):
 
 
 def cmd_fuzz(args):
+    import contextlib
+    import io
     project = Path(args.project).resolve()
-    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.cases, seed=args.seed, as_json=args.json)
+    journal = getattr(args, "journal", None)
+    if not journal:
+        return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.cases, seed=args.seed, as_json=args.json)
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = run_gate(project, load_state(project), timeout=args.timeout, held_out=args.cases, seed=args.seed, as_json=True)
+    try:
+        report = json.loads(buffer.getvalue())
+    except json.JSONDecodeError:
+        report = {"raw": buffer.getvalue()}
+    entry = {"project": str(project), "tool_version": __version__, "cases": args.cases, "seed": args.seed, "passed": code == 0, "report": report}
+    journal_path = Path(journal)
+    journal_path.parent.mkdir(parents=True, exist_ok=True)
+    with journal_path.open("a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(f"fuzz: {'passed' if code == 0 else 'failed'} (journal {journal_path})")
+    return code
 
 
 SETUP_SKILL = """---
@@ -7651,6 +7672,7 @@ def main(argv=None):
     fuzz.add_argument("--cases", type=int, default=64)
     fuzz.add_argument("--seed", type=int, default=0)
     fuzz.add_argument("--timeout", type=float, default=120)
+    fuzz.add_argument("--journal", help="append a JSON line describing this run to the journal file")
     fuzz.add_argument("--json", action="store_true")
     draft = sub.add_parser("draft", help="auto-fill stubs with translated Blood for supported Python, JavaScript, TypeScript, Go, Rust and C functions")
     draft.add_argument("project")
