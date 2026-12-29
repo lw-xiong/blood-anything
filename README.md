@@ -17,7 +17,7 @@
 
 </div>
 
-**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python, JavaScript and TypeScript work out of the box (TypeScript through Node's native type stripping, Node 22.18+). Any other language plugs in through a small JSON adapter, including Go, Rust, C, and Zig.
+**Blood Anything is an open source CLI that moves code into [Blood](https://github.com/anomalyco/blood), the systems programming language from Anomaly, and verifies each port against the original.** Python, JavaScript, TypeScript and Go work out of the box (TypeScript through Node's native type stripping, Node 22.18+; Go through a generated Go test harness). Any other language plugs in through a small JSON adapter, including Rust, C, and Zig.
 
 The gate is built for trust: it records source hashes so stale recordings fail, regenerates replay tests from its own state, replays raised exceptions, and adds fresh held-out inputs from the live original on every run. On top of that, it drafts simple Python, JavaScript, TypeScript, Go, Rust and C adapter functions to Blood, runs mutation testing and seeded fuzzing, benchmarks the port, reports coverage, builds a C ABI shared library plus Python wrapper so your app can call the port, and serves an MCP server for coding agents.
 
@@ -33,7 +33,7 @@ The gate is built for trust: it records source hashes so stale recordings fail, 
 
 ## Install
 
-Requires [Blood](https://github.com/anomalyco/blood), Python 3.10+, and Node.js 18+ for JavaScript projects.
+Requires [Blood](https://github.com/anomalyco/blood), Python 3.10+, Node.js 18+ for JavaScript projects, and Go 1.20+ for built-in Go projects.
 
 ```sh
 # Blood
@@ -161,7 +161,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything explain [topic] [--json]` shows offline guidance for common failure and workflow topics.
 - `blood-anything explain [topic] [--json]` shows offline guidance for stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage and drafting.
 - `blood-anything history <project> [--limit N] [--json]` lists passing gate history recorded in state (seed, held-out, tool version, test summary).
-- `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript backends and the JSON adapter protocol for any other language.
+- `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript/Go backends and the JSON adapter protocol for any other language.
 - `blood-anything worth-it <project> [--target 1.5] [--json] -- <python workload>` estimates the speedup ceiling if the hottest project function became free, and whether it meets the target.
 - `blood-anything projects <folder> [--json]` lists child projects with unit counts, languages, recorded/skipped counts and mode without executing code.
 - `blood-anything report <project> [--json] [--out PATH]` prints a Markdown migration report (status table, coverage, last gate, skipped reasons) or JSON and can write it to a file for CI artifacts.
@@ -266,7 +266,7 @@ Blood is a general-purpose programming language from Anomaly, the company behind
 
 ### Which languages does Blood Anything support?
 
-Any language. Python, JavaScript and TypeScript work out of the box. For everything else, add a small adapter that answers `list` and `call` with JSON. See [docs/adapters.md](docs/adapters.md). The generated port and tests are always Blood.
+Any language. Python, JavaScript, TypeScript and Go work out of the box. For everything else, add a small adapter that answers `list` and `call` with JSON. See [docs/adapters.md](docs/adapters.md). The generated port and tests are always Blood.
 
 ### Can my app call the Blood port?
 
