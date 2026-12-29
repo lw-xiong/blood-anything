@@ -2125,6 +2125,9 @@ else:
                 self.assertEqual(ba.cmd_setup(argparse.Namespace(project=str(project), write=True)), 0)
             self.assertIn("blood-anything", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
             self.assertIn("draft <project> --dry-run", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
+            self.assertIn("`ir`", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
+            self.assertIn("`upgrade --json`", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
+            self.assertIn("transfuse --only", (project / ".agents/skills/blood-anything/SKILL.md").read_text())
             config = json.loads((project / ".mcp.json").read_text())
             self.assertEqual(config["mcpServers"]["blood-anything"]["args"], ["mcp"])
 
