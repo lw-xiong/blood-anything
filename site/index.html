@@ -126,7 +126,7 @@ footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
     <div class="pills">
       <span class="pill">MIT licensed</span>
       <span class="pill">Python 3.10+</span>
-      <span class="pill">Blood 0.0.25</span>
+      <span class="pill">Blood 0.0.26</span>
       <span class="pill">No dependencies</span>
       <span class="pill">Provenance-first gate</span>
       <span class="pill">v0.2.19</span>
@@ -153,6 +153,38 @@ footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
         <pre><code>blood-anything transfuse .</code></pre>
       </div>
     </div>
+  </section>
+
+  <section>
+    <h2>Plan, profile and ship</h2>
+    <p>Beyond recording and gating, Blood Anything covers the workflow around a migration so you can decide what to port, prove it, report it and keep it green in CI.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="tag">Plan</div>
+        <h3>Rank what to move</h3>
+        <p><code>analyze</code> ranks units by status and readiness with a suggested next step; <code>projects</code> surveys a folder; <code>languages</code> shows backends and adapter support.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Profile</div>
+        <h3>Measure before porting</h3>
+        <p><code>profile</code> ranks hot project functions under a real workload and <code>worth-it</code> estimates the speedup ceiling against a target before anyone writes Blood.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Report</div>
+        <h3>Share the result</h3>
+        <p><code>report</code> prints a Markdown or JSON migration report with coverage, gate history and unit table; <code>history</code> lists passing gates.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Ship</div>
+        <h3>Wire up CI and agents</h3>
+        <p><code>ci --write</code> adds a GitHub Actions workflow; <code>init</code> installs the agent skill and MCP config; the MCP server exposes analyze, profile, worth_it, report, projects, ci and more.</p>
+      </div>
+    </div>
+    <pre><code>blood-anything analyze .
+blood-anything profile . -- python3 run.py
+blood-anything worth-it . --target 1.5 -- python3 run.py
+blood-anything report . --out REPORT.md
+blood-anything ci . --write</code></pre>
   </section>
 
   <section>
@@ -198,13 +230,13 @@ blood-anything gate examples/demo</code></pre>
     <table>
       <thead><tr><th>Tool</th><th>Target</th><th>Scope</th><th>Proof</th></tr></thead>
       <tbody>
-        <tr><td><strong>Blood Anything</strong></td><td>Blood</td><td>Any language via adapter; bleed one hot function or transfuse the whole project</td><td>Freshness-checked recordings, regenerated tests, exceptions, held-out inputs, mutation testing, Python/JavaScript/TypeScript drafts, C ABI bridge, MCP</td></tr>
+        <tr><td><strong>Blood Anything</strong></td><td>Blood</td><td>Any language via adapter; bleed one hot function or transfuse the whole project</td><td>Freshness-checked recordings, regenerated tests, exceptions, held-out inputs, migration analysis, profiling, speedup estimates, reports, CI workflow generation, mutation testing, Python/JavaScript/TypeScript drafts, C ABI bridge, MCP</td></tr>
         <tr><td>rust-anything</td><td>Rust</td><td>Function, CLI or HTTP app</td><td>Recorded cases replayed against Rust</td></tr>
         <tr><td>go-anything</td><td>Go</td><td>Function or whole app</td><td>Recorded cases plus build and test gates</td></tr>
         <tr><td>fast-anything</td><td>Rust, C++, Go, Zig</td><td>Slowest pure functions</td><td>Private-copy trials, diff, timing</td></tr>
       </tbody>
     </table>
-    <p class="muted">Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, mutation testing, coverage, benchmarking, Python, JavaScript, TypeScript, Go, Rust and C drafts, an MCP server, and agent setup in one zero-dependency harness. Other independent Blood migration projects include <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a>.</p>
+    <p class="muted">Blood Anything combines any-language adapters, provenance-checked recordings, regenerated replay tests, exception replay, held-out fuzzing, migration analysis, profiling, speedup estimates, Markdown/JSON reports, gate history, CI workflow generation, mutation testing, coverage, benchmarking, Python, JavaScript, TypeScript, Go, Rust and C drafts, an MCP server, and agent setup in one zero-dependency harness. Other independent Blood migration projects include <a href="https://github.com/vincentkoc/blood-anything">vincentkoc/blood-anything</a>, <a href="https://github.com/QromaDigital/blood-anything">QromaDigital/blood-anything</a>, <a href="https://github.com/nazeeh111/blood-anything">nazeeh111/blood-anything</a>, <a href="https://github.com/cmdr-chara/blood-anything">cmdr-chara/blood-anything</a>, <a href="https://github.com/haalp/paint2blood">haalp/paint2blood</a>, and <a href="https://github.com/srsjony/blood-anything">srsjony/blood-anything</a>.</p>
   </section>
 
   <section>

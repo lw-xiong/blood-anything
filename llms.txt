@@ -30,6 +30,15 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | Command | What it does |
 | --- | --- |
 | `blood-anything doctor` | Checks the Blood compiler, Python, and Node.js. |
+| `blood-anything analyze <project>` | Ranks candidates into a migration plan with status, readiness, case/error counts, skipped reasons, summary and `next_step`. `--json` supported. |
+| `blood-anything profile <project> -- <workload>` | Profiles a Python workload with cProfile and ranks hot project functions by time and percentage. `--limit`, `--json`. |
+| `blood-anything worth-it <project> -- <workload>` | Estimates the speedup ceiling if the hottest function became free and compares with `--target`. `--json` supported. |
+| `blood-anything projects <folder>` | Lists child projects with unit counts, languages, recorded/skipped counts, mode and last gate. `--json` supported. |
+| `blood-anything report <project>` | Prints a Markdown migration report or JSON (`--json`, `--out PATH`) with summary, coverage, gate history and unit table. |
+| `blood-anything history <project>` | Lists passing gate history from state. `--limit`, `--json`. |
+| `blood-anything ci <project> [--write]` | Prints or writes a GitHub Actions workflow that installs Blood + blood-anything and runs `gate .`. |
+| `blood-anything languages` | Lists built-in backends and adapter support. `--json` supported. |
+| `blood-anything init <project>` | Installs the agent skill and merges `.mcp.json` (same as `setup --write`). |
 | `blood-anything scan <project>` | Lists Python, JavaScript and TypeScript candidates without executing code. `--json` supported. |
 | `blood-anything draft <project>` | Auto-fills supported Python, JavaScript and TypeScript stubs with translated Blood drafts; gate verifies them. `--json` supported. |
 | `blood-anything mutate <project>` | Runs operator mutation testing on the port and reports survivors. `--json` supported. |
@@ -40,7 +49,7 @@ Requires Blood, Python 3.10+, and Node.js 18+ for JavaScript projects (Node 22.1
 | `blood-anything upgrade <project>` | Checks an existing migration against the current Blood compiler, reports diagnostics by category and writes `.blood-anything/compatibility-report.json`; `--repair` applies safe syntax repairs kept only after behavioral tests. |
 | `blood-anything bridge <project>` | Builds a C ABI shared library and Python ctypes wrapper for ported i64/f64/bool/str/list<i64>/list<f64>/list<bool> functions. `--json` supported. |
 | `blood-anything contracts <project>` | Applies Blood requires/ensures clauses from `.blood-anything/contracts.json`. `--json` supported. |
-| `blood-anything mcp` | Serves doctor, scan, ir, upgrade, bench, context, gate, status, coverage, draft, mutate and bridge over MCP stdio. |
+| `blood-anything mcp` | Serves doctor, scan, analyze, profile, worth_it, report, projects, ci, languages, setup, history, ir, upgrade, bench, context, gate, status, coverage, draft, mutate, bridge, contracts and fuzz over MCP stdio. |
 | `blood-anything setup <project> --write` | Installs the agent skill and writes `.mcp.json`. |
 | `blood-anything bleed <project> -- <workload>` | Profiles a Python workload, picks the hottest function, records behavior and exceptions, writes a Blood port stub and replay tests. |
 | `blood-anything bleed <project> --unit module:func` | Same for a named Python, JavaScript, or adapter function, without profiling. |
@@ -66,7 +75,7 @@ A pass covers recorded cases and held-out inputs for that seed. It is not a proo
 - Any other language through an adapter at `.blood-anything/adapter` (see docs/adapters.md). A Go example is in examples/godemo.
 - Exception cases recorded by exception class name and replayed as Blood tests.
 - Source and adapter hashes, timeouts on every external command, subprocess Python recorder.
-- Python/JavaScript/TypeScript/Go/Rust/C draft translator (Python, JavaScript, TypeScript and Go loop drafts included), mutation testing, seeded fuzzing, coverage report, process benchmark, contracts, C ABI bridge with Python ctypes wrapper, MCP stdio server, and agent setup.
+- Python/JavaScript/TypeScript/Go/Rust/C draft translator (Python, JavaScript, TypeScript and Go loop drafts included), migration analysis, workload profiling, speedup-ceiling estimates, Markdown/JSON reports, gate history, CI workflow generation, project surveys, language overview, mutation testing, seeded fuzzing, coverage report, process benchmark, contracts, C ABI bridge with Python ctypes wrapper, MCP stdio server, and agent setup.
 - `.changes/` changelog fragments; releases fold fragments with `scripts/release.py`.
 
 ## Links for agents
