@@ -3803,8 +3803,16 @@ class PyTranslator:
                 and isinstance(stmt.value.func, ast.Name)
                 and stmt.value.func.id == "sorted"
                 and len(stmt.value.args) == 1
-                and not stmt.value.keywords
             ):
+                reverse = False
+                valid_keywords = True
+                for keyword in stmt.value.keywords:
+                    if keyword.arg == "reverse" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, bool):
+                        reverse = keyword.value.value
+                    else:
+                        valid_keywords = False
+                if not valid_keywords:
+                    raise UnsupportedDraft("unsupported sorted keyword")
                 seq_code, seq_type = self.expr(stmt.value.args[0])
                 if isinstance(seq_type, str) and seq_type in ("list<i64>", "list<str>"):
                     if name in self.declared and self.types.get(name) != seq_type:
@@ -3812,11 +3820,13 @@ class PyTranslator:
                     if name not in self.declared:
                         self.declared.add(name)
                         self.types[name] = seq_type
-                        return f"let {name} = {seq_code}.clone()\n{name}.sort()"
+                        suffix = f"\n{name}.reverse()" if reverse else ""
+                        return f"let {name} = {seq_code}.clone()\n{name}.sort(){suffix}"
                     temp = "sorted_tmp"
                     while temp in self.types or temp in self.params:
                         temp += "_"
-                    return f"let {temp} = {seq_code}.clone()\n{temp}.sort()\n{name} = {temp}"
+                    suffix = f"\n{temp}.reverse()" if reverse else ""
+                    return f"let {temp} = {seq_code}.clone()\n{temp}.sort(){suffix}\n{name} = {temp}"
             if (
                 isinstance(stmt.value, ast.Call)
                 and isinstance(stmt.value.func, ast.Name)
