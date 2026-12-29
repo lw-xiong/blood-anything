@@ -8074,7 +8074,7 @@ def main(argv=None):
     map_cmd.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     map_cmd.add_argument("--cases-min", type=int, help="only show units with at least this many cases")
     map_cmd.add_argument("--json", action="store_true")
-    diff = sub.add_parser("diff", help="replay recorded cases against the port and show differences")
+    diff = sub.add_parser("diff", aliases=["compare"], help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
     diff.add_argument("--timeout", type=float, default=120)
     diff.add_argument("--failures-out", help="write failures and diagnostics JSON to this path")
@@ -8176,7 +8176,7 @@ def main(argv=None):
         return cmd_next(args)
     if args.command == "map":
         return cmd_map(args)
-    if args.command == "diff":
+    if args.command in ("diff", "compare"):
         return cmd_diff(args)
     if args.command == "rules":
         return cmd_rules(args)
