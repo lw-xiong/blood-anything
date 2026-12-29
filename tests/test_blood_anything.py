@@ -8330,6 +8330,24 @@ else:
             self.assertEqual([row["key"] for row in mapping["units"]], ["App:blank"])
             self.assertEqual(mapping["units"][0]["backend"], "java")
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("ruby"), "go/ruby not installed")
+    def test_go_equal_fold_ruby_chomp_and_mcp_map_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "strings"\n\nfunc same_ci(a string, b string) bool { return strings.EqualFold(a, b) }\n')
+            (project / "app.rb").write_text("def strip_nl(s)\n  s.chomp\nend\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("map", {"project": str(project), "language": "go"}, Path(tmp))
+            self.assertFalse(bad)
+            self.assertEqual([row["key"] for row in json.loads(out)["units"]], ["app:same_ci"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
