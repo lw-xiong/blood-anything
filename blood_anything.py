@@ -10223,6 +10223,12 @@ class JsParser:
                         raise UnsupportedDraft("unsupported JS join")
                     node = ast.Call(func=ast.Attribute(value=values[0], attr="join", ctx=ast.Load()), args=[node], keywords=[])
                     continue
+                if name == "find":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported JS find")
+                    node = ast.Call(func=ast.Attribute(value=node, attr="find", ctx=ast.Load()), args=values, keywords=[])
+                    continue
                 raise UnsupportedDraft(f"unsupported JS method {name}")
             if self.accept("["):
                 index = self.expression()
@@ -11145,6 +11151,7 @@ def find_c_function(project, info):
 
 def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
+    body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
     if byte_length:
         body = re.sub(r"([A-Za-z_]\w*)\.(?:size|length)\s*\(\s*\)", r"__cpp_len(\1)", body)
