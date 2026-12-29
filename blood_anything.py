@@ -5227,6 +5227,12 @@ class JsParser:
                     values = self.args()
                     node = ast.Call(func=ast.Attribute(value=node, attr="contains", ctx=ast.Load()), args=values, keywords=[])
                     continue
+                if name == "join":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported JS join")
+                    node = ast.Call(func=ast.Attribute(value=values[0], attr="join", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
                 raise UnsupportedDraft(f"unsupported JS method {name}")
             if self.accept("["):
                 index = self.expression()
