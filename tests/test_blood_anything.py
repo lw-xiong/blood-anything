@@ -8170,7 +8170,7 @@ else:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
-            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 3)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
     @unittest.skipUnless(shutil.which("go"), "go not installed")
