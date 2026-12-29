@@ -1540,6 +1540,36 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:capped"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_list_extend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def combine(a: list[int], b: list[int]) -> list[int]:\n"
+                "    out = []\n"
+                "    for x in a:\n"
+                "        out.append(x)\n"
+                "    out.extend(b)\n"
+                "    return out\n\n"
+                "def names(a: list[str], b: list[str]) -> list[str]:\n"
+                "    out = []\n"
+                "    for s in a:\n"
+                "        out.append(s)\n"
+                "    out.extend(b)\n"
+                "    return out\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(sorted(infos), ["app:combine", "app:names"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:combine", "app:names"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_list_sort_reverse_and_clear(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
