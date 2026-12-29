@@ -8235,7 +8235,7 @@ MCP_TOOLS = [
     {"name": "explain", "description": "Return offline guidance for a migration topic, or the topic list when omitted.", "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
-    {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "unit": {"type": "string"}, "category": {"type": "string"}, "summary": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
     {"name": "confidence", "description": "Return the evidence/confidence summary as JSON: level and counts of units, records, errors, coverage and passing gates.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "audit", "description": "Return migration health findings for stale, unported, unrecorded and skipped units.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8247,7 +8247,7 @@ MCP_TOOLS = [
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}}, "required": ["project"]}},
     {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
-    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
@@ -8258,7 +8258,7 @@ MCP_TOOLS = [
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "language": {"type": "string"}}, "required": ["project"]}},
     {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
-    {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "journal": {"type": "string"}}, "required": ["project"]}},
 ]
 
 
@@ -8337,7 +8337,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "map":
         return capture_call(cmd_map, argparse.Namespace(project=str(project), json=True, language=arguments.get("language"), status=arguments.get("status"), ready=bool(arguments.get("ready", False)), open=bool(arguments.get("open", False)), search=arguments.get("search"), limit=arguments.get("limit")))
     if name == "diff":
-        return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), json=True))
+        return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), unit=arguments.get("unit"), category=arguments.get("category"), summary=bool(arguments.get("summary", False)), json=True))
     if name == "rules":
         return capture_call(cmd_rules, argparse.Namespace(project=str(project), add=arguments.get("add"), json=True))
     if name == "confidence":
@@ -8419,8 +8419,10 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "contracts":
         return capture_call(cmd_contracts, argparse.Namespace(project=str(project), json=True))
     if name == "fuzz":
-        return capture_call(cmd_fuzz, argparse.Namespace(project=str(project), cases=int(arguments.get("cases", 64)), seed=int(arguments.get("seed", 0)), timeout=float(arguments.get("timeout", 120)), json=True))
+        return capture_call(cmd_fuzz, argparse.Namespace(project=str(project), cases=int(arguments.get("cases", 64)), seed=int(arguments.get("seed", 0)), timeout=float(arguments.get("timeout", 120)), journal=arguments.get("journal"), json=True))
     if name == "gate":
+        if arguments.get("history"):
+            return capture_call(cmd_gate, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), history=True, limit=int(arguments.get("limit", 10)), json=True))
         state = load_state(project)
         buffer = io.StringIO()
         import contextlib
@@ -8835,6 +8837,8 @@ class PyTranslator:
                 return blood_interp([("expr", args[0][0])]), "str"
             if name == "str" and len(args) == 1 and args[0][1] == "str":
                 return args[0]
+            if name == "str" and len(args) == 1 and args[0][1] == "bool":
+                return f'(if {args[0][0]} {{ "true" }} else {{ "false" }})', "str"
             if name == "int" and len(args) == 1 and args[0][1] == "f64":
                 return f"({args[0][0]}.to_i64())", "i64"
             if name == "int" and len(args) == 1 and args[0][1] == "i64":
@@ -11021,6 +11025,8 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported strconv.{name}")
                 args = self.args()
                 if name == "Itoa" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=args, keywords=[])
+                if name == "FormatBool" and len(args) == 1:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=args, keywords=[])
                 if name == "FormatInt" and len(args) == 2 and isinstance(args[1], ast.Constant) and args[1].value == 10:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
