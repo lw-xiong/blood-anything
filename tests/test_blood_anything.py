@@ -623,6 +623,18 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["report", str(project), "--out", str(out)]), 0)
             self.assertIn("app:add", out.read_text())
 
+    def test_languages_filter(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--language", "python", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--language", "python"]), 0)
+        self.assertIn("python", buf.getvalue())
+        self.assertNotIn("javascript", buf.getvalue())
+
     def test_languages_command_lists_backends(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
