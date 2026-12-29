@@ -1227,6 +1227,8 @@ def cmd_map(args):
         else:
             rows.sort(key=lambda row: (-row[order], row["key"]))
         payload["units"] = rows
+    if getattr(args, "open", False):
+        payload["units"] = [row for row in payload["units"] if row["status"] != "ported"]
     limit = getattr(args, "limit", None)
     if limit is not None:
         payload["units"] = payload["units"][:max(0, limit)]
@@ -8315,6 +8317,7 @@ def main(argv=None):
     map_cmd.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     map_cmd.add_argument("--cases-min", type=int, help="only show units with at least this many cases")
     map_cmd.add_argument("--limit", type=int, help="show at most this many rows")
+    map_cmd.add_argument("--open", action="store_true", help="only show units that are not ported")
     map_cmd.add_argument("--json", action="store_true")
     diff = sub.add_parser("diff", aliases=["compare"], help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
