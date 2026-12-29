@@ -4733,6 +4733,16 @@ class JsParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
+            if tok == "String":
+                self.expect("(")
+                value = self.expression()
+                self.expect(")")
+                return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[value], keywords=[])
+            if tok == "Number":
+                self.expect("(")
+                value = self.expression()
+                self.expect(")")
+                return value
             if tok == "Math":
                 self.expect(".")
                 kind2, op = self.next()
