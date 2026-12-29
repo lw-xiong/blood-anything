@@ -8727,6 +8727,58 @@ else:
             self.assertTrue(ir_file.exists())
             self.assertEqual(json.loads(out)["out"], str(ir_file.resolve()))
 
+    def test_mcp_explain_context_obligations_contract_verifier_confidence_audit_log_status_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            out, bad = ba.mcp_tool_call("explain", {"search": "language", "count": True}, project)
+            self.assertFalse(bad)
+            self.assertGreaterEqual(json.loads(out)["count"], 1)
+            ctx = project / "ctx.json"
+            out, bad = ba.mcp_tool_call("context", {"project": str(project), "unit": "calc:add", "out": str(ctx)}, project)
+            self.assertFalse(bad)
+            self.assertEqual(list(json.loads(out)["units"]), ["calc:add"])
+            self.assertTrue(ctx.exists())
+            obl = project / "obl.json"
+            out, bad = ba.mcp_tool_call("obligations", {"project": str(project), "out": str(obl), "filter": "add"}, project)
+            self.assertFalse(bad)
+            self.assertTrue(obl.exists())
+            con = project / "con.json"
+            out, bad = ba.mcp_tool_call("contract", {"project": str(project), "out": str(con)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(con.exists())
+            out, bad = ba.mcp_tool_call("contract", {"project": str(project), "check": str(con)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(json.loads(out)["check"]["matches"])
+            ver = project / "ver.json"
+            out, bad = ba.mcp_tool_call("verifier", {"project": str(project), "out": str(ver)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(ver.exists())
+            out, bad = ba.mcp_tool_call("confidence", {"project": str(project), "units": True, "min": "unverified"}, project)
+            self.assertFalse(bad)
+            self.assertIn("units", json.loads(out))
+            aud = project / "audit.json"
+            out, bad = ba.mcp_tool_call("audit", {"project": str(project), "out": str(aud)}, project)
+            self.assertIsInstance(bad, bool)
+            self.assertTrue(aud.exists())
+            out, bad = ba.mcp_tool_call("audit", {"project": str(project), "summary_only": True}, project)
+            self.assertIn("summary", json.loads(out))
+            self.assertNotIn("findings", json.loads(out))
+            lg = project / "log.json"
+            out, bad = ba.mcp_tool_call("log", {"project": str(project), "out": str(lg)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(lg.exists())
+            st = project / "st.json"
+            out, bad = ba.mcp_tool_call("status", {"project": str(project), "unit": "calc:add", "out": str(st)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(st.exists())
+            self.assertEqual(len(json.loads(out)["units"]), 1)
+            out, bad = ba.mcp_tool_call("status", {"project": str(project), "summary_only": True}, project)
+            self.assertFalse(bad)
+            self.assertNotIn("units", json.loads(out))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
