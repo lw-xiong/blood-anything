@@ -6135,6 +6135,14 @@ else:
             self.assertFalse(failed)
             self.assertIn("units", json.loads(text))
 
+    def test_mcp_transfuse_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            text, failed = ba.mcp_tool_call("transfuse", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            self.assertTrue((project / ".blood-anything/state.json").exists())
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
