@@ -1033,6 +1033,52 @@ def cmd_map(args):
     return 0
 
 
+def cmd_diff(args):
+    import contextlib
+    import io
+    project = Path(args.project).resolve()
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("diff failed: missing .blood-anything/state.json; run transfuse first")
+    original_state = state_path.read_text()
+    state = load_state(project)
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = run_gate(project, state, timeout=getattr(args, "timeout", 120), held_out=0, seed=0, as_json=True)
+    try:
+        report = json.loads(buffer.getvalue())
+    except json.JSONDecodeError:
+        report = {"passed": False, "reason": "invalid_gate_output"}
+    if state_path.exists():
+        state_path.write_text(original_state)
+    tests = report.get("tests") or {}
+    payload = {
+        "project": str(project),
+        "tool_version": __version__,
+        "passed": code == 0 and bool(report.get("passed")),
+        "reason": report.get("reason"),
+        "stale": report.get("stale", []),
+        "unported": report.get("unported", []),
+        "failures": tests.get("failures", []),
+        "diagnostics": report.get("diagnostics", []),
+        "categories": report.get("categories", {}),
+        "tests": tests,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0 if payload["passed"] else 1
+    if payload["passed"]:
+        print("diff: no differences across recorded cases")
+        return 0
+    if payload["reason"]:
+        print(f"diff failed: {payload['reason']}")
+    for failure in payload["failures"]:
+        print(failure)
+    for item in payload["diagnostics"]:
+        print(f"{item.get('category')}: {item.get('file')}:{item.get('line')}:{item.get('column')} {item.get('message')}")
+    return 1
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7379,6 +7425,10 @@ def main(argv=None):
     map_cmd = sub.add_parser("map", help="list units with status, Blood function names and case counts")
     map_cmd.add_argument("project")
     map_cmd.add_argument("--json", action="store_true")
+    diff = sub.add_parser("diff", help="replay recorded cases against the port and show differences")
+    diff.add_argument("project")
+    diff.add_argument("--timeout", type=float, default=120)
+    diff.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7451,6 +7501,8 @@ def main(argv=None):
         return cmd_next(args)
     if args.command == "map":
         return cmd_map(args)
+    if args.command == "diff":
+        return cmd_diff(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
