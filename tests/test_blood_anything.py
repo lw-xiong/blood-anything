@@ -1545,6 +1545,28 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(empty[0]["result"], 0.0)
             self.assertEqual(empty[0]["result_type"], "f64")
 
+    def test_python_draft_annotates_new_local_types(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def keep(a: int) -> int:\n"
+                "    unused = 0\n"
+                "    label = \"x\"\n"
+                "    return a\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:keep", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:keep"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:keep"])
+            self.assertIn("let unused: i64 = 0", (project / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_tuple_swap_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
