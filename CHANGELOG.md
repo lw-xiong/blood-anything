@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.37] - 2026-12-30
+
+### feat: allow MCP snippet to read a source file
+
+- MCP `snippet` accepts a `file` path when `source` is omitted.
+
+### feat: add inputs option to MCP convert
+
+- MCP `convert` passes an inputs file through to transfuse.
+
+### feat: add out option to MCP projects
+
+- MCP `projects` writes its listing to a JSON file when `out` is set.
+
+### feat: add out option to MCP next
+
+- MCP `next` writes its payload to a JSON file when `out` is set.
+
+### feat: draft Python math.pow
+
+- Python drafts translate two-argument `math.pow` into Blood float exponentiation.
+
+### feat: draft Python math.hypot
+
+- Python drafts translate `math.hypot(x, y)` into Blood arithmetic and sqrt.
+
+### feat: draft Python math.exp
+
+- Python drafts translate `math.exp(x)` into Blood float exponential.
+
+### feat: draft Python math.log
+
+- Python drafts translate `math.log(x)` into Blood natural log.
+
+### feat: draft Python math.log2
+
+- Python drafts translate `math.log2(x)` into Blood base-2 log.
+
+### feat: draft Python math.atan2
+
+- Python drafts translate `math.atan2(y, x)` into Blood float atan2.
+
+### feat: draft Rust f64 exp
+
+- Rust drafts translate `.exp()` into Blood float exponential.
+
+### feat: draft Rust f64 ln
+
+- Rust drafts translate `.ln()` into Blood natural log.
+
+### feat: draft Rust f64 log2
+
+- Rust drafts translate `.log2()` into Blood base-2 log.
+
+### feat: draft Rust f64 atan2
+
+- Rust drafts translate `.atan2(x)` into Blood float atan2.
+
+### feat: draft Ruby Math.exp
+
+- Ruby drafts translate `Math.exp(x)` into Blood float exponential.
+
+### feat: draft Ruby Math.log2
+
+- Ruby drafts translate `Math.log2(x)` into Blood base-2 log.
+
+### feat: draft Ruby Math.atan2
+
+- Ruby drafts translate `Math.atan2(y, x)` into Blood float atan2.
+
+### feat: draft C++ std::exp
+
+- C++ drafts translate `std::exp(x)` into Blood float exponential.
+
+### feat: draft C++ std::log
+
+- C++ drafts translate `std::log(x)` into Blood natural log.
+
+### feat: draft C++ std::log2
+
+- C++ drafts translate `std::log2(x)` into Blood base-2 log.
+
+### feat: draft C++ std::atan2
+
+- C++ drafts translate `std::atan2(y, x)` into Blood float atan2.
+
+### feat: draft Lua math.exp
+
+- Lua drafts translate `math.exp(x)` into Blood float exponential.
+
+### feat: draft Go math.Exp
+
+- Go drafts translate `math.Exp(x)` into Blood float exponential.
+
+### feat: draft Go math.Log
+
+- Go drafts translate `math.Log(x)` into Blood natural log.
+
+### feat: draft Go math.Log2
+
+- Go drafts translate `math.Log2(x)` into Blood base-2 log.
+
+
 ## [0.2.36] - 2026-12-30
 
 ### feat: draft Lua string.rep
@@ -2948,7 +3051,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.36...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.37...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -2987,3 +3090,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.34]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.34
 [0.2.35]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.35
 [0.2.36]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.36
+[0.2.37]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.37
