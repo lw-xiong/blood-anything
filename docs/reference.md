@@ -156,3 +156,5 @@ Markdown `report` output includes a Languages line with per-language unit counts
 `context` JSON includes `by_language` counts alongside unit signatures and ported status.
 
 `snippet --file PATH` reads source from a file; aliases include `python3`, `node`, `nodejs`, `golang` and `cxx`.
+
+MCP `scan` filters: `language`, `limit`, `async_only`, `include`, `exclude`; `summary: true` returns counts without units.
