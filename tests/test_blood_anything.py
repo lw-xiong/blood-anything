@@ -6304,6 +6304,12 @@ else:
         self.assertEqual([row["name"] for row in payload["builtin"]], ["lua"])
         self.assertEqual(payload["toolchain_summary"]["available"] + payload["toolchain_summary"]["missing"], ["lua"])
 
+    def test_languages_check_human_summary_line(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--check", "--language", "rust"]), 0)
+        self.assertTrue(any(line.startswith("toolchains: ") and "available" in line for line in buf.getvalue().splitlines()))
+
     def test_languages_ext_filter(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
