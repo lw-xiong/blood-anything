@@ -6057,6 +6057,17 @@ else:
                 self.assertEqual(ba.main(["history", str(project), "--out", str(target)]), 0)
             self.assertIn("history", json.loads(target.read_text()))
 
+    def test_shadow_alias_runs_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["shadow", str(project), "--json"]), 0)
+            self.assertFalse(json.loads(buf.getvalue())["changed"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
