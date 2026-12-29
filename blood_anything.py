@@ -4012,6 +4012,10 @@ def cmd_languages(args):
             suffix = f"  [{'available: ' + str(row.get('toolchain')) if row.get('available') else 'not found'}]"
         print(f"{row['name']:12} {', '.join(row['extensions']):12} {row['recording']}{suffix}")
     print(f"adapter      {payload['adapter']['protocol']} (draft: {', '.join(payload['adapter']['draft_languages'])}; any language via adapter)")
+    if getattr(args, "check", False):
+        summary = payload.get("toolchain_summary") or {"available": [], "missing": []}
+        missing = f", missing: {', '.join(summary['missing'])}" if summary["missing"] else ""
+        print(f"toolchains: {len(summary['available'])}/{len(payload['builtin'])} available{missing}")
     return 0
 
 
