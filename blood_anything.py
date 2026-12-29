@@ -3378,7 +3378,8 @@ def find_perl_function(project, info):
     return params, body
 
 
-def perl_body_to_js(body):
+def perl_body_to_js(body, param_map=None):
+    param_map = param_map or {}
     lines = []
     for raw in body.splitlines():
         line = raw.strip()
@@ -3386,8 +3387,16 @@ def perl_body_to_js(body):
             continue
         if re.match(r"^my\s*\([^)]*\)\s*=\s*@_;?$", line):
             continue
+        if re.match(r"^die\b.*\bunless\s+ref\(\$\w+\)\s+eq\s+['\"](?:ARRAY|HASH)['\"]\s*;?$", line):
+            continue
+        match = re.match(r"^(?:for|foreach)\s+my\s+\$(\w+)\s*\(\s*@(?:\{|\$)?\{?(\w+)\}?\}?\s*\)\s*\{$", line)
+        if match:
+            var = param_map.get(match.group(1), match.group(1))
+            source = param_map.get(match.group(2), match.group(2))
+            lines.append(f"for (const {var} of {source}) {{")
+            continue
         line = re.sub(r"\bmy\s+\$", "let ", line)
-        line = re.sub(r"\$([A-Za-z_]\w*)", r"\1", line)
+        line = re.sub(r"\$([A-Za-z_]\w*)", lambda m: param_map.get(m.group(1), m.group(1)), line)
         line = re.sub(r"\belsif\b", "else if", line)
         if not line.endswith((";", "{", "}")):
             line += ";"
@@ -11120,7 +11129,7 @@ def draft_unit(project, info):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
         try:
-            js_body = perl_body_to_js(body)
+            js_body = perl_body_to_js(body, param_map)
             stmts = JsParser(js_body, param_map).program()
             template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
             template.body = stmts
