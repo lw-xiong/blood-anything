@@ -3803,6 +3803,40 @@ class PyTranslator:
 
     def for_text(self, stmt):
         if isinstance(stmt.target, ast.Tuple):
+            if (
+                len(stmt.target.elts) == 2
+                and all(isinstance(element, ast.Name) for element in stmt.target.elts)
+                and isinstance(stmt.iter, ast.Call)
+                and isinstance(stmt.iter.func, ast.Attribute)
+                and stmt.iter.func.attr == "items"
+                and not stmt.iter.args
+                and not stmt.iter.keywords
+            ):
+                map_code, map_type = self.expr(stmt.iter.func.value)
+                if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
+                    key_name = stmt.target.elts[0].id
+                    value_name = stmt.target.elts[1].id
+                    value_type = map_type[9:-1]
+                    entry_var = f"{key_name}_entry"
+                    while entry_var in self.types or entry_var in self.params:
+                        entry_var += "_"
+                    saved_types = dict(self.types)
+                    saved_declared = set(self.declared)
+                    try:
+                        self.types[key_name] = "str"
+                        self.types[value_name] = value_type
+                        self.declared.add(key_name)
+                        self.declared.add(value_name)
+                        body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                    finally:
+                        self.types = saved_types
+                        self.declared = saved_declared
+                    return (
+                        f"for {entry_var} in {map_code}.entries() {{\n"
+                        f"    let {key_name} = {entry_var}.0\n"
+                        f"    let {value_name} = {entry_var}.1\n"
+                        f"{body}\n}}"
+                    )
             return self.enumerate_for(stmt)
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
