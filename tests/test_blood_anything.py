@@ -2655,6 +2655,10 @@ class FeatureTests(unittest.TestCase):
             self.assertIn("compiler", payload)
             marks = {row["key"]: row["status"] for row in payload["units"]}
             self.assertEqual(marks, {"app:add": "ported", "app:sub": "missing"})
+            add = next(row for row in payload["units"] if row["key"] == "app:add")
+            self.assertEqual(add["backend"], "python")
+            self.assertEqual(add["file"], "app.py")
+            self.assertFalse(add["stale"])
 
     def test_coverage_counts_adapter_units(self):
         adapter_src = """#!/usr/bin/env python3
