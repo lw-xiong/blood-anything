@@ -3548,6 +3548,7 @@ def cmd_contracts(args):
 
 
 MCP_TOOLS = [
+    {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "scan", "description": "List Python and JavaScript functions without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
@@ -3587,6 +3588,8 @@ def mcp_tool_call(name, arguments, cwd):
     if not project.is_absolute():
         project = cwd / project
     project = project.resolve()
+    if name == "analyze":
+        return capture_call(cmd_analyze, argparse.Namespace(project=str(project), adapter=arguments.get("adapter"), json=True))
     if name == "scan":
         units = scan_units(project)
         adapter = adapter_command(project)
