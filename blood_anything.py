@@ -660,6 +660,12 @@ def record_generic(project, adapter, extra, only=None, keys=None, samples=True, 
             reasons[unit["key"]] = "no scalar results"
             continue
         return_types = {record["result_type"] for record in records}
+        if return_types <= {"i64", "f64"} and "f64" in return_types:
+            for record in records:
+                if record["result_type"] == "i64":
+                    record["result"] = float(record["result"])
+                    record["result_type"] = "f64"
+            return_types = {"f64"}
         if unit.get("return_type"):
             ret = unit["return_type"]
         elif len(return_types) == 1:
@@ -1457,6 +1463,12 @@ def record_unit(project, unit, extra, samples=True):
                     return None, "mixed argument types"
     unknown_results = ("list<unknown>", "map<unknown>")
     explicit_types = {record["result_type"] for record in records if record["result_type"] not in unknown_results}
+    if explicit_types <= {"i64", "f64"} and "f64" in explicit_types:
+        for record in records:
+            if record["result_type"] == "i64":
+                record["result"] = float(record["result"])
+                record["result_type"] = "f64"
+        explicit_types = {"f64"}
     if len(explicit_types) > 1:
         return None, "mixed return types"
     annotated_return = type_from_annotation(signature.return_annotation)
