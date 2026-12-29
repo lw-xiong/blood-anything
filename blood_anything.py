@@ -978,6 +978,27 @@ def cmd_explain(args):
     return 0
 
 
+def cmd_next(args):
+    project = Path(args.project).resolve()
+    analyze = analyze_payload(project)
+    top = analyze["units"][0] if analyze["units"] else None
+    payload = {
+        "project": str(project),
+        "tool_version": __version__,
+        "next_step": analyze["next_step"],
+        "summary": analyze["summary"],
+        "top_unit": top,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    print(f"next: {payload['next_step']}")
+    if top:
+        note = f" ({top['reason']})" if top.get("reason") else ""
+        print(f"top unit: {top['key']} [{top['status']}/{top['readiness']}]{note}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7318,6 +7339,9 @@ def main(argv=None):
     explain = sub.add_parser("explain", help="show an offline guide for a migration topic or error")
     explain.add_argument("topic", nargs="?")
     explain.add_argument("--json", action="store_true")
+    next_cmd = sub.add_parser("next", help="print the next command to run for a project")
+    next_cmd.add_argument("project")
+    next_cmd.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7386,6 +7410,8 @@ def main(argv=None):
         return cmd_contract(args)
     if args.command == "explain":
         return cmd_explain(args)
+    if args.command == "next":
+        return cmd_next(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
