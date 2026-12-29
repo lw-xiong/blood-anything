@@ -93,6 +93,33 @@ class JavaScriptTests(unittest.TestCase):
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_js_draft_translates_array_join(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.ts").write_text(
+                "export function joinWords(parts: string[], sep: string): string {\n"
+                "  return parts.join(sep);\n"
+                "}\n\n"
+                "export function joinComma(parts: string[]): string {\n"
+                "  return parts.join(\",\");\n"
+                "}\n"
+            )
+            state = ba.new_state("transfuse")
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(sorted(infos), ["app:joinComma", "app:joinWords"], reasons)
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:joinComma", "app:joinWords"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_js_draft_translates_list_builders(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
