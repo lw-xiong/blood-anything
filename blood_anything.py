@@ -942,14 +942,32 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
         project_dir = source_path.parent
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            source_obj = tmp_path / "source.o"
             compile_std = "c++17" if is_cpp else "c11"
-            compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", "-Dmain=blood_source_main", "-I", str(project_dir), "-c", str(source_path), "-o", str(source_obj)], capture_output=True, text=True, timeout=timeout)
-            if compiled.returncode != 0:
-                detail = (compiled.stderr or compiled.stdout).strip().splitlines()
-                reason = ("C++" if is_cpp else "C") + " compile failed" + (": " + detail[-1][:160] if detail else "")
-                for unit, _ in entries:
-                    reasons[unit["key"]] = reason
+            patterns = ("*.cpp", "*.cc", "*.cxx") if is_cpp else ("*.c",)
+            sibling_sources = []
+            for pattern in patterns:
+                for sibling in sorted(source_path.parent.glob(pattern)):
+                    if not sibling.is_file():
+                        continue
+                    if sibling.name.startswith("test_") or sibling.stem.endswith("_test"):
+                        continue
+                    sibling_sources.append(sibling)
+            if source_path not in sibling_sources:
+                sibling_sources.insert(0, source_path)
+            objects = []
+            compile_failed = False
+            for index, sibling in enumerate(sibling_sources):
+                obj = tmp_path / f"source_{index}.o"
+                compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", f"-Dmain=blood_source_main_{index}", "-I", str(project_dir), "-I", str(source_path.parent), "-c", str(sibling), "-o", str(obj)], capture_output=True, text=True, timeout=timeout)
+                if compiled.returncode != 0:
+                    detail = (compiled.stderr or compiled.stdout).strip().splitlines()
+                    reason = ("C++" if is_cpp else "C") + " compile failed" + (": " + detail[-1][:160] if detail else "")
+                    for unit, _ in entries:
+                        reasons[unit["key"]] = reason
+                    compile_failed = True
+                    break
+                objects.append(obj)
+            if compile_failed:
                 continue
             lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <stdbool.h>", "#include <stdint.h>", "#include <string.h>", "#include <math.h>"]
             if is_cpp:
@@ -1024,7 +1042,7 @@ def record_c_units(project, extra, timeout=60, only=None, samples=True, language
             harness = tmp_path / ("recorder.cpp" if is_cpp else "recorder.c")
             write_text(harness, "\n".join(l for l in lines if l is not None) + "\n")
             executable = tmp_path / "recorder"
-            compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", "-I", str(project_dir), str(harness), str(source_obj), "-o", str(executable), "-lm"], capture_output=True, text=True, timeout=timeout)
+            compiled = subprocess.run([gcc, f"-std={compile_std}", "-O0", "-I", str(project_dir), str(harness), *[str(obj) for obj in objects], "-o", str(executable), "-lm"], capture_output=True, text=True, timeout=timeout)
             if compiled.returncode != 0:
                 detail = (compiled.stderr or compiled.stdout).strip().splitlines()
                 reason = ("C++" if is_cpp else "C") + " harness compile failed" + (": " + detail[-1][:160] if detail else "")
@@ -2045,7 +2063,7 @@ def record_java_units(project, extra, timeout=60, only=None, samples=True):
             tmp_path = Path(tmp)
             classes = tmp_path / "classes"
             classes.mkdir()
-            compiled = subprocess.run([javac, "-d", str(classes), str(source_path)], capture_output=True, text=True, timeout=timeout)
+            compiled = subprocess.run([javac, "-d", str(classes), "-sourcepath", str(source_path.parent), str(source_path)], capture_output=True, text=True, timeout=timeout)
             if compiled.returncode != 0:
                 detail = (compiled.stderr or compiled.stdout).strip().splitlines()
                 reason = "javac failed" + (": " + detail[-1][:160] if detail else "")
