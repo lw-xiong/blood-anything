@@ -4926,10 +4926,14 @@ class FeatureTests(unittest.TestCase):
             ])
             self.assertIn("app:Calc.bump", [u["key"] for u in ba.scan_units(project)])
             infos, reasons = ba.record_python_units(project, units, {}, 30)
-            self.assertEqual(sorted(infos), ["app:Calc.bump", "app:Calc.pair_sum", "app:Calc.triple"])
-            self.assertEqual(reasons["app:NeedsArgs.get"], "constructor failed")
+            self.assertEqual(sorted(infos), ["app:Calc.bump", "app:Calc.pair_sum", "app:Calc.triple", "app:NeedsArgs.get"])
+            self.assertEqual(reasons, {})
             self.assertEqual(infos["app:Calc.bump"]["arg_types"], ["i64"])
             self.assertEqual(infos["app:Calc.bump"]["records"][0]["result"], 10 + infos["app:Calc.bump"]["records"][0]["args"][0])
+            self.assertTrue(infos["app:Calc.bump"]["state_transitions"])
+            self.assertEqual(infos["app:Calc.bump"]["state_transitions"][0]["before"], {"base": 10})
+            self.assertEqual(infos["app:NeedsArgs.get"]["arg_types"], ["i64"])
+            self.assertEqual(infos["app:NeedsArgs.get"]["records"][0]["result"], infos["app:NeedsArgs.get"]["records"][0]["args"][0])
             for unit in units:
                 if unit["key"] in infos:
                     ba.prepare(project, state, unit, infos[unit["key"]])
@@ -4937,11 +4941,13 @@ class FeatureTests(unittest.TestCase):
             bump = state["units"]["app:Calc.bump"]["blood_fn"]
             triple = state["units"]["app:Calc.triple"]["blood_fn"]
             pair = state["units"]["app:Calc.pair_sum"]["blood_fn"]
+            needs = state["units"]["app:NeedsArgs.get"]["blood_fn"]
             (project / "blood/port.blood").write_text(
                 "namespace blood_port\n\n"
                 f"pub fn {bump}(x: i64) -> i64 {{\n    x + 10\n}}\n\n"
                 f"pub fn {triple}(x: i64) -> i64 {{\n    x * 3\n}}\n\n"
-                f"pub fn {pair}(a: i64, b: i64) -> i64 {{\n    a + b\n}}\n"
+                f"pub fn {pair}(a: i64, b: i64) -> i64 {{\n    a + b\n}}\n\n"
+                f"pub fn {needs}(value: i64) -> i64 {{\n    value\n}}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
             buf = io.StringIO()
@@ -4958,6 +4964,7 @@ class FeatureTests(unittest.TestCase):
                 report = json.loads(buf.getvalue())
             self.assertEqual(sorted(report["drafted"]), ["app:Calc.pair_sum", "app:Calc.triple"])
             self.assertIn("app:Calc.bump", report["skipped"])
+            self.assertIn("app:NeedsArgs.get", report["skipped"])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
@@ -4965,7 +4972,11 @@ class FeatureTests(unittest.TestCase):
             bump_block = ba.extract_function(port_text, bump)
             self.assertIsNotNone(bump_block)
             manual_bump = f"pub fn {bump}(x: i64) -> i64 {{\n    x + 10\n}}"
-            (project / "blood/port.blood").write_text(port_text.replace(bump_block, manual_bump))
+            port_text = port_text.replace(bump_block, manual_bump)
+            needs_block = ba.extract_function(port_text, needs)
+            self.assertIsNotNone(needs_block)
+            manual_needs = f"pub fn {needs}(value: i64) -> i64 {{\n    value\n}}"
+            (project / "blood/port.blood").write_text(port_text.replace(needs_block, manual_needs))
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_python_draft_translates_list_comprehensions(self):
@@ -9081,6 +9092,39 @@ else:
                 port = port.replace(block, manual, 1)
             (project / "blood/port.blood").write_text(port)
             self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=0, seed=0), 0)
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=4, seed=1), 0)
+
+    def test_python_class_constructor_args_and_state_transitions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "counter.py").write_text(
+                "class Counter:\n"
+                "    def __init__(self, start: int):\n"
+                "        self.total = start\n\n"
+                "    def add(self, amount: int) -> int:\n"
+                "        self.total = self.total + amount\n"
+                "        return self.total\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(reasons, {})
+            info = infos["counter:Counter.add"]
+            self.assertEqual(info["params"], ["start", "amount"])
+            self.assertEqual(info["arg_types"], ["i64", "i64"])
+            self.assertTrue(info["state_transitions"])
+            transition = info["state_transitions"][0]
+            self.assertEqual(transition["before"], {"total": transition["args"][0]})
+            self.assertEqual(transition["after"], {"total": transition["args"][0] + transition["args"][1]})
+            self.assertEqual(info["records"][0]["result"], info["records"][0]["args"][0] + info["records"][0]["args"][1])
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            fn = state["units"]["counter:Counter.add"]["blood_fn"]
+            self.assertIn("start: i64, amount: i64", state["units"]["counter:Counter.add"]["stub"])
+            (project / "blood/port.blood").write_text(
+                f"namespace blood_port\n\npub fn {fn}(start: i64, amount: i64) -> i64 {{\n    start + amount\n}}\n"
+            )
             self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=4, seed=1), 0)
 
     def test_coverage_payload(self):
