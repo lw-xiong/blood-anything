@@ -626,8 +626,9 @@ def report_payload(project):
 def report_markdown(payload):
     summary = payload["summary"]
     coverage = payload["coverage"]
+    heading = payload.get("title") or f"Blood Anything report: {payload['project']}"
     lines = [
-        f"# Blood Anything report: {payload['project']}",
+        f"# {heading}",
         "",
         f"- Tool: blood-anything {payload['tool_version']} (schema {payload['schema']})",
         f"- Mode: {payload['mode'] or 'unknown'}",
@@ -651,6 +652,9 @@ def report_markdown(payload):
 def cmd_report(args):
     project = Path(args.project).resolve()
     payload = report_payload(project)
+    if getattr(args, "title", None):
+        payload = dict(payload)
+        payload["title"] = args.title
     if getattr(args, "no_units", False):
         payload = dict(payload)
         payload.pop("units", None)
@@ -8009,6 +8013,7 @@ def main(argv=None):
     report.add_argument("project")
     report.add_argument("--json", action="store_true")
     report.add_argument("--no-units", action="store_true", help="omit the per-unit table and units key")
+    report.add_argument("--title", help="custom report title")
     report.add_argument("--out", help="write the report to this path")
     projects = sub.add_parser("projects", help="list projects in a folder with unit counts")
     projects.add_argument("folder")
