@@ -6388,6 +6388,15 @@ else:
             self.assertEqual(payload["shown"], 1)
             self.assertEqual(payload["counts"], {"stub": 1})
 
+    def test_doctor_out_writes_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "doctor.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["doctor", "--out", str(target)]), 0)
+            payload = json.loads(target.read_text())
+            self.assertIn("blood", payload)
+            self.assertEqual(payload["tool_version"], ba.__version__)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
