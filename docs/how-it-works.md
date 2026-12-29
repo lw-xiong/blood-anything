@@ -115,7 +115,7 @@ State saves a language-independent IR to `.blood-anything/ir.json` (and `blood-a
 - `cases <project> [--unit KEY] [--show] [--json]` prints recorded/error counts and result types per unit, with `--show` listing each args/result/error row.
 - `drift <project> [--json]` replays every stored recorded/error input through the live original and compares results and exception kinds per unit; exit code is 1 when any unit changed, and stale source files are listed.
 - `history <project> [--limit N] [--json]` lists the latest passing gate entries from `state.gate_history` (falling back to `last_gate` for older states); every passing gate appends its summary, capped at 20 entries.
-- `languages [--json]` prints the built-in backends (Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua), their recording method and the adapter protocol for other languages.
+- `languages [--json]` prints the built-in backends (Python, JavaScript, TypeScript, Go, C, C++, Rust, Ruby, Java, Bash, Lua), their recording method, and with `--check` each backend toolchain availability and the adapter protocol for other languages.
 - `worth-it <project> -- <python workload>` profiles the workload, reports the hottest unit's share and the ceiling speedup if that unit became free (`workload_time / (workload_time - hot_time)`), and compares it with `--target` (default 1.5).
 - `projects <folder>` lists immediate child directories that contain scannable units or state, reporting unit counts, languages, recorded/skipped counts and mode statically.
 - `report <project> [--json] [--out PATH]` summarizes state, analyze statuses, coverage, skipped reasons and last gate as Markdown (default) or JSON; requires an existing state file.

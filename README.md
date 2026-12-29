@@ -161,7 +161,7 @@ Blood was made for AI agents, and Blood Anything keeps that spirit: the tool doe
 - `blood-anything explain [topic] [--json]` shows offline guidance for common failure and workflow topics.
 - `blood-anything explain [topic] [--json]` shows offline guidance for stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage and drafting.
 - `blood-anything history <project> [--limit N] [--json]` lists passing gate history recorded in state (seed, held-out, tool version, test summary).
-- `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript/Go/C/C++/Rust/Ruby/Java/Bash/Lua backends and the JSON adapter protocol for any other language.
+- `blood-anything languages [--json]` lists built-in Python/JavaScript/TypeScript/Go/C/C++/Rust/Ruby/Java/Bash/Lua backends and the JSON adapter protocol for any other language; `--check` reports installed toolchains and availability.
 - `blood-anything doctor [--json]` checks Blood, compiler support, and each built-in language toolchain (Go, C/C++, Rust, Java, Ruby, Bash, Node/Python).
 - `blood-anything worth-it <project> [--target 1.5] [--json] -- <python workload>` estimates the speedup ceiling if the hottest project function became free, and whether it meets the target.
 - `blood-anything projects <folder> [--json]` lists child projects with unit counts, languages, recorded/skipped counts and mode without executing code.
