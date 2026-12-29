@@ -1553,6 +1553,18 @@ SAMPLES = {
   "bool" => [true, false]
 }
 TYPES = ["i64", "str", "bool", "f64"]
+LIST_SAMPLES = {
+  "list<i64>" => [[], [0], [1, 0], [-1, 1, 0]],
+  "list<f64>" => [[], [0.5], [1.5, 0.25]],
+  "list<str>" => [[], ["a"], ["b", "a"]],
+  "list<bool>" => [[], [true], [false, true]],
+  "map<str, i64>" => [{}, {"a" => 0}, {"b" => 1, "a" => 0}],
+  "map<str, f64>" => [{}, {"a" => 0.5}, {"b" => 1.5, "a" => 0.25}],
+  "map<str, str>" => [{}, {"a" => "a"}, {"b" => "b", "a" => "a"}],
+  "map<str, bool>" => [{}, {"a" => true}, {"b" => false, "a" => true}]
+}
+SAMPLES = SAMPLES.merge(LIST_SAMPLES)
+ALL_TYPES = TYPES + LIST_SAMPLES.keys
 def cartesian(lists, cap = 24)
   acc = [[]]
   lists.each do |list|
@@ -1568,7 +1580,7 @@ def cartesian(lists, cap = 24)
 end
 def homogeneous_groups(arity)
   return [{ types: [], args: [[]] }] if arity == 0
-  TYPES.map { |t| { types: Array.new(arity, t), args: cartesian(Array.new(arity, SAMPLES[t])) } }
+  ALL_TYPES.map { |t| { types: Array.new(arity, t), args: cartesian(Array.new(arity, SAMPLES[t])) } }
 end
 def mixed_groups(arity)
   return [] if arity < 2 || arity > 3
