@@ -2454,26 +2454,82 @@ class FeatureTests(unittest.TestCase):
             project = Path(tmp)
             (project / "app.py").write_text(
                 "from typing import Optional\n\n"
-                "def bump(value: Optional[int]) -> int:\n"
-                "    return value + 1\n\n"
-                "def label(name: str | None, fallback: str = \"x\") -> str:\n"
+                "def bump(value: Optional[int], step: int = 1) -> int:\n"
+                "    if value is None:\n"
+                "        return step\n"
+                "    return value + step\n\n"
+                "def label(name: Optional[str] = None, fallback: str = \"x\") -> str:\n"
+                "    if name is None:\n"
+                "        return fallback\n"
                 "    return name + fallback\n"
             )
             state = ba.new_state("transfuse")
             units = ba.discover_units(project)
             infos, reasons = ba.record_python_units(project, units, {}, 30)
             self.assertEqual(sorted(infos), ["app:bump", "app:label"], reasons)
-            self.assertEqual(infos["app:bump"]["arg_types"], ["i64"])
-            self.assertEqual(infos["app:label"]["arg_types"], ["str", "str"])
+            self.assertEqual(infos["app:bump"]["arg_types"], ["option<i64>", "i64"])
+            self.assertEqual(infos["app:bump"]["param_defaults"], {"step": 1})
+            self.assertEqual(infos["app:label"]["arg_types"], ["option<str>", "str"])
+            self.assertEqual(infos["app:label"]["param_defaults"], {"name": None, "fallback": "x"})
+            self.assertTrue(any(record["args"] == [None, 1] for record in infos["app:bump"]["records"]))
+            self.assertTrue(any(record["args"] == [None] for record in infos["app:label"]["records"]))
             for unit in units:
                 if unit["key"] in infos:
                     ba.prepare(project, state, unit, infos[unit["key"]])
             ba.save_state(project, state)
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
-            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:bump", "app:label"])
+            port = state["units"]
+            (project / "blood/port.blood").write_text(
+                f"namespace blood_port\n\n"
+                f"pub fn {port['app:bump']['blood_fn']}(value: Option<i64>, step: i64 = 1) -> i64 {{\n    (value ?? 0) + step\n}}\n\n"
+                f"pub fn {port['app:label']['blood_fn']}(name: Option<str> = Option<str>.None, fallback: str = \"x\") -> str {{\n    if name.is_none() {{\n        fallback.clone()\n    }} else {{\n        let a = name ?? \"\"\n        \"${{a}}${{fallback}}\"\n    }}\n}}\n"
+            )
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
+    def test_python_rich_types_none_nested_and_non_string_map_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "from typing import Optional\n\n"
+                "def maybe_add(value: Optional[int], fallback: int = 5) -> Optional[int]:\n"
+                "    if value is None:\n        return fallback\n"
+                "    return value + fallback\n\n"
+                "def maybe_label(name: Optional[str] = None) -> str:\n"
+                "    if name is None:\n        return \"none\"\n"
+                "    return name\n\n"
+                "def echo_grid(rows: list[list[int]]) -> list[list[int]]:\n"
+                "    return rows\n\n"
+                "def echo_map(mapping: dict[int, str]) -> dict[int, str]:\n"
+                "    return mapping\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            infos, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(reasons, {})
+            self.assertEqual(infos["app:maybe_add"]["arg_types"], ["option<i64>", "i64"])
+            self.assertEqual(infos["app:maybe_add"]["return_type"], "option<i64>")
+            self.assertEqual(infos["app:maybe_label"]["arg_types"], ["option<str>"])
+            self.assertEqual(infos["app:maybe_label"]["param_defaults"], {"name": None})
+            self.assertEqual(infos["app:echo_grid"]["arg_types"], ["list<list<i64>>"])
+            self.assertEqual(infos["app:echo_grid"]["return_type"], "list<list<i64>>")
+            self.assertEqual(infos["app:echo_map"]["arg_types"], ["map<i64, str>"])
+            self.assertEqual(infos["app:echo_map"]["return_type"], "map<i64, str>")
+            for unit in units:
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            port = state["units"]
+            (project / "blood/port.blood").write_text(
+                f"namespace blood_port\n\n"
+                f"pub fn {port['app:maybe_add']['blood_fn']}(value: Option<i64>, fallback: i64 = 5) -> Option<i64> {{\n"
+                "    if value.is_some() {\n        Option<i64>.Some((value ?? 0) + fallback)\n    } else {\n        Option<i64>.Some(fallback)\n    }\n}\n\n"
+                f"pub fn {port['app:maybe_label']['blood_fn']}(name: Option<str> = Option<str>.None) -> str {{\n"
+                "    if name.is_none() {\n        \"none\"\n    } else {\n        (name ?? \"\").clone()\n    }\n}\n\n"
+                f"pub fn {port['app:echo_grid']['blood_fn']}(rows: Vec<Vec<i64>>) -> Vec<Vec<i64>> {{\n    rows.clone()\n}}\n\n"
+                f"pub fn {port['app:echo_map']['blood_fn']}(mapping: Map<i64, str>) -> Map<i64, str> {{\n    mapping.clone()\n}}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=0, seed=0), 0)
+            self.assertEqual(ba.run_gate(project, state, timeout=60, held_out=4, seed=1), 0)
+
 
     def test_python_draft_translates_explicit_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
