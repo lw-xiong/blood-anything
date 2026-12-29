@@ -6375,6 +6375,19 @@ else:
                 self.assertEqual(ba.main(["rules", str(project), "--has", "rule one"]), 0)
                 self.assertEqual(ba.main(["rules", str(project), "--has", "missing", "--json"]), 1)
 
+    def test_map_summary_counts_statuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--summary", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["shown"], 1)
+            self.assertEqual(payload["counts"], {"stub": 1})
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
