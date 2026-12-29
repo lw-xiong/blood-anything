@@ -2539,6 +2539,8 @@ def context_payload(project):
         "tool_version": state.get("tool_version"),
         "mode": state.get("mode"),
         "adapter": state.get("adapter"),
+        "compiler": state.get("compiler"),
+        "last_gate": state.get("last_gate"),
         "stubs_remaining": len(unported),
         "stale": stale,
         "coverage": {
