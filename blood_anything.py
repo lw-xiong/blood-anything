@@ -3657,6 +3657,12 @@ class PyTranslator:
             if append is not None:
                 lines.append(append)
                 continue
+            if isinstance(stmt, ast.Return) and stmt.value is not None:
+                code, btype = self.expr(stmt.value)
+                if btype != self.ret:
+                    raise UnsupportedDraft("return type mismatch")
+                lines.append(f"return {self.return_value(stmt.value, code, btype)}")
+                continue
             if isinstance(stmt, ast.Break):
                 lines.append("break")
                 continue
