@@ -2,6 +2,7 @@
 import argparse
 import ast
 import copy
+import functools
 import hashlib
 import importlib.util
 import inspect
@@ -4851,21 +4852,24 @@ class PyTranslator:
         return header + "\n" + "\n".join(lines) + "\n}"
 
 
-def find_py_function(project, info):
-    path = project / info["file"]
-    tree = ast.parse(path.read_text(errors="replace"))
-    if info.get("class"):
-        for node in tree.body:
-            if not (isinstance(node, ast.ClassDef) and node.name == info["class"]):
-                continue
+@functools.lru_cache(maxsize=32)
+def py_function_index(source):
+    index = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef):
+            index.setdefault((None, node.name), node)
+        elif isinstance(node, ast.ClassDef):
             for method in node.body:
-                if isinstance(method, ast.FunctionDef) and method.name == info.get("method"):
-                    return method
-        return None
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == info["func"] and not isinstance(node, ast.AsyncFunctionDef):
-            return node
-    return None
+                if isinstance(method, ast.FunctionDef):
+                    index.setdefault((node.name, method.name), method)
+    return index
+
+
+def find_py_function(project, info):
+    index = py_function_index((project / info["file"]).read_text(errors="replace"))
+    if info.get("class"):
+        return index.get((info["class"], info.get("method")))
+    return index.get((None, info["func"]))
 
 
 JS_TOKEN_RE = re.compile(

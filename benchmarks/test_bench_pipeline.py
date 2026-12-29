@@ -36,6 +36,8 @@ def record_all(project, units):
 
 
 def draft_all(project, state):
+    # Start cold each round, like one `draft` command, so the parse cache does not hide the parse.
+    ba.py_function_index.cache_clear()
     return {key: ba.draft_unit(project, state["units"][key]) for key in sorted(state["units"])}
 
 
