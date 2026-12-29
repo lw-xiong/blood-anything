@@ -8284,6 +8284,32 @@ else:
             keys = [u["key"] for u in json.loads(out)["units"]]
             self.assertEqual(keys, sorted(keys))
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("ruby") and shutil.which("rustc"), "go/ruby/rustc not installed")
+    def test_ruby_first_last_go_count_formatint_rust_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rb").write_text("def first_elem(xs)\n  xs.first\nend\n\ndef last_elem(xs)\n  xs.last\nend\n")
+            (project / "app.go").write_text('package app\n\nimport (\n "strconv"\n "strings"\n)\n\nfunc count_sub(s string, sub string) int { return strings.Count(s, sub) }\nfunc fmt_int(x int64) string { return strconv.FormatInt(x, 10) }\n')
+            (project / "app.rs").write_text("fn empty_vec() -> Vec<i64> { Vec::default() }\nfn empty_str() -> String { String::default() }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 6)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_scan_cli_sort_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "calc.py").write_text("def zeta(a: int) -> int:\n    return a\n\ndef alpha(a: int) -> int:\n    return a\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["scan", str(project), "--sort", "key", "--json"]), 0)
+            keys = [u["key"] for u in json.loads(buf.getvalue())["units"]]
+            self.assertEqual(keys, sorted(keys))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
