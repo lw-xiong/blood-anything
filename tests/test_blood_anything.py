@@ -6436,6 +6436,25 @@ else:
                 self.assertEqual(ba.main(["bundle", "--list", str(archive), "--json"]), 0)
             self.assertIn("app.py", json.loads(buf.getvalue())["files"])
 
+    def test_diff_prune_known_failures_removes_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 - a1\n}\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.main(["diff", str(project), "--json"])
+            failures = json.loads(buf.getvalue())["failures"]
+            known = project / "known.json"
+            known.write_text(json.dumps(failures + ["stale failure"]))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ba.main(["diff", str(project), "--prune-known-failures", str(known), "--json"])
+            self.assertNotIn("stale failure", json.loads(known.read_text()))
+            self.assertGreater(json.loads(buf.getvalue())["pruned_known"], 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
