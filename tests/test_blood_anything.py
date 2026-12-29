@@ -5853,6 +5853,22 @@ else:
             self.assertGreater(payload["summary"]["errors"], 0)
             self.assertIn("unported", [item["code"] for item in payload["findings"]])
 
+    def test_obligations_check_validates_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def clamp(x: int, low: int, high: int) -> int:\n    return max(low, min(x, high))\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_dir = project / ".blood-anything"
+            (state_dir / "contracts.json").write_text(json.dumps({"app:clamp": {"requires": "low <= high"}}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["obligations", str(project), "--check", "--json"]), 0)
+            (state_dir / "contracts.json").write_text(json.dumps({"app:missing": {"requires": "x > 0"}}))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["obligations", str(project), "--check", "--json"]), 1)
+            self.assertEqual(json.loads(buf.getvalue())["check"]["missing_units"], ["app:missing"])
+
     def test_obligations_command_lists_contracts(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
