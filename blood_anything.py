@@ -1974,6 +1974,7 @@ def ruby_js_expr(expr):
     expr = re.sub(r"\.start_with\?", ".startsWith", expr)
     expr = re.sub(r"\.end_with\?", ".endsWith", expr)
     expr = re.sub(r"\.include\?", ".includes", expr)
+    expr = re.sub(r"\.empty\?", ".length == 0", expr)
     return expr
 
 
