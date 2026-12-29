@@ -2939,15 +2939,16 @@ def lua_parse_block(lines, i=0, stop=None):
                 continue
             var, bounds = match.group(1), match.group(2)
             parts = [part.strip() for part in bounds.split(",")]
-            if len(parts) != 2:
+            if len(parts) not in (2, 3):
                 i += 1
                 continue
             start, stop = lua_expr_to_js(parts[0]), lua_expr_to_js(parts[1])
+            step = lua_expr_to_js(parts[2]) if len(parts) == 3 else "1"
             i += 1
             body, i = lua_parse_block(lines, i, {"end"})
             if i < len(lines) and lines[i].strip() == "end":
                 i += 1
-            nodes.append(("for", var, start, stop, body))
+            nodes.append(("for", var, start, stop, step, body))
         elif word == "local":
             rest = line[5:].strip()
             match = re.match(r"^([A-Za-z_]\w*)\s*=\s*(.+)$", rest)
@@ -2987,8 +2988,14 @@ def lua_render_nodes(nodes, params, declared):
         elif kind == "while":
             parts.append(f"while ({node[1]}) {{ {lua_render_nodes(node[2], params, declared)} }}")
         elif kind == "for":
-            _, var, start, stop, body = node
-            parts.append(f"for (let {var} = {start}; {var} <= {stop}; {var}++) {{ {lua_render_nodes(body, params, declared)} }}")
+            _, var, start, stop, step, body = node
+            if step.strip() == "1":
+                parts.append(f"for (let {var} = {start}; {var} <= {stop}; {var}++) {{ {lua_render_nodes(body, params, declared)} }}")
+            else:
+                comparison = ">=" if step.strip().startswith("-") else "<="
+                declared.add(var)
+                body_js = lua_render_nodes(body, params, declared)
+                parts.append(f"let {var} = {start}; while ({var} {comparison} {stop}) {{ {body_js} {var} = {var} + ({step}); }}")
             declared.add(var)
         elif kind == "local":
             name, value = node[1], node[2]
