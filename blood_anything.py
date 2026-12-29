@@ -912,6 +912,11 @@ def cases_payload(project, unit=None):
 def cmd_cases(args):
     project = Path(args.project).resolve()
     payload = cases_payload(project, getattr(args, "unit", None))
+    limit = getattr(args, "limit", None)
+    if limit is not None:
+        for info in payload["units"].values():
+            info["records"] = info["records"][:max(0, limit)]
+            info["errors"] = info["errors"][:max(0, limit)]
     if getattr(args, "errors", False):
         units = {key: info for key, info in payload["units"].items() if info["counts"]["errors"] > 0}
         payload = dict(payload)
@@ -7647,6 +7652,7 @@ def main(argv=None):
     cases.add_argument("project")
     cases.add_argument("--unit")
     cases.add_argument("--errors", action="store_true", help="only show units with recorded errors")
+    cases.add_argument("--limit", type=int, help="show at most this many records/errors per unit")
     cases.add_argument("--show", action="store_true")
     cases.add_argument("--json", action="store_true")
     contract = sub.add_parser("contract", help="print SHA-256 manifest and digest for state, port, tests and sources")
