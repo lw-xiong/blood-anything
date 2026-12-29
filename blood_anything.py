@@ -712,6 +712,34 @@ def cmd_worth_it(args):
     return 0
 
 
+def languages_payload():
+    return {
+        "tool_version": __version__,
+        "builtin": [
+            {"name": "python", "extensions": [".py"], "recording": "built-in worker", "draft": True},
+            {"name": "javascript", "extensions": [".js", ".mjs"], "recording": "node", "draft": True},
+            {"name": "typescript", "extensions": [".ts", ".mts"], "recording": "node native type stripping (22.18+)", "draft": True},
+        ],
+        "adapter": {
+            "protocol": "docs/adapters.md",
+            "recording": "JSON adapter executable in .blood-anything/adapter",
+            "draft_languages": ["go", "rust", "c"],
+            "note": "any language can record through the adapter protocol",
+        },
+    }
+
+
+def cmd_languages(args):
+    payload = languages_payload()
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    for row in payload["builtin"]:
+        print(f"{row['name']:12} {', '.join(row['extensions']):12} {row['recording']}")
+    print(f"adapter      {payload['adapter']['protocol']} (draft: {', '.join(payload['adapter']['draft_languages'])}; any language via adapter)")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -6974,6 +7002,8 @@ def main(argv=None):
     worth_it.add_argument("--limit", type=int, default=5)
     worth_it.add_argument("--json", action="store_true")
     worth_it.add_argument("workload", nargs="*")
+    languages = sub.add_parser("languages", help="list built-in backends and adapter support")
+    languages.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7030,6 +7060,8 @@ def main(argv=None):
         return cmd_projects(args)
     if args.command == "worth-it":
         return cmd_worth_it(args)
+    if args.command == "languages":
+        return cmd_languages(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
