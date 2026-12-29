@@ -3741,6 +3741,22 @@ def report_payload(project):
     }
 
 
+def filter_report_by_language(payload, language):
+    rows = [row for row in payload.get("units", []) if row.get("language") == language]
+    summary = dict(payload["summary"])
+    summary["total"] = len(rows)
+    summary["ported"] = sum(1 for row in rows if row.get("status") == "ported")
+    summary["stubs"] = sum(1 for row in rows if row.get("status") in ("stub", "missing"))
+    summary["stale"] = sum(1 for row in rows if row.get("status") == "stale")
+    summary["unrecorded"] = sum(1 for row in rows if row.get("status") == "unrecorded")
+    summary["skipped"] = sum(1 for row in rows if row.get("status") == "skipped")
+    summary["by_language"] = {language: len(rows)} if rows else {}
+    filtered = dict(payload)
+    filtered["units"] = rows
+    filtered["summary"] = summary
+    return filtered
+
+
 def report_markdown(payload):
     summary = payload["summary"]
     coverage = payload["coverage"]
@@ -3773,6 +3789,9 @@ def report_markdown(payload):
 def cmd_report(args):
     project = Path(args.project).resolve()
     payload = report_payload(project)
+    language = getattr(args, "language", None)
+    if language:
+        payload = filter_report_by_language(payload, language)
     if getattr(args, "no_history", False):
         payload = dict(payload)
         payload.pop("gate_history", None)
@@ -7521,9 +7540,36 @@ def coverage_payload(project):
     }
 
 
+def filter_coverage_by_language(payload, language):
+    rows = [row for row in payload["units"] if row.get("language") == language]
+    keys = {row["key"] for row in rows}
+    files = {}
+    for row in rows:
+        bucket = files.setdefault(row["file"], {"discovered": 0, "recorded": 0})
+        bucket["discovered"] += 1
+        if row["status"] == "recorded":
+            bucket["recorded"] += 1
+    recorded = sum(1 for row in rows if row["status"] == "recorded")
+    discovered = len(rows)
+    filtered = dict(payload)
+    filtered["units"] = rows
+    filtered["files"] = files
+    filtered["discovered"] = discovered
+    filtered["recorded"] = recorded
+    filtered["recorded_in_scan"] = recorded
+    filtered["percent"] = round((recorded / discovered) * 100, 1) if discovered else (100.0 if recorded else 0.0)
+    filtered["skipped"] = {key: reason for key, reason in payload.get("skipped", {}).items() if key in keys}
+    filtered["stale"] = [key for key in payload.get("stale", []) if key in keys]
+    filtered["by_language"] = {language: discovered} if discovered else {}
+    return filtered
+
+
 def cmd_coverage(args):
     project = Path(args.project).resolve()
     payload = coverage_payload(project)
+    language = getattr(args, "language", None)
+    if language:
+        payload = filter_coverage_by_language(payload, language)
     if payload.get("schema") != SCHEMA:
         print(f"warning: state schema {payload.get('schema')} is old; run `blood-anything transfuse {project} --refresh`", file=sys.stderr)
     out = getattr(args, "out", None)
@@ -8135,7 +8181,7 @@ MCP_TOOLS = [
     {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
-    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "no_units": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
@@ -8164,7 +8210,7 @@ MCP_TOOLS = [
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["project"]}},
     {"name": "status", "description": "List each port unit as ported, stale, stub or missing.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "agent": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}}, "required": ["project"]}},
+    {"name": "coverage", "description": "Report which discovered functions are recorded, skipped or missing; optional fail_under (0-100) makes a lower percentage an error.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "fail_under": {"type": "number"}, "language": {"type": "string"}, "stale": {"type": "boolean"}, "missing": {"type": "boolean"}, "skipped": {"type": "boolean"}, "recorded": {"type": "boolean"}, "files": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "draft", "description": "Auto-fill stubs with best-effort translated Blood drafts for supported Python functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "only": {"type": "string"}, "dry_run": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
@@ -8231,7 +8277,7 @@ def mcp_tool_call(name, arguments, cwd):
             workload = workload[1:]
         return capture_call(cmd_worth_it, argparse.Namespace(project=str(project), workload=workload, target=float(arguments.get("target", 1.5)), limit=int(arguments.get("limit", 5)), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "report":
-        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=None))
+        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=None, language=arguments.get("language"), no_units=bool(arguments.get("no_units", False))))
     if name == "ci":
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
     if name == "setup":
@@ -8321,7 +8367,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "status":
         return capture_call(cmd_status, argparse.Namespace(project=str(project), json=True, agent=bool(arguments.get("agent", False))))
     if name == "coverage":
-        return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under")))
+        return capture_call(cmd_coverage, argparse.Namespace(project=str(project), json=True, fail_under=arguments.get("fail_under"), language=arguments.get("language"), stale=bool(arguments.get("stale", False)), missing=bool(arguments.get("missing", False)), skipped=bool(arguments.get("skipped", False)), recorded=bool(arguments.get("recorded", False)), files=bool(arguments.get("files", False))))
     if name == "draft":
         return capture_call(cmd_draft, argparse.Namespace(project=str(project), json=False, only=arguments.get("only"), dry_run=bool(arguments.get("dry_run", False))))
     if name == "mutate":
@@ -11458,6 +11504,7 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"([A-Za-z_]\w*)\.isBlank\s*\(\s*\)", r"(\1.trim().length == 0)", body)
     body = re.sub(r"\.stripLeading\s*\(\s*\)", ".trimStart()", body)
     body = re.sub(r'\bString\.join\s*\(\s*("[^"]*")\s*,\s*([^()]+?)\s*\)', r"\2.join(\1)", body)
+    body = re.sub(r"([A-Za-z_]\w*)\.concat\s*\(\s*([^()]+)\s*\)", r"(\1 + \2)", body)
     body = re.sub(r"\.stripTrailing\s*\(\s*\)", ".trimEnd()", body)
     body = re.sub(r"\.strip\s*\(\s*\)", ".trim()", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
@@ -12523,6 +12570,7 @@ def main(argv=None):
     coverage.add_argument("--skipped", action="store_true", help="only show skipped units and reasons")
     coverage.add_argument("--files", action="store_true", help="show recorded/discovered counts per file")
     coverage.add_argument("--recorded", action="store_true", help="only show recorded units")
+    coverage.add_argument("--language", help="keep only units in this language")
     coverage.add_argument("--out", help="write coverage JSON to this path")
     coverage.add_argument("--json", action="store_true")
     fuzz = sub.add_parser("fuzz", help="verify with seeded fresh inputs from the live original")
@@ -12636,6 +12684,7 @@ def main(argv=None):
     report.add_argument("project")
     report.add_argument("--json", action="store_true")
     report.add_argument("--no-units", action="store_true", help="omit the per-unit table and units key")
+    report.add_argument("--language", help="keep only units from this backend in the report")
     report.add_argument("--title", help="custom report title")
     report.add_argument("--no-history", action="store_true", help="omit gate_history from JSON output")
     report.add_argument("--out", help="write the report to this path")
