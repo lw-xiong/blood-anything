@@ -6,6 +6,133 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-29
+
+### feat: draft Python tuple unpacking from tuple values
+
+- `a, b = pair` where `pair` is a scalar tuple parameter now drafts by binding a temporary and assigning `tmp.0`, `tmp.1` into declared locals or assigning existing scalar names.
+- Covered by drafted and gated `pair_sum(pair)` and `unpack_add(pair, extra)` functions.
+
+### feat: coverage fail_under over MCP
+
+- The MCP `coverage` tool schema now exposes optional `fail_under` (percent) and forwards it to `cmd_coverage`, so a below-threshold report returns an error result like the CLI.
+- Covered by calling coverage through MCP with `fail_under: 101` and checking the parsed report and error flag.
+
+### feat: draft Go indexed range loops
+
+- Go `for i, x := range xs` now drafts as an enumerated loop over the slice and `for i := range xs` as an index loop over `len(xs)`; the existing discard form `for _, x := range xs` is unchanged.
+- Covered by drafted and gated `IndexSum` and `IndexOnly` adapter units with recorded cases.
+
+### feat: draft Python dict update calls
+
+- `out.update({"x": 1, "y": v})` on a local `map<str, T>` now drafts as one `out.insert(...)` per entry with non-literal string keys/values cloned; other update shapes remain skipped.
+- Covered by drafted and gated `merge` and `label` functions.
+
+### fix: forward timeout in the MCP mutate tool
+
+- The MCP `mutate` schema now exposes `timeout` and the handler passes it to `cmd_mutate`; previously the tool always used the CLI default 120s and could not shorten or extend mutation runs.
+- Covered by calling `mutate` with `timeout: 0.001` and checking the timed-out error result plus the schema property.
+
+### feat: draft Python len() on scalar tuples
+
+- `len(pair)` for a scalar tuple parameter now drafts as the constant tuple arity (for example `3`), while string/list/map lengths keep the `.len().to_i64()` conversion.
+- Covered by a drafted and gated `tuple_len(pair)` function.
+
+### feat: draft Python dict comprehensions
+
+- A returned `{key: value for item in iterable if ...}` now drafts as `let out = Map.new<str, T>()`, a loop with an optional `if` filter inserting `comp_key`/`comp_value`, and `out`; string names are cloned, keys must be `str` and values must match the return map type.
+- Covered by drafted and gated `lengths` and `positive` functions.
+
+### feat: draft Python str.split calls
+
+- `text.split(sep)` on a string now drafts as `std.text.split(text, sep)` returning `list<str>`, usable in returns, `len(...)` and loops.
+- Covered by drafted and gated `parts` and `count_parts` functions.
+
+### feat: draft Python no-argument str.split
+
+- `text.split()` now drafts as `std.text.split_whitespace(text)`, matching Python's whitespace-collapsing split for the recorded cases.
+- Covered by drafted and gated `words` and `word_count` functions.
+
+### feat: draft Python sum() assignments
+
+- `total = sum(xs)` on `list<i64>`/`list<f64>` now drafts as an annotated accumulator with a `for` loop adding each item; assigning to an already declared variable accumulates through a temporary then assigns, preserving assignment (not `+=`) semantics.
+- Covered by drafted and gated `total_of` and `accumulate` functions.
+
+### fix: clone indexed string elements in Python drafts
+
+- `parts[0]` on a `list<str>` drafted as a bare index expression, which Blood rejected with `view_escapes: borrowed view` when returned or kept; list subscripting with a string element type now emits `(list[idx].clone())`.
+- Covered by drafted and gated `first_word` and guarded `second` functions.
+
+### feat: draft Python list.sort(reverse=True)
+
+- `out.sort(reverse=True)` now drafts as `out.sort()` followed by `out.reverse()` for `i64` and `str` element lists; `reverse=False` keeps a single sort and other keywords stay skipped.
+- Covered by a drafted and gated `desc_inplace` function.
+
+### feat: draft Python dict clear calls
+
+- `m.clear()` on a local `map<str, T>` now drafts as `m.clear()`; the statement previously fell through as an unsupported call.
+- Covered by a drafted and gated `clear_big` function clearing maps with more than one entry.
+
+### feat: draft Python string repetition
+
+- `s * n` and `"-" * n` now draft as `if n <= 0 { "" } else { std.text.repeat(s, n.to_u64()) }`, matching Python's empty result for zero or negative counts.
+- Covered by drafted and gated `dashes` and `repeat_word` functions.
+
+### feat: draft Python list literal concatenation with a list value
+
+- `[head] + xs` where the right side is a list name now drafts as `let out = Vec.new<T>()`, one push per literal element (cloning non-constant strings), a loop over the right list pushing each item, and `out`.
+- Covered by drafted and gated `prepend` and `wrap_names` functions.
+
+### feat: draft Python list += with list values
+
+- `out += other` on local `list<T>` now drafts as a `for` loop pushing each item from `other` (cloning when `T` is `str`), matching `list.extend`; list-literal and non-list `+=` behavior is unchanged.
+- Covered by drafted and gated `joinset` and `join_names` functions.
+
+### feat: draft Python sorted() assignments
+
+- `ys = sorted(xs)` on `list<i64>`/`list<str>` now drafts as a cloned sorted list; assigning onto an existing variable sorts a temporary then assigns it back.
+- Covered by drafted and gated `sort_into` and `sort_rewrite` functions.
+
+### feat: draft Python sorted(reverse=True) assignments
+
+- `ys = sorted(xs, reverse=True)` and reassigning an existing local now draft with `reverse=True`/`reverse=False` keywords, emitting `.reverse()` after the sort; other keywords raise an unsupported draft.
+- Covered by drafted and gated `sort_desc` and `rewrite_desc` functions.
+
+### feat: draft Python min/max assignments
+
+- `best = max(xs)` and `best = min(xs)` on non-empty `list<i64>`/`list<f64>`/`list<str>` now draft as an initial `xs[0]` (cloned for strings) with a `for` loop comparing each item; reassigning an existing local uses a temporary then assigns.
+- Covered by drafted and gated `largest` and `smallest_name` functions.
+
+### feat: draft Python sum() assignments with a start value
+
+- `total = sum(xs, start)` on `list<i64>`/`list<f64>` now initializes the drafted accumulator from the start expression instead of zero, requiring the start type to match the element type; single-argument behavior is unchanged.
+- Covered by drafted and gated `total_from` and `total_float` functions.
+
+### feat: draft Python list(reversed(list)) returns
+
+- Returning `list(reversed(xs))` for `list<i64>`/`list<str>` now drafts as a cloned list followed by `.reverse()`; argument and keyword variants stay skipped.
+- Covered by drafted and gated `flipped` and `flipped_names` functions.
+
+### feat: draft Python list(reversed()) assignments
+
+- `ys = list(reversed(xs))` and reassignment onto an existing local now draft as a cloned list followed by `.reverse()`, using a temporary when the target already exists; other call shapes stay skipped.
+- Covered by drafted and gated `flip_into` and `flip_rewrite` functions.
+
+### feat: include tool_version in doctor JSON
+
+- `blood-anything doctor --json` now emits the CLI's own `tool_version` alongside the Blood compiler `version`, so agent callers can record which blood-anything produced a state file.
+
+### feat: draft Python str.join calls
+
+- `sep.join(parts)` on a `list<str>` argument now drafts as `std.text.join(parts, sep)` returning `str`; keyword arguments and non-string-list arguments stay skipped.
+- Covered by drafted and gated `joined` and `joined_default` functions.
+
+### feat: draft Python dict.update(other) calls
+
+- `out.update(other)` where `other` is a map of the same type now drafts as a loop over `other.entries()`, inserting cloned keys (and cloned values for `str` maps); dict-literal updates and mismatched types keep prior behavior.
+- Covered by drafted and gated `merged` and `merged_names` functions.
+
+
 ## [0.2.17] - 2026-12-29
 
 ### improvement: draft Rust break and continue statements
@@ -921,7 +1048,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.18...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -941,3 +1068,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.15]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.15
 [0.2.16]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.16
 [0.2.17]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.17
+[0.2.18]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.18
