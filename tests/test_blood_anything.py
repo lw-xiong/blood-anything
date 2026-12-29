@@ -5932,6 +5932,18 @@ else:
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["skipped"]["app:later"], "async functions are not recorded")
 
+    def test_ci_check_detects_stale_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["ci", str(project), "--check"]), 1)
+                self.assertEqual(ba.main(["ci", str(project), "--write"]), 0)
+                self.assertEqual(ba.main(["ci", str(project), "--check"]), 0)
+            workflow = project / ".github/workflows/blood-anything.yml"
+            workflow.write_text("stale\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["ci", str(project), "--check"]), 1)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
