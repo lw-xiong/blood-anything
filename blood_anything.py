@@ -2375,6 +2375,8 @@ def cmd_transfuse(args):
             state["skipped"] = skipped
     else:
         state["skipped"].update(skipped)
+    if only and prepared == 0 and only not in state["units"]:
+        raise SystemExit(f"no recordable unit matched --only {only}")
     save_state(project, state)
     write_tests(project, state)
     print(f"prepared {prepared} units, {len(state['units'])} total recorded")
