@@ -488,6 +488,16 @@ def analyze_payload(project, adapter=None):
         "skipped": sum(1 for row in rows if row["status"] == "skipped"),
         "unrecorded": sum(1 for row in rows if row["status"] == "unrecorded"),
     }
+    if summary["stale"]:
+        next_step = f"blood-anything transfuse {project} --refresh"
+    elif summary["unrecorded"]:
+        next_step = f"blood-anything transfuse {project}"
+    elif summary["stubs"]:
+        next_step = f"blood-anything draft {project} && blood-anything gate {project}"
+    elif summary["total"] == 0:
+        next_step = f"blood-anything scan {project}"
+    else:
+        next_step = f"blood-anything gate {project}"
     return {
         "project": str(project),
         "tool_version": __version__,
@@ -495,6 +505,7 @@ def analyze_payload(project, adapter=None):
         "mode": (state or {}).get("mode"),
         "adapter": bool(adapter or (state or {}).get("adapter")),
         "summary": summary,
+        "next_step": next_step,
         "units": rows,
     }
 
