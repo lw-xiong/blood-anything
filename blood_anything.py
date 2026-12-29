@@ -5593,6 +5593,8 @@ def load_module(project, unit):
 
 
 def type_name(value):
+    if value is None:
+        return "option<unknown>"
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):
@@ -5605,7 +5607,7 @@ def type_name(value):
         if not value:
             return "list<unknown>"
         inner = type_name(value[0])
-        if inner is None or inner.startswith(("list<", "map<")):
+        if inner is None or inner in ("list<unknown>", "map<unknown>", "option<unknown>"):
             return None
         if any(type_name(item) != inner for item in value[1:]):
             return None
@@ -5613,18 +5615,24 @@ def type_name(value):
     if isinstance(value, dict):
         if not value:
             return "map<unknown>"
+        key_type = None
         inner = None
         for key, item in value.items():
-            if not isinstance(key, str) or not safe_str(key):
+            ktype = type_name(key)
+            if ktype not in ("str", "i64", "bool"):
                 return None
             itype = type_name(item)
-            if itype is None or itype.startswith(("list<", "map<")):
+            if itype is None or itype in ("list<unknown>", "map<unknown>", "option<unknown>"):
+                return None
+            if key_type is None:
+                key_type = ktype
+            elif ktype != key_type:
                 return None
             if inner is None:
                 inner = itype
             elif itype != inner:
                 return None
-        return f"map<str, {inner}>"
+        return f"map<{key_type}, {inner}>"
     if isinstance(value, tuple):
         if len(value) < 2:
             return None
@@ -5657,20 +5665,61 @@ def tuple_parts(btype):
     return None
 
 
-def map_inner(btype):
+def split_types(inner):
+    parts = []
+    depth = 0
+    start = 0
+    for index, ch in enumerate(inner):
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(inner[start:index].strip())
+            start = index + 1
+    parts.append(inner[start:].strip())
+    return parts
+
+
+def map_parts(btype):
     if not (isinstance(btype, str) and btype.startswith("map<") and btype.endswith(">")):
         return None
     inner = btype[4:-1]
-    if inner.startswith("str, "):
-        inner = inner[5:]
-    return inner
+    parts = split_types(inner)
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return "str", inner
+
+
+def map_inner(btype):
+    parts = map_parts(btype)
+    return parts[1] if parts else None
+
+
+def option_inner(btype):
+    if isinstance(btype, str) and btype.startswith("option<") and btype.endswith(">"):
+        return btype[7:-1]
+    return None
+
+
+def coerce_map_key(raw, key_type):
+    if key_type == "i64":
+        return int(raw)
+    if key_type == "bool":
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).lower() in ("true", "1")
+    return str(raw)
 
 
 def blood_type(btype):
     if btype.startswith("list<") and btype.endswith(">"):
         return f"Vec<{blood_type(btype[5:-1])}>"
+    if btype.startswith("option<") and btype.endswith(">"):
+        return f"Option<{blood_type(option_inner(btype))}>"
     if btype.startswith("map<"):
-        return f"Map<str, {blood_type(map_inner(btype))}>"
+        key_type, value_type = map_parts(btype)
+        return f"Map<{blood_type(key_type)}, {blood_type(value_type)}>"
     parts = tuple_parts(btype)
     if parts is not None:
         return "(" + ", ".join(blood_type(part) for part in parts) + ")"
@@ -5682,14 +5731,16 @@ def safe_str(value):
 
 
 def safe_value(value):
+    if value is None:
+        return True
     if isinstance(value, str):
         return safe_str(value)
     if isinstance(value, list):
-        return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
+        return all(safe_value(item) for item in value)
     if isinstance(value, dict):
-        return all(isinstance(key, str) and safe_str(key) and not isinstance(item, (list, dict, tuple)) and safe_value(item) for key, item in value.items())
+        return all(type_name(key) in ("str", "i64", "bool") and safe_value(item) for key, item in value.items())
     if isinstance(value, tuple):
-        return all(not isinstance(item, (list, dict, tuple)) and safe_value(item) for item in value)
+        return all(safe_value(item) for item in value)
     return type_name(value) is not None
 
 
@@ -5702,7 +5753,8 @@ def type_from_annotation(annotation):
     if origin in (typing.Union, types.UnionType):
         args = typing.get_args(annotation)
         if len(args) == 2 and type(None) in args:
-            return type_from_annotation(args[0] if args[1] is type(None) else args[1])
+            inner = type_from_annotation(args[0] if args[1] is type(None) else args[1])
+            return f"option<{inner}>" if inner else None
         return None
     if annotation is bool:
         return "bool"
@@ -5716,14 +5768,15 @@ def type_from_annotation(annotation):
         args = typing.get_args(annotation)
         if len(args) == 1:
             inner = type_from_annotation(args[0])
-            if inner and not inner.startswith(("list<", "map<")):
+            if inner:
                 return f"list<{inner}>"
     if typing.get_origin(annotation) in (dict, typing.Dict):
         args = typing.get_args(annotation)
-        if len(args) == 2 and args[0] is str:
+        if len(args) == 2:
+            key_type = type_from_annotation(args[0])
             inner = type_from_annotation(args[1])
-            if inner and not inner.startswith(("list<", "map<")):
-                return f"map<str, {inner}>"
+            if key_type in ("str", "i64", "bool") and inner:
+                return f"map<{key_type}, {inner}>"
     if typing.get_origin(annotation) is tuple:
         args = typing.get_args(annotation)
         if len(args) >= 2:
@@ -5734,27 +5787,40 @@ def type_from_annotation(annotation):
 
 
 def samples_for(btype):
+    if btype.startswith("option<") and btype.endswith(">"):
+        inner = option_inner(btype)
+        values = [None]
+        if inner != "unknown":
+            values.extend(samples_for(inner)[:3])
+        return values
     if btype.startswith("list<") and btype.endswith(">"):
         inner = btype[5:-1]
         if inner == "unknown":
             return [[]]
         base = samples_for(inner)
-        values = [[], [base[0]]]
-        if len(base) > 1:
-            values.append([base[1], base[0]])
-        if len(base) > 2:
-            values.append([base[2], base[1], base[0]])
+        nonempty = next((item for item in base if item is not None and item != [] and item != {}), base[0] if base else None)
+        allowed = [item for item in base if item is not None and item != [] and item != {}]
+        values = [[]]
+        if nonempty is not None:
+            values.append([nonempty])
+        if len(allowed) > 1:
+            values.append([allowed[1], allowed[0]])
+        if len(allowed) > 2:
+            values.append([allowed[2], allowed[1], allowed[0]])
         return values
     if btype.startswith("map<") and btype.endswith(">"):
-        inner = map_inner(btype)
+        key_type, inner = map_parts(btype)
         if inner == "unknown":
             return [{}]
-        base = samples_for(inner)
-        values = [{}, {"a": base[0]}]
-        if len(base) > 1:
-            values.append({"b": base[1], "a": base[0]})
-        if len(base) > 2:
-            values.append({"c": base[2], "a": base[1], "b": base[0]})
+        base = [item for item in samples_for(inner) if item is not None and item != [] and item != {}]
+        sample_keys = {"str": ["a", "b", "c"], "i64": [0, 1, -1], "bool": [False, True]}.get(key_type, [0, 1, -1])
+        values = [{}]
+        if base:
+            values.append({sample_keys[0]: base[0]})
+        if len(base) > 1 and len(sample_keys) > 1:
+            values.append({sample_keys[1]: base[1], sample_keys[0]: base[0]})
+        if len(base) > 2 and len(sample_keys) > 2:
+            values.append({sample_keys[2]: base[2], sample_keys[0]: base[1], sample_keys[1]: base[0]})
         return values
     parts = tuple_parts(btype)
     if parts is not None:
@@ -5786,9 +5852,29 @@ def blood_literal(value):
     return f'"{escaped}"'
 
 
+def blood_literal_typed(value, btype):
+    if isinstance(btype, str):
+        if btype.startswith("option<") and btype.endswith(">"):
+            inner = option_inner(btype)
+            if value is None:
+                return f"Option<{blood_type(inner)}>.None"
+            return f"Option<{blood_type(inner)}>.Some({blood_literal_typed(value, inner)})"
+        if btype.startswith("list<") and btype.endswith(">"):
+            inner = btype[5:-1]
+            return "[" + ", ".join(blood_literal_typed(item, inner) for item in value) + "]"
+        if tuple_parts(btype) is not None and isinstance(value, (list, tuple)):
+            parts = tuple_parts(btype)
+            return "(" + ", ".join(blood_literal_typed(item, part) for item, part in zip(value, parts)) + ")"
+    if value is None:
+        return "Option<i64>.None"
+    return blood_literal(value)
+
+
 def blood_default_literal(btype, value):
     if btype == "f64" and isinstance(value, int) and not isinstance(value, bool):
         return repr(float(value))
+    if isinstance(btype, str) and btype.startswith(("option<", "list<", "tuple<")):
+        return blood_literal_typed(value, btype)
     return blood_literal(value)
 
 
@@ -5914,12 +6000,12 @@ def record_unit(project, unit, extra, samples=True):
             t = type_name(arg)
             if index < len(fallback_types) and isinstance(fallback_types[index], str):
                 fb = fallback_types[index]
-                if t in ("list<unknown>", "map<unknown>") and fb.startswith(t.split("<")[0] + "<"):
+                if t in ("list<unknown>", "map<unknown>", "option<unknown>") and fb.startswith(t.split("<")[0] + "<"):
                     t = fb
                 elif tuple_parts(fb) is not None and isinstance(arg, list):
                     t = fb
             inferred.append(t)
-        if any(t is None or t in ("list<unknown>", "map<unknown>") for t in inferred):
+        if any(t is None or t in ("list<unknown>", "map<unknown>", "option<unknown>") for t in inferred):
             return None, "mixed argument types"
         if not all(safe_value(tuple(arg) if tuple_parts(t) is not None and isinstance(arg, list) else arg) for arg, t in zip(first, inferred)):
             return None, "unsupported values"
@@ -5947,8 +6033,12 @@ def record_unit(project, unit, extra, samples=True):
                     default = param.default
                     if default is inspect.Parameter.empty or not safe_value(default):
                         continue
-                    if index < len(choice) and type_name(default) == choice[index]:
-                        defaults.append((index, default))
+                    if index < len(choice):
+                        btype = choice[index]
+                        if type_name(default) == btype:
+                            defaults.append((index, default))
+                        elif btype.startswith("option<") and (default is None or type_name(default) == option_inner(btype)):
+                            defaults.append((index, default))
                 if defaults and combos:
                     extra_combos = []
                     for base in combos[:4]:
@@ -6031,6 +6121,11 @@ def record_unit(project, unit, extra, samples=True):
         if default is inspect.Parameter.empty or not safe_value(default):
             continue
         btype = arg_types[index]
+        if btype.startswith("option<"):
+            inner = option_inner(btype)
+            if default is None or type_name(default) == inner:
+                param_defaults[entry.name] = default
+            continue
         if btype not in ("i64", "f64", "str", "bool"):
             continue
         if type_name(default) == btype:
@@ -6046,6 +6141,8 @@ def record_unit(project, unit, extra, samples=True):
                 continue
             actual = type_name(record["args"][index])
             if actual != arg_types[index]:
+                if str(arg_types[index]).startswith("option<") and actual in ("option<unknown>", option_inner(str(arg_types[index]))):
+                    continue
                 if arg_types[index] == "f64" and actual == "i64":
                     record["args"][index] = float(record["args"][index])
                 elif str(arg_types[index]).startswith("list<") and actual == "list<unknown>":
@@ -6054,25 +6151,28 @@ def record_unit(project, unit, extra, samples=True):
                     continue
                 else:
                     return None, "mixed argument types"
-    unknown_results = ("list<unknown>", "map<unknown>")
-    explicit_types = {record["result_type"] for record in records if record["result_type"] not in unknown_results}
-    if explicit_types <= {"i64", "f64"} and "f64" in explicit_types:
-        for record in records:
-            if record["result_type"] == "i64":
-                record["result"] = float(record["result"])
-                record["result_type"] = "f64"
-        explicit_types = {"f64"}
-    if len(explicit_types) > 1:
-        return None, "mixed return types"
+    unknown_results = ("list<unknown>", "map<unknown>", "option<unknown>")
     annotated_return = type_from_annotation(return_annotation)
-    if explicit_types:
-        return_type = explicit_types.pop()
-        if any(record["result_type"] in unknown_results for record in records) and not return_type.startswith(("list<", "map<")):
-            return None, "mixed return types"
-    elif annotated_return and (annotated_return.startswith(("list<", "map<")) or tuple_parts(annotated_return) is not None):
+    explicit_types = {record["result_type"] for record in records if record["result_type"] not in unknown_results}
+    if annotated_return and annotated_return.startswith("option<"):
         return_type = annotated_return
     else:
-        return None, "no typed results"
+        if explicit_types <= {"i64", "f64"} and "f64" in explicit_types:
+            for record in records:
+                if record["result_type"] == "i64":
+                    record["result"] = float(record["result"])
+                    record["result_type"] = "f64"
+            explicit_types = {"f64"}
+        if len(explicit_types) > 1:
+            return None, "mixed return types"
+        if explicit_types:
+            return_type = explicit_types.pop()
+            if any(record["result_type"] in unknown_results for record in records) and not return_type.startswith(("list<", "map<")):
+                return None, "mixed return types"
+        elif annotated_return and (annotated_return.startswith(("list<", "map<")) or tuple_parts(annotated_return) is not None):
+            return_type = annotated_return
+        else:
+            return None, "no typed results"
     for record in records:
         record["result_type"] = return_type
     return {
@@ -6166,8 +6266,11 @@ def allocate_blood_fn(unit, state):
 def blood_zero(btype):
     if btype.startswith("list<") and btype.endswith(">"):
         return f"Vec.new<{blood_type(btype[5:-1])}>()"
+    if btype.startswith("option<") and btype.endswith(">"):
+        return f"Option<{blood_type(option_inner(btype))}>.None"
     if btype.startswith("map<") and btype.endswith(">"):
-        return f"Map.new<str, {blood_type(map_inner(btype))}>()"
+        key_type, value_type = map_parts(btype)
+        return f"Map.new<{blood_type(key_type)}, {blood_type(value_type)}>()"
     parts = tuple_parts(btype)
     if parts is not None:
         return "(" + ", ".join(blood_zero(part) for part in parts) + ")"
@@ -6191,14 +6294,17 @@ def map_setup(args, arg_types, prefix):
     values = []
     for position, (arg, btype) in enumerate(zip(args, arg_types)):
         if isinstance(btype, str) and btype.startswith("map<") and btype.endswith(">"):
-            inner = map_inner(btype)
+            key_type, value_type = map_parts(btype)
             variable = f"{prefix}_{position}"
-            lines.append(f"    let {variable} = Map.new<str, {blood_type(inner)}>()")
-            for map_key in sorted(arg.keys()):
-                lines.append(f"    {variable}.insert({blood_literal(map_key)}, {blood_literal(arg[map_key])})")
+            lines.append(f"    let {variable} = Map.new<{blood_type(key_type)}, {blood_type(value_type)}>()")
+            for raw_key in sorted(arg.keys(), key=lambda key: str(key)):
+                map_key = coerce_map_key(raw_key, key_type)
+                lines.append(f"    {variable}.insert({blood_literal_typed(map_key, key_type)}, {blood_literal_typed(arg[raw_key], value_type)})")
             values.append(variable)
         elif isinstance(btype, str) and tuple_parts(btype) is not None and isinstance(arg, list):
-            values.append("(" + ", ".join(blood_literal(item) for item in arg) + ")")
+            values.append(blood_literal_typed(arg, btype))
+        elif isinstance(btype, str) and btype.startswith(("option<", "list<")):
+            values.append(blood_literal_typed(arg, btype))
         else:
             values.append(blood_literal(arg))
     return lines, ", ".join(values)
@@ -6221,19 +6327,17 @@ def tests_for_entry(key, info):
             call = f"{fn}({args})"
         if map_result:
             variable = f"got_{index}"
+            key_type, value_type = map_parts(return_type)
             lines = [f"test {title} {{"] + setup
             lines.append(f"    let {variable} = {call}")
             lines.append(f"    assert {variable}.len() == {len(record['result'])}")
-            for map_key in sorted(record["result"].keys()):
-                lines.append(f"    assert {variable}.get({blood_literal(map_key)})? == {blood_literal(record['result'][map_key])}")
+            for raw_key in sorted(record["result"].keys(), key=lambda key: str(key)):
+                map_key = coerce_map_key(raw_key, key_type)
+                lines.append(f"    assert {variable}.get({blood_literal_typed(map_key, key_type)})? == {blood_literal_typed(record['result'][raw_key], value_type)}")
             lines.append("}")
             blocks.append("\n".join(lines))
         else:
-            parts = tuple_parts(return_type)
-            if parts is not None:
-                expected = "(" + ", ".join(blood_literal(item) for item in record["result"]) + ")"
-            else:
-                expected = blood_literal(record["result"])
+            expected = blood_literal_typed(record["result"], return_type)
             lines = [f"test {title} {{"] + setup + [f"    assert {call} == {expected}", "}"]
             blocks.append("\n".join(lines))
     for index, error in enumerate(info.get("errors", []), start=1):
@@ -6536,15 +6640,27 @@ def cmd_profile(args):
     return 0
 
 
+def heldout_key(key_type, rng):
+    if key_type == "i64":
+        return rng.randint(-1000, 1000)
+    if key_type == "bool":
+        return rng.choice([True, False])
+    return "".join(rng.choice(SAFE_CHARS) for _ in range(rng.randint(0, 6)))
+
+
 def heldout_value(btype, rng):
+    if btype.startswith("option<") and btype.endswith(">"):
+        if rng.random() < 0.25:
+            return None
+        return heldout_value(option_inner(btype), rng)
     if btype.startswith("list<") and btype.endswith(">"):
         inner = btype[5:-1]
         return [heldout_value(inner, rng) for _ in range(rng.randint(0, 4))]
     if btype.startswith("map<") and btype.endswith(">"):
-        inner = map_inner(btype)
+        key_type, inner = map_parts(btype)
         result = {}
         for _ in range(rng.randint(0, 3)):
-            key = "".join(rng.choice(SAFE_CHARS) for _ in range(rng.randint(0, 6)))
+            key = heldout_key(key_type, rng)
             result[key] = heldout_value(inner, rng)
         return result
     parts = tuple_parts(btype)
@@ -11967,6 +12083,10 @@ def c_like_body_to_js(body, byte_length=False):
 
 def draft_unit(project, info):
     backend = info.get("backend", "python")
+    for btype in info.get("arg_types") or []:
+        simple = isinstance(btype, str) and (btype in ("i64", "f64", "str", "bool") or (btype.startswith("list<") and btype.endswith(">") and btype[5:-1] in ("i64", "f64", "str", "bool")) or (btype.startswith("map<str, ") and btype.endswith(">") and btype[9:-1] in ("i64", "f64", "str", "bool")) or (tuple_parts(btype) is not None and all(part in ("i64", "f64", "str", "bool") for part in tuple_parts(btype))))
+        if not simple:
+            return None, "unsupported parameter type"
     if info.get("errors") and backend != "python":
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
