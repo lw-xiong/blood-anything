@@ -4240,6 +4240,13 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertTrue(payload["port"].endswith("blood/port.blood"))
 
+    def test_doctor_human_output_prints_tool_version(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ba.cmd_doctor(argparse.Namespace(json=False))
+        self.assertIn(rc, (0, 1))
+        self.assertIn(f"blood-anything: {ba.__version__}", buf.getvalue())
+
     def test_doctor_json_output(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
