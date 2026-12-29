@@ -3182,7 +3182,7 @@ def cmd_contracts(args):
         applied.append(key)
     port_path.write_text(port_text)
     if args.json:
-        print(json.dumps({"applied": applied, "skipped": skipped}, indent=2, sort_keys=True))
+        print(json.dumps({"applied": applied, "skipped": skipped, "tool_version": __version__}, indent=2, sort_keys=True))
     else:
         print(f"applied contracts to {len(applied)} units: {', '.join(applied) if applied else 'none'}")
         for key, reason in skipped.items():
