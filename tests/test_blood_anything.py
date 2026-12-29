@@ -6279,6 +6279,17 @@ else:
             self.assertGreaterEqual(payload["summary"]["findings"], 1)
             self.assertNotIn("findings", payload)
 
+    def test_obligations_filter_matches_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state_dir = project / ".blood-anything"
+            state_dir.mkdir()
+            (state_dir / "contracts.json").write_text(json.dumps({"app:clamp": {"requires": "x >= 0"}, "app:clamp2": {"ensures": "r >= 0"}}))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["obligations", str(project), "--filter", "clamp2", "--json"]), 0)
+            self.assertEqual([row["unit"] for row in json.loads(buf.getvalue())["obligations"]], ["app:clamp2"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
