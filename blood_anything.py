@@ -2674,9 +2674,13 @@ def cmd_bridge(args):
             skipped[key] = "signatures with needs or fails clauses are not bridged"
             continue
         bridge_lists = {"list<i64>": "i64", "list<f64>": "f64", "list<bool>": "bool"}
-        types = [info.get("return_type", "")] + list(info.get("arg_types") or [])
-        if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists for btype in types):
-            skipped[key] = "C ABI bridge supports i64, f64, bool, str, list<i64>, list<f64> and list<bool> only"
+        ret_type = info.get("return_type", "")
+        arg_type_list = list(info.get("arg_types") or [])
+        if ret_type not in BRIDGE_CTYPES and ret_type != "str" and ret_type not in bridge_lists:
+            skipped[key] = "C ABI bridge returns support i64, f64, bool, str, list<i64>, list<f64> and list<bool> only"
+            continue
+        if any(btype not in BRIDGE_CTYPES and btype != "str" and btype not in bridge_lists and btype != "list<str>" for btype in arg_type_list):
+            skipped[key] = "C ABI bridge arguments support i64, f64, bool, str, list<i64>, list<f64>, list<bool> and list<str> only"
             continue
         exported.append(info)
     artifact_dir = project / ".blood-anything"
@@ -2738,6 +2742,26 @@ def cmd_bridge(args):
                     f"    let v{index} = Vec.new<{elem}>()",
                     f"    for item{index} in p{index} {{",
                     f"        v{index}.push(item{index}.clone())",
+                    "    }",
+                ])
+                call_parts.append(f"v{index}")
+            elif btype == "list<str>":
+                blood_params.append(f"p{index}: [u8]")
+                blood_params.append(f"p{index}_lens: [u64]")
+                py_conversions.append(f'    {prefix}parts{index} = [part.encode("utf-8") if isinstance(part, str) else bytes(part) for part in {name}]')
+                py_conversions.append(f'    {prefix}data{index} = b"".join({prefix}parts{index})')
+                py_conversions.append(f"    {prefix}buffer{index} = (ctypes.c_uint8 * max(len({prefix}data{index}), 1))(*{prefix}data{index})")
+                py_conversions.append(f"    {prefix}lens{index} = (ctypes.c_uint64 * len({prefix}parts{index}))(*[len(part) for part in {prefix}parts{index}])")
+                py_call_args.extend([f"{prefix}buffer{index}", f"len({prefix}data{index})", f"{prefix}lens{index}", f"len({prefix}lens{index})"])
+                c_argtypes.extend(["ctypes.POINTER(ctypes.c_uint8)", "ctypes.c_size_t", "ctypes.POINTER(ctypes.c_uint64)", "ctypes.c_size_t"])
+                blood_setup.extend([
+                    f"    let v{index} = Vec.new<str>()",
+                    f"    let off{index} = 0",
+                    f"    for k{index} in 0..p{index}_lens.len() {{",
+                    f"        let n{index} = p{index}_lens[k{index}]",
+                    f'        let part{index} = try {{ std.text.from_utf8_slice(p{index}[off{index}..off{index} + n{index}])? }} catch {{ std.Malformed {{ .. }} => "" }}',
+                    f"        v{index}.push(part{index})",
+                    f"        off{index} = off{index} + n{index}",
                     "    }",
                 ])
                 call_parts.append(f"v{index}")
