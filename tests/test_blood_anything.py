@@ -8961,6 +8961,22 @@ else:
             up = json.loads(buf.getvalue())
             self.assertTrue(up["wasm"]["wasm32-wasi"]["ok"])
 
+    def test_integration_recipes_are_valid(self):
+        root_dir = Path(__file__).resolve().parent.parent
+        for name in ("vscode-tasks.json", "mcp.json"):
+            data = json.loads((root_dir / "examples/integrations" / name).read_text())
+            self.assertIsInstance(data, dict)
+        mcp = json.loads((root_dir / "examples/integrations/mcp.json").read_text())
+        self.assertEqual(mcp["mcpServers"]["blood-anything"]["args"], ["mcp"])
+        tasks = json.loads((root_dir / "examples/integrations/vscode-tasks.json").read_text())
+        commands = " ".join(task["command"] for task in tasks["tasks"])
+        self.assertIn("status", commands)
+        self.assertIn("--agent", commands)
+        self.assertIn("snippet", commands)
+        docs = (root_dir / "docs/integrations.md").read_text()
+        for term in ("status", "--agent", "snippet", "mcp"):
+            self.assertIn(term, docs)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

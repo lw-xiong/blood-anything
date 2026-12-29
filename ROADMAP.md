@@ -16,6 +16,6 @@ Blood Anything supports twelve built-in backends — Python, JavaScript, TypeScr
 - [x] WebAssembly target checks in `gate` and `upgrade` (`--wasm`, MCP `wasm`).
 - Package-manager distribution (PyPI, Homebrew, npm wrapper).
 - More built-in language backends where a reliable recording harness can be verified in CI.
-- Richer CI recipes and editor/agent integrations built on `status --agent`, `snippet` and MCP.
+- [x] Richer CI recipes and editor/agent integrations built on `status --agent`, `snippet` and MCP (`docs/integrations.md`, `examples/integrations/`).
 
 Have a use case that is not listed? Open an issue and describe the project.
