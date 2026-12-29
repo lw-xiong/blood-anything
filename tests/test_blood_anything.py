@@ -6258,6 +6258,16 @@ else:
             self.assertEqual(sorted(payload["units"]), ["app:add"])
             self.assertTrue(all(record["result_type"] == "i64" for record in payload["units"]["app:add"]["records"]))
 
+    def test_languages_ext_filter(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--ext", ".ts", "--json"]), 0)
+        self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["builtin"]], ["typescript"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["languages", "--ext", "py", "--json"]), 0)
+        self.assertEqual([row["name"] for row in json.loads(buf.getvalue())["builtin"]], ["python"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
