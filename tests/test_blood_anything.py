@@ -8846,6 +8846,54 @@ else:
                 self.assertFalse(bad)
                 self.assertIn("selftest ok", out)
 
+    @unittest.skipUnless(all(shutil.which(x) for x in ("rustc","javac","ruby","g++","lua","python3")), "language toolchains missing")
+    def test_math_trig_hypot_and_mcp_diff_history_cases_analyze_coverage_bleed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "pyapp.py").write_text("import math\n\ndef py_sin(x: float) -> float:\n    return math.sin(x)\n\ndef py_cos(x: float) -> float:\n    return math.cos(x)\n\ndef py_tan(x: float) -> float:\n    return math.tan(x)\n")
+            (project / "rsapp.rs").write_text("fn rs_recip(x: f64) -> f64 { x.recip() }\nfn rs_trunc(x: f64) -> f64 { x.trunc() }\nfn rs_fract(x: f64) -> f64 { x.fract() }\nfn rs_sin(x: f64) -> f64 { x.sin() }\nfn rs_cos(x: f64) -> f64 { x.cos() }\nfn rs_tan(x: f64) -> f64 { x.tan() }\n")
+            (project / "Japp.java").write_text("public class Japp {\n    public static double j_sgn(double x) { return Math.signum(x); }\n    public static double j_hyp(double x, double y) { return Math.hypot(x, y); }\n}\n")
+            (project / "rbapp.rb").write_text("def rb_sin(x)\n  Math.sin(x)\nend\ndef rb_cos(x)\n  Math.cos(x)\nend\ndef rb_tan(x)\n  Math.tan(x)\nend\ndef rb_hyp(x, y)\n  Math.hypot(x, y)\nend\n")
+            (project / "cppapp.cpp").write_text("#include <cmath>\ndouble cpp_sin(double x) { return std::sin(x); }\ndouble cpp_cos(double x) { return std::cos(x); }\ndouble cpp_tan(double x) { return std::tan(x); }\ndouble cpp_trunc(double x) { return std::trunc(x); }\ndouble cpp_hyp(double x, double y) { return std::hypot(x, y); }\ndouble cpp_fmax(double x, double y) { return std::fmax(x, y); }\ndouble cpp_fmin(double x, double y) { return std::fmin(x, y); }\n")
+            (project / "luaapp.lua").write_text("function lua_sin(x)\n    return math.sin(x)\nend\nfunction lua_cos(x)\n    return math.cos(x)\nend\nfunction lua_tan(x)\n    return math.tan(x)\nend\n")
+            (project / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(len(state["units"]), 26)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 26)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            diff_file = project / "diff.json"
+            out, bad = ba.mcp_tool_call("diff", {"project": str(project), "failures_out": str(diff_file)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(diff_file.exists())
+            hist = project / "hist.json"
+            out, bad = ba.mcp_tool_call("history", {"project": str(project), "out": str(hist)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(hist.exists())
+            cases = project / "cases.json"
+            out, bad = ba.mcp_tool_call("cases", {"project": str(project), "out": str(cases)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(cases.exists())
+            ana = project / "analyze.json"
+            out, bad = ba.mcp_tool_call("analyze", {"project": str(project), "include": "add", "sort": "key", "out": str(ana)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(ana.exists())
+            cov = project / "cov.json"
+            out, bad = ba.mcp_tool_call("coverage", {"project": str(project), "out": str(cov)}, project)
+            self.assertFalse(bad)
+            self.assertTrue(cov.exists())
+            bproj = project / "bleedproj"
+            bproj.mkdir()
+            (bproj / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            (bproj / "run.py").write_text("import calc\nprint(calc.add(1, 2))\n")
+            out, bad = ba.mcp_tool_call("bleed", {"project": str(bproj), "workload": ["python3", "run.py"]}, project)
+            self.assertFalse(bad)
+            self.assertIn("calc:add", out)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
