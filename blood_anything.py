@@ -3822,14 +3822,22 @@ def cmd_status(args):
     if not getattr(args, "json", False):
         for row in rows:
             print(f"{row['status']:7} {row['key']} ({row['cases']} cases, {row['errors']} errors, {row['return_type']})")
+    summary = {
+        "total": len(rows),
+        "ported": sum(1 for row in rows if row["status"] == "ported"),
+        "stub": sum(1 for row in rows if row["status"] == "stub"),
+        "missing": sum(1 for row in rows if row["status"] == "missing"),
+        "stale": sum(1 for row in rows if row["status"] == "stale"),
+    }
+    if getattr(args, "summary_only", False):
+        if getattr(args, "json", False):
+            print(json.dumps({"project": str(project), "tool_version": __version__, "summary": summary}, indent=2, sort_keys=True))
+        else:
+            print(f"status: {summary['total']} total, {summary['ported']} ported, {summary['stub']} stub, {summary['missing']} missing, {summary['stale']} stale")
+        if getattr(args, "strict", False) and any(row["status"] != "ported" for row in rows):
+            return 1
+        return 0
     if getattr(args, "json", False):
-        summary = {
-            "total": len(rows),
-            "ported": sum(1 for row in rows if row["status"] == "ported"),
-            "stub": sum(1 for row in rows if row["status"] == "stub"),
-            "missing": sum(1 for row in rows if row["status"] == "missing"),
-            "stale": sum(1 for row in rows if row["status"] == "stale"),
-        }
         print(json.dumps({
             "project": str(project),
             "tool_version": __version__,
@@ -8391,6 +8399,7 @@ def main(argv=None):
     status.add_argument("--unit", help="show only this unit key")
     status.add_argument("--sort", choices=["key", "status", "cases", "errors"], help="row sort order")
     status.add_argument("--stale-only", action="store_true", help="only show stale units")
+    status.add_argument("--summary-only", action="store_true", help="omit per-unit rows")
     status.add_argument("--json", action="store_true")
     context = sub.add_parser("context", help="print state as JSON for coding agents")
     context.add_argument("project")
