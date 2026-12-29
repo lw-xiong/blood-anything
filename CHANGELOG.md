@@ -6,6 +6,109 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.23] - 2026-12-29
+
+### feat: add audit command for migration health
+
+- `audit <project> [--json]` reports stale, unported, unrecorded and skipped findings plus missing gate history, exiting 1 when error-level findings exist.
+
+### feat: list contract obligations
+
+- `obligations <project> [--json]` lists `requires` and `ensures` clauses from `.blood-anything/contracts.json` per unit.
+
+### feat: add log command for migration events
+
+- `log <project> [--limit N] [--json]` prints recent migration events, starting with passing gate entries from state.
+
+### feat: sort map rows with --sort
+
+- `map --sort key|status|readiness|cases|errors` sorts JSON and human rows; numeric fields sort descending.
+
+### feat: filter map rows with errors
+
+- `map --errors` keeps only units that have recorded exception cases.
+
+### feat: filter map rows by minimum cases
+
+- `map --cases-min N` keeps only units with at least N recorded cases.
+
+### feat: filter status to one unit
+
+- `status --unit KEY` limits human and JSON output to that unit and errors on an unknown key.
+
+### feat: list unrecorded units with coverage --missing
+
+- `coverage --missing` prints unit keys discovered but not recorded, with JSON `{project, tool_version, missing}`.
+
+### feat: list skipped units with coverage --skipped
+
+- `coverage --skipped` prints skipped unit keys with reasons, or JSON `{project, tool_version, skipped}`.
+
+### feat: limit ranked units with next --limit
+
+- `next --limit N` includes at most N ranked units in JSON and human output.
+
+### feat: search cases with --search
+
+- `cases --search TEXT` keeps units whose key or recorded args/results contain TEXT (case-insensitive).
+
+### feat: export rules to a file
+
+- `rules --export PATH` writes the ordered rules list as JSON and adds `exported` to JSON output.
+
+### feat: import rules from a file
+
+- `rules --import PATH` merges a JSON list of strings into `.blood-anything/rules.json`, skipping duplicates and reporting `imported`.
+
+### feat: filter diff output to one unit
+
+- `diff --unit KEY` keeps only failures and diagnostics mentioning KEY and computes pass status from those matches.
+
+### feat: print compact diff summary with --summary
+
+- `diff --summary` prints pass status with failure and diagnostic counts instead of every failure line; JSON includes `summary`.
+
+### feat: filter analyze rows by status
+
+- `analyze --status STATUS` keeps only units with that computed status.
+
+### feat: filter analyze rows that are blocked
+
+- `analyze --blocked` keeps only units whose readiness is `blocked`.
+
+### feat: limit projects rows with --limit
+
+- `projects --limit N` keeps at most N rows after filtering and sorting.
+
+### feat: reverse gate history order
+
+- `history --reverse` lists entries newest first while keeping the same `--limit` window.
+
+### feat: omit units table from reports
+
+- `report --no-units` drops the per-unit table and removes the `units` key from JSON output while keeping summaries.
+
+### feat: customize report heading with --title
+
+- `report --title TEXT` sets the Markdown heading and adds a `title` field to JSON output.
+
+### feat: report host platform in doctor
+
+- `doctor` JSON includes `platform` (`sys.platform`) and human output prints a `platform:` line.
+
+### feat: add compact context summary
+
+- `context --summary` omits `units` and `skipped` from the JSON payload while keeping coverage, confidence, stale and gate fields.
+
+### feat: limit scan units with --limit
+
+- `scan --limit N` keeps at most N units and reflects the limit in the JSON summary.
+
+### feat: filter scan by language
+
+- `scan --language NAME` keeps only units from that language in human and JSON output.
+
+
 ## [0.2.22] - 2026-12-29
 
 ### fix: check string ports against non-ASCII text
@@ -1496,7 +1599,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.22...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.23...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1521,3 +1624,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.20]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.20
 [0.2.21]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.21
 [0.2.22]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.22
+[0.2.23]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.23
