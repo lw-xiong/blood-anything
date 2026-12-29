@@ -8509,6 +8509,8 @@ class PyTranslator:
             args = [self.expr(arg) for arg in node.args]
             if name in ("__lua_len", "__rust_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
+            if name == "__rust_is_empty" and len(args) == 1:
+                return f"({args[0][0]}.len() == 0u64)", "bool"
             if name == "len" and len(args) == 1:
                 parts = tuple_parts(args[0][1])
                 if parts is not None:
@@ -8618,6 +8620,8 @@ class PyTranslator:
                 if method in ("startswith", "endswith") and len(args) == 1 and args[0][1] == "str":
                     fn = "starts_with" if method == "startswith" else "ends_with"
                     return f"({recv_code}.{fn}({args[0][0]}))", "bool"
+                if method == "contains" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
+                    return f"std.text.contains({recv_code}, {args[0][0]})", "bool"
                 if method == "replace" and len(args) == 2 and all(a[1] == "str" for a in args):
                     return f"({recv_code}.replace({args[0][0]}, {args[1][0]}))", "str"
                 if method in ("removeprefix", "removesuffix") and len(args) == 1 and args[0][1] == "str" and not node.keywords:
@@ -10962,6 +10966,17 @@ class RustParser:
                         continue
                     mapped = {"trim": "strip", "trim_start": "lstrip", "trim_end": "rstrip", "to_uppercase": "upper", "to_lowercase": "lower"}[name]
                     node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=[], keywords=[])
+                    continue
+                if name == "is_empty" and self.peek()[1] == "(":
+                    values = self.args()
+                    if values:
+                        raise UnsupportedDraft("unsupported Rust is_empty arguments")
+                    node = ast.Call(func=ast.Name(id="__rust_is_empty", ctx=ast.Load()), args=[node], keywords=[])
+                    continue
+                if name in ("starts_with", "ends_with", "contains", "replace") and self.peek()[1] == "(":
+                    values = self.args()
+                    mapped = {"starts_with": "startswith", "ends_with": "endswith", "contains": "contains", "replace": "replace"}[name]
+                    node = ast.Call(func=ast.Attribute(value=node, attr=mapped, ctx=ast.Load()), args=values, keywords=[])
                     continue
                 raise UnsupportedDraft("unsupported Rust method")
             if self.accept("as"):
