@@ -8620,6 +8620,31 @@ else:
             self.assertFalse(bad)
             self.assertTrue(json.loads(out)["ok"])
 
+    @unittest.skipUnless(shutil.which("go") and shutil.which("javac"), "go/javac not installed")
+    def test_go_java_pow_and_mcp_bridge_report_coverage_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "math"\n\nfunc power(x float64) float64 { return math.Pow(x, 2.0) }\n')
+            (project / "App.java").write_text('public class App {\n    public static double power(double x, double y) { return Math.pow(x, y); }\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            out, bad = ba.mcp_tool_call("bridge", {"project": str(project), "timeout": 5}, project)
+            self.assertFalse(bad)
+            out, bad = ba.mcp_tool_call("report", {"project": str(project), "no_history": True, "title": "X"}, project)
+            self.assertFalse(bad)
+            payload = json.loads(out)
+            self.assertEqual(payload.get("title"), "X")
+            self.assertNotIn("gate_history", payload)
+            out, bad = ba.mcp_tool_call("coverage", {"project": str(project), "min_recorded": 99}, project)
+            self.assertTrue(bad)
+            out, bad = ba.mcp_tool_call("coverage", {"project": str(project), "min_recorded": 0}, project)
+            self.assertFalse(bad)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
