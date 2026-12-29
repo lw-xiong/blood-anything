@@ -4114,6 +4114,50 @@ class PyTranslator:
             self.types = saved_types
             self.declared = saved_declared
 
+    def dictcomp_return(self, node):
+        if len(node.generators) != 1:
+            raise UnsupportedDraft("only single-generator comprehensions are supported")
+        gen = node.generators[0]
+        if gen.is_async or not isinstance(gen.target, ast.Name):
+            raise UnsupportedDraft("unsupported comprehension target")
+        expected_inner = self.ret[9:-1]
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            bounds, target_type = self.iter_expr(gen.iter)
+            self.types[gen.target.id] = target_type
+            conditions = []
+            for condition in gen.ifs:
+                cond_code, cond_type = self.expr(condition)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("comprehension condition is not bool")
+                conditions.append(f"({cond_code})")
+            key_code, key_type = self.expr(node.key)
+            if key_type != "str":
+                raise UnsupportedDraft("map key must be str")
+            value_code, value_type = self.expr(node.value)
+            if value_type != expected_inner:
+                raise UnsupportedDraft("comprehension value type mismatch")
+            if isinstance(node.key, ast.Name) and key_type == "str":
+                key_code = f"{key_code}.clone()"
+            if expected_inner == "str" and isinstance(node.value, ast.Name):
+                value_code = f"{value_code}.clone()"
+            body = (
+                f"let comp_key = {key_code}\n"
+                f"    let comp_value = {value_code}\n"
+                f"    out.insert(comp_key, comp_value)"
+            )
+            if conditions:
+                body = f"if {' && '.join(conditions)} {{\n        {body}\n    }}"
+            return [
+                ("stmt", f"let out = Map.new<str, {blood_type(expected_inner)}>()"),
+                ("stmt", f"for {gen.target.id} in {bounds} {{\n    {body}\n}}"),
+                ("expr", "out"),
+            ]
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+
     def block(self, stmts, final=True):
         lines = []
         for index, stmt in enumerate(stmts):
@@ -4126,6 +4170,11 @@ class PyTranslator:
                     raise UnsupportedDraft("unsupported return placement")
                 if isinstance(stmt.value, ast.ListComp):
                     lines.extend(self.listcomp_return(stmt.value))
+                    return lines
+                if isinstance(stmt.value, ast.DictComp):
+                    if not (isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">")):
+                        raise UnsupportedDraft("return type mismatch")
+                    lines.extend(self.dictcomp_return(stmt.value))
                     return lines
                 if (
                     isinstance(stmt.value, ast.BinOp)
