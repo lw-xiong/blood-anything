@@ -1200,6 +1200,12 @@ def cmd_diff(args):
         "categories": report.get("categories", {}),
         "tests": tests,
     }
+    unit = getattr(args, "unit", None)
+    if unit:
+        payload["failures"] = [item for item in payload["failures"] if unit in str(item)]
+        payload["diagnostics"] = [item for item in payload["diagnostics"] if unit in str(item)]
+        payload["unit"] = unit
+        payload["passed"] = not payload["failures"] and not payload["diagnostics"]
     out = getattr(args, "failures_out", None)
     if out:
         out_path = Path(out)
@@ -8038,6 +8044,7 @@ def main(argv=None):
     diff.add_argument("project")
     diff.add_argument("--timeout", type=float, default=120)
     diff.add_argument("--failures-out", help="write failures and diagnostics JSON to this path")
+    diff.add_argument("--unit", help="only show failures and diagnostics containing this unit key")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
