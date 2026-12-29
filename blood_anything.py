@@ -839,6 +839,11 @@ def cmd_languages(args):
         payload["builtin"] = [row for row in payload["builtin"] if row["name"] == language]
         if not payload["builtin"] and language != "adapter":
             raise SystemExit(f"languages failed: unknown language {language}")
+    ext = getattr(args, "ext", None)
+    if ext:
+        ext = ext if ext.startswith(".") else "." + ext
+        payload = dict(payload)
+        payload["builtin"] = [row for row in payload["builtin"] if ext in row["extensions"]]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8329,6 +8334,7 @@ def main(argv=None):
     worth_it.add_argument("workload", nargs="*")
     languages = sub.add_parser("languages", help="list built-in backends and adapter support")
     languages.add_argument("--language", help="show only this language")
+    languages.add_argument("--ext", help="show languages with this file extension")
     languages.add_argument("--json", action="store_true")
     history = sub.add_parser("history", help="list passing gate history from state")
     history.add_argument("project")
