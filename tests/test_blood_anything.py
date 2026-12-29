@@ -1982,6 +1982,8 @@ class FeatureTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
             payload = ba.context_payload(project)
             self.assertEqual(payload["units"]["app:add"]["backend"], "python")
+            self.assertIn("compiler", payload)
+            self.assertIn("last_gate", payload)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["context", str(project)]), 0)
