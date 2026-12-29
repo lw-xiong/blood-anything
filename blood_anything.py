@@ -960,6 +960,11 @@ EXPLAIN_TOPICS = {
     "drift": ("Behavior drift", "`blood-anything drift <project>` re-asks the original for every stored input and reports result or exception changes since recording; exit code 1 means the original changed."),
     "coverage": ("Coverage", "`blood-anything coverage <project> --json` lists discovered units as recorded, skipped (with reason), or not_recorded, and `--fail-under N` turns low coverage into exit code 1."),
     "draft": ("Drafting", "`draft` translates a subset of Python, JavaScript, TypeScript, Go, Rust and C into Blood stubs; every drafted function still must pass gate. Use `--dry-run --json` to preview and `--only module:func` for one unit."),
+    "report": ("Reports", "`blood-anything report <project>` prints a Markdown migration report with summary counts, coverage, confidence, last gate and a unit status table; `--json` returns the payload and `--out PATH` writes it for CI artifacts."),
+    "ci": ("CI workflow", "`blood-anything ci <project> --write` writes `.github/workflows/blood-anything.yml` that installs Blood and the matching blood-anything tag, then runs `gate .`; existing files are kept unless `--force` is passed."),
+    "confidence": ("Confidence levels", "`confidence` reports `unverified` before any passing gate, `partial` when stubs, stale or unrecorded units remain, and `gated` when all discovered units are ported and a passing gate exists. It is evidence, not a proof of equivalence."),
+    "rules": ("Project rules", "`rules <project> --add \"<rule>\"` stores corrected behavior notes in `.blood-anything/rules.json`; rules appear in reports and are listed by `rules <project>`."),
+    "contract": ("Contract digest", "`contract <project>` hashes state, port, tests, recorded sources and adapter into a canonical manifest digest plus per-file SHA-256 values so two machines can confirm they share the same migration boundary."),
 }
 
 
