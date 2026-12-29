@@ -10,6 +10,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
 [![Blood 0.0.26](https://img.shields.io/badge/blood-0.0.26-c1121f)](https://github.com/anomalyco/blood)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/lw-xiong/blood-anything?utm_source=badge)
 [![GitHub stars](https://img.shields.io/github/stars/lw-xiong/blood-anything?color=c1121f)](https://github.com/lw-xiong/blood-anything/stargazers)
 
 [Install](#install) · [Modes](#two-modes) · [How it works](#how-it-works) · [Demo](#demo) · [FAQ](#faq) · [Credits](#credits) · [Docs](https://lw-xiong.github.io/blood-anything/)
@@ -218,6 +219,13 @@ Contributions are welcome: bug reports, docs fixes, new language backends, examp
 ```sh
 python3 -m unittest discover -s tests -v
 python3 blood_anything.py selftest
+```
+
+Performance benchmarks live in `benchmarks/` and run on every pull request with [CodSpeed](https://codspeed.io). To run them locally:
+
+```sh
+python3 -m pip install -r benchmarks/requirements.txt
+python3 -m pytest benchmarks
 ```
 
 ## FAQ
