@@ -2905,12 +2905,20 @@ def cmd_status(args):
         if not getattr(args, "json", False):
             print(f"{mark:7} {key} ({len(info.get('records', []))} cases, {len(info.get('errors', []))} errors, {info.get('return_type')})")
     if getattr(args, "json", False):
+        summary = {
+            "total": len(rows),
+            "ported": sum(1 for row in rows if row["status"] == "ported"),
+            "stub": sum(1 for row in rows if row["status"] == "stub"),
+            "missing": sum(1 for row in rows if row["status"] == "missing"),
+            "stale": sum(1 for row in rows if row["status"] == "stale"),
+        }
         print(json.dumps({
             "project": str(project),
             "tool_version": __version__,
             "backend_version": BLOOD_BACKEND_VERSION,
             "schema": state.get("schema"),
             "compiler": state.get("compiler"),
+            "summary": summary,
             "stale": sorted(stale),
             "skipped": dict(sorted((state.get("skipped") or {}).items())),
             "units": rows,
