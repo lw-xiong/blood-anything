@@ -740,6 +740,35 @@ def cmd_languages(args):
     return 0
 
 
+def history_payload(project, limit=10):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("history failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    history = list(state.get("gate_history") or [])
+    if not history and state.get("last_gate"):
+        history = [state["last_gate"]]
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "history": history[-limit:] if limit > 0 else history,
+    }
+
+
+def cmd_history(args):
+    project = Path(args.project).resolve()
+    payload = history_payload(project, getattr(args, "limit", 10))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not payload["history"]:
+        print("history: no passing gates recorded yet")
+        return 0
+    for entry in payload["history"]:
+        print(f"seed={entry.get('seed')} held_out={entry.get('held_out')} tool={entry.get('tool_version')} tests={entry.get('tests')}")
+    return 0
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7057,6 +7086,10 @@ def main(argv=None):
     worth_it.add_argument("workload", nargs="*")
     languages = sub.add_parser("languages", help="list built-in backends and adapter support")
     languages.add_argument("--json", action="store_true")
+    history = sub.add_parser("history", help="list passing gate history from state")
+    history.add_argument("project")
+    history.add_argument("--limit", type=int, default=10)
+    history.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7115,6 +7148,8 @@ def main(argv=None):
         return cmd_worth_it(args)
     if args.command == "languages":
         return cmd_languages(args)
+    if args.command == "history":
+        return cmd_history(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
