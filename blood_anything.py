@@ -759,6 +759,20 @@ def cmd_projects(args):
     if minimum_units is not None:
         payload = dict(payload)
         payload["projects"] = [row for row in payload["projects"] if row["units"] >= minimum_units]
+    if getattr(args, "summary", False):
+        rows = payload["projects"]
+        totals = {
+            "projects": len(rows),
+            "units": sum(row["units"] for row in rows),
+            "recorded": sum(row["recorded"] for row in rows),
+            "skipped": sum(row["skipped"] for row in rows),
+        }
+        summary_payload = {"folder": payload["folder"], "tool_version": __version__, "summary": totals}
+        if getattr(args, "json", False):
+            print(json.dumps(summary_payload, indent=2, sort_keys=True))
+        else:
+            print(f"projects: {totals['projects']} projects, {totals['units']} units, {totals['recorded']} recorded, {totals['skipped']} skipped")
+        return 0
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8521,6 +8535,7 @@ def main(argv=None):
     projects.add_argument("--limit", type=int, help="show at most this many projects")
     projects.add_argument("--language", help="keep projects containing this language")
     projects.add_argument("--min-units", type=int, help="keep projects with at least this many units")
+    projects.add_argument("--summary", action="store_true", help="show aggregate totals only")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
