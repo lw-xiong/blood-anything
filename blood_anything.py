@@ -752,6 +752,10 @@ def cmd_projects(args):
     if language:
         payload = dict(payload)
         payload["projects"] = [row for row in payload["projects"] if language in row["languages"]]
+    minimum_units = getattr(args, "min_units", None)
+    if minimum_units is not None:
+        payload = dict(payload)
+        payload["projects"] = [row for row in payload["projects"] if row["units"] >= minimum_units]
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -8138,6 +8142,7 @@ def main(argv=None):
     projects.add_argument("--sort", choices=["name", "units", "recorded", "confidence"], help="sort order")
     projects.add_argument("--limit", type=int, help="show at most this many projects")
     projects.add_argument("--language", help="keep projects containing this language")
+    projects.add_argument("--min-units", type=int, help="keep projects with at least this many units")
     projects.add_argument("--json", action="store_true")
     worth_it = sub.add_parser("worth-it", help="estimate the speedup ceiling before porting")
     worth_it.add_argument("project")
