@@ -679,8 +679,8 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript"])
-        self.assertIn("go", payload["adapter"]["draft_languages"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go"])
+        self.assertIn("rust", payload["adapter"]["draft_languages"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self.assertEqual(ba.main(["languages"]), 0)
@@ -6691,6 +6691,29 @@ else:
                 self.assertEqual(ba.main(["status", str(project), "--out", str(target)]), 0)
             self.assertEqual(json.loads(target.read_text())["summary"]["total"], 1)
 
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_builtin_transfuse_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func Sum(a, b int64) int64 {\n\treturn a + b\n}\n\n"
+                "func Clamp(value, low, high int64) int64 {\n\tif value < low {\n\t\treturn low\n\t}\n\tif value > high {\n\t\treturn high\n\t}\n\treturn value\n}\n"
+            )
+            self.assertEqual([u["key"] for u in ba.discover_go_units(project)], ["app:sum", "app:clamp"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(state["units"]["app:sum"]["backend"], "go")
+            self.assertGreaterEqual(state["units"]["app:sum"]["cases"], 2)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:sum"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -6910,7 +6933,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
