@@ -660,6 +660,22 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertIn("alpha", buf.getvalue())
             self.assertIn("beta", buf.getvalue())
 
+    def test_next_command_prints_next_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project), "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["tool_version"], ba.__version__)
+            self.assertIn("transfuse", payload["next_step"])
+            self.assertEqual(payload["top_unit"]["key"], "app:add")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["next", str(project)]), 0)
+            self.assertIn("next:", buf.getvalue())
+
     def test_explain_command_topics_and_errors(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
