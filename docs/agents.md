@@ -29,7 +29,7 @@ The generated `blood/AGENTS.md` carries the same loop inside every project. `blo
 - `blood-anything status <project>` lists each unit as ported, stale, stub, or missing; `--json` prints `{project, tool_version, backend_version, schema, compiler, stale, units}` with per-unit case and error counts.
 - `blood-anything mcp` serves `scan`, `ir`, `upgrade`, `bench`, `context`, `gate`, `status`, `coverage`, `draft`, `mutate`, `bridge`, `contracts` and `fuzz` as MCP tools over stdio; `bridge` accepts an optional `unit` key like the CLI.
 - `blood-anything setup <project> --write` installs the skill and `.mcp.json`.
-- `blood-anything doctor` prints the compiler version and available runtimes.
+- `blood-anything doctor` prints the compiler version and available runtimes; `--json` returns the same as structured `blood`, `version`, `python`, `node`, `cc` and `compiler` fields.
 - Errors are plain text on stderr and never wait for input. External commands time out via `--timeout`.
 
 ## Failure reasons
