@@ -7195,6 +7195,13 @@ def cmd_gate(args):
     return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json)
 
 
+def cmd_convert(args):
+    project = args.project
+    cmd_transfuse(argparse.Namespace(project=project, inputs=getattr(args, "inputs", None), adapter=getattr(args, "adapter", None), refresh=False, timeout=getattr(args, "timeout", 120), only=getattr(args, "only", None)))
+    cmd_draft(argparse.Namespace(project=project, json=False, dry_run=False, only=None, limit=None))
+    return cmd_gate(argparse.Namespace(project=project, timeout=getattr(args, "timeout", 120), held_out=getattr(args, "held_out", 8), seed=getattr(args, "seed", 0), json=False, history=False, limit=10))
+
+
 def cmd_status(args):
     project = Path(args.project).resolve()
     state = load_state(project)
@@ -12201,6 +12208,14 @@ def main(argv=None):
     bleed.add_argument("--timeout", type=float, default=60)
     bleed.add_argument("--json", action="store_true")
     bleed.add_argument("workload", nargs="*")
+    convert = sub.add_parser("convert", help="record, draft and gate a project in one command")
+    convert.add_argument("project")
+    convert.add_argument("--timeout", type=float, default=120)
+    convert.add_argument("--held-out", type=int, default=8)
+    convert.add_argument("--seed", type=int, default=0)
+    convert.add_argument("--inputs")
+    convert.add_argument("--adapter")
+    convert.add_argument("--only")
     transfuse = sub.add_parser("transfuse", aliases=["record"], help="port every function to Blood")
     transfuse.add_argument("project")
     transfuse.add_argument("--inputs")
@@ -12484,6 +12499,8 @@ def main(argv=None):
         return cmd_upgrade(args)
     if args.command == "bleed":
         return cmd_bleed(args)
+    if args.command == "convert":
+        return cmd_convert(args)
     if args.command in ("transfuse", "record"):
         return cmd_transfuse(args)
     if args.command in ("gate", "verify"):
