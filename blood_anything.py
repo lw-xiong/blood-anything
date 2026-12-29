@@ -1999,6 +1999,8 @@ def ruby_js_expr(expr):
     expr = re.sub(r"([A-Za-z_]\w*)\.negative\?", r"(\1 < 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.even\?", r"(\1 % 2 == 0)", expr)
     expr = re.sub(r"([A-Za-z_]\w*)\.odd\?", r"(\1 % 2 != 0)", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.first\b(?!\s*\()", r"\1[0]", expr)
+    expr = re.sub(r"([A-Za-z_]\w*)\.last\b(?!\s*\()", r"\1[(\1.length - 1)]", expr)
     return expr
 
 
@@ -4800,6 +4802,9 @@ def cmd_scan(args):
     language = getattr(args, "language", None)
     if language:
         units = [unit for unit in units if unit.get("language") == language]
+    sort_by = getattr(args, "sort", None)
+    if sort_by in ("key", "file", "language"):
+        units = sorted(units, key=lambda unit: (str(unit.get(sort_by) or ""), unit.get("key") or ""))
     if getattr(args, "async_only", False):
         units = [unit for unit in units if unit.get("async")]
     limit = getattr(args, "limit", None)
@@ -10910,6 +10915,8 @@ class GoParser:
                 args = self.args()
                 if name == "Itoa" and len(args) == 1:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=args, keywords=[])
+                if name == "FormatInt" and len(args) == 2 and isinstance(args[1], ast.Constant) and args[1].value == 10:
+                    return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
@@ -10924,7 +10931,7 @@ class GoParser:
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
-                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix", "Trim": "strip"}
+                binary = {"Contains": "contains", "HasPrefix": "startswith", "HasSuffix": "endswith", "TrimPrefix": "removeprefix", "TrimSuffix": "removesuffix", "Trim": "strip", "Count": "count"}
                 if name in binary and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "ReplaceAll" and len(args) == 3:
@@ -11307,7 +11314,7 @@ class RustParser:
             if tok in ("Vec", "String") and self.i + 1 < len(self.tokens) and self.tokens[self.i][1] == ":" and self.tokens[self.i + 1][1] == ":":
                 self.i += 2
                 _, member = self.next()
-                if tok == "Vec" and member == "new":
+                if tok == "Vec" and member in ("new", "default"):
                     self.expect("(")
                     self.expect(")")
                     return ast.List(elts=[], ctx=ast.Load())
@@ -11321,7 +11328,7 @@ class RustParser:
                     value = self.expression()
                     self.expect(")")
                     return value
-                if tok == "String" and member == "new":
+                if tok == "String" and member in ("new", "default"):
                     self.expect("(")
                     self.expect(")")
                     return ast.Constant(value="")
@@ -12684,6 +12691,7 @@ def main(argv=None):
     scan.add_argument("--summary", action="store_true", help="print counts by language instead of each unit")
     scan.add_argument("--limit", type=int, help="show at most this many units")
     scan.add_argument("--language", help="keep only units in this language")
+    scan.add_argument("--sort", choices=["key", "file", "language"], help="sort matching units before limiting")
     scan.add_argument("--async-only", action="store_true", help="keep only async functions")
     scan.add_argument("--files", action="store_true", help="show candidate counts per file")
     scan.add_argument("--out", help="write full scan JSON to this path")
