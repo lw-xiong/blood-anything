@@ -4810,9 +4810,11 @@ class GoParser:
         if pkind != "id" or post != name or not self.accept("++"):
             raise UnsupportedDraft("unsupported Go for post statement")
         expected_var = self.param_map.get(name, name)
-        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], ast.Lt) and isinstance(cond.left, ast.Name) and cond.left.id == expected_var):
+        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], (ast.Lt, ast.LtE)) and isinstance(cond.left, ast.Name) and cond.left.id == expected_var):
             raise UnsupportedDraft("unsupported Go for condition")
         stop = cond.comparators[0]
+        if isinstance(cond.ops[0], ast.LtE):
+            stop = ast.BinOp(left=stop, op=ast.Add(), right=ast.Constant(value=1))
         body = self.block()
         return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
 
