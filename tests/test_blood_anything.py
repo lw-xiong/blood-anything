@@ -5191,6 +5191,17 @@ class FeatureTests(unittest.TestCase):
         self.assertIn(rc, (0, 1))
         self.assertIn(f"blood-anything: {ba.__version__}", buf.getvalue())
 
+    def test_doctor_platform_field(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["doctor", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["platform"], sys.platform)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["doctor"]), 0)
+        self.assertIn("platform: " + sys.platform, buf.getvalue())
+
     def test_doctor_json_output(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
