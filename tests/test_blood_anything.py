@@ -1244,6 +1244,35 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:root", "app:scaled_floor"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_shadows_reassigned_scalar_parameters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def count_down(n: int) -> int:\n"
+                "    total = 0\n"
+                "    while n > 0:\n"
+                "        total += n\n"
+                "        n -= 1\n"
+                "    return total\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = ba.discover_units(project)[0]
+            infos, reasons = ba.record_python_units(project, [unit], {}, 30)
+            self.assertIn("app:count_down", infos, reasons)
+            ba.prepare(project, state, unit, infos["app:count_down"])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:count_down"])
+            self.assertIn("    let n = n\n", (project / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+            import ast
+            tree = ast.parse("def relabel(s: str) -> str:\n    s = s.strip()\n    return s\n")
+            translator = ba.PyTranslator({"s": "str", "__fn_name__": "relabel"}, "str")
+            with self.assertRaises(ba.UnsupportedDraft):
+                translator.translate(tree.body[0])
+
     def test_python_draft_translates_elif_chain_with_final_return(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
