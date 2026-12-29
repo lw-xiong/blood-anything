@@ -1367,6 +1367,18 @@ def cmd_diff(args):
         payload["known_matches"] = before - len(payload["failures"])
         if not payload["failures"] and not payload["diagnostics"]:
             payload["passed"] = True
+    prune_file = getattr(args, "prune_known_failures", None)
+    if prune_file:
+        try:
+            existing = json.loads(Path(prune_file).read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise SystemExit(f"diff failed: cannot read known failures {prune_file}: {error}")
+        if not isinstance(existing, list):
+            raise SystemExit("diff failed: known failures file must be a JSON list")
+        current = set(payload["failures"])
+        pruned = [item for item in existing if item in current]
+        Path(prune_file).write_text(json.dumps(pruned, indent=2) + "\n")
+        payload["pruned_known"] = len(existing) - len(pruned)
     write_known = getattr(args, "write_known_failures", None)
     if write_known:
         known_path = Path(write_known)
@@ -8560,6 +8572,7 @@ def main(argv=None):
     diff.add_argument("--category", help="only show diagnostics in this category")
     diff.add_argument("--write-known-failures", help="write current failures list as JSON to this path")
     diff.add_argument("--known-failures", help="ignore failures present in this JSON list")
+    diff.add_argument("--prune-known-failures", help="rewrite this known-failures file to only current failures")
     diff.add_argument("--json", action="store_true")
     rules = sub.add_parser("rules", help="list or add project behavior rules in .blood-anything/rules.json")
     rules.add_argument("project")
