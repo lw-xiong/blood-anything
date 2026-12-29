@@ -19,7 +19,9 @@ https://github.com/user-attachments/assets/92c53b70-9ff9-4110-96d5-97cc9335decf
 [![Blood 0.0.26](https://img.shields.io/badge/blood-0.0.26-c1121f)](https://github.com/anomalyco/blood)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/lw-xiong/blood-anything?utm_source=badge)
-[![GitHub stars](https://img.shields.io/github/stars/lw-xiong/blood-anything?color=c1121f)](https://github.com/lw-xiong/blood-anything/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/lw-xiong/blood-anything/total?label=downloads&color=c1121f)](https://github.com/lw-xiong/blood-anything/releases)
+[![Users](https://img.shields.io/github/stars/lw-xiong/blood-anything?label=users&color=c1121f)](https://github.com/lw-xiong/blood-anything/stargazers)
+[![Contributors](https://img.shields.io/github/contributors/lw-xiong/blood-anything?label=contributors&color=c1121f)](https://github.com/lw-xiong/blood-anything/graphs/contributors)
 
 [Install](#quick-start) · [Modes](#two-modes) · [Compare](#compared-with-other-tools) · [Docs](https://lw-xiong.github.io/blood-anything/) · [Reference](docs/reference.md)
 
