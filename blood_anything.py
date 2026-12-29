@@ -2388,7 +2388,7 @@ def cmd_bleed(args):
         unit = profile_hot(project, args.workload, timeout)
     if unit["key"] in state["units"] and not args.refresh and not args.inputs:
         if getattr(args, "json", False):
-            print(json.dumps({"key": unit["key"], "already_prepared": True}, indent=2, sort_keys=True))
+            print(json.dumps({"key": unit["key"], "already_prepared": True, "tool_version": __version__}, indent=2, sort_keys=True))
         else:
             print(f"{unit['key']} already prepared")
         return 0
@@ -2409,6 +2409,7 @@ def cmd_bleed(args):
             "errors": len(info.get("errors", [])),
             "skipped": info.get("skipped", 0),
             "port": str(project / "blood/port.blood"),
+            "tool_version": __version__,
             "tests": str(project / "blood/port_tests.blood"),
         }, indent=2, sort_keys=True))
         return 0
