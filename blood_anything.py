@@ -7787,6 +7787,13 @@ def audit_payload(project):
 def cmd_audit(args):
     project = Path(args.project).resolve()
     payload = audit_payload(project)
+    out = getattr(args, "out", None)
+    if out:
+        out_path = Path(out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        if not getattr(args, "json", False):
+            print(f"wrote audit: {out_path}")
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -7795,7 +7802,9 @@ def cmd_audit(args):
         for item in payload["findings"]:
             unit = item["unit"] or "-"
             print(f"{item['severity']:7} {item['code']:14} {unit:24} {item['detail']}")
-    return 1 if payload["summary"]["errors"] else 0
+    if payload["summary"]["errors"] or (getattr(args, "strict", False) and payload["summary"]["warnings"]):
+        return 1
+    return 0
 
 
 def obligations_payload(project):
@@ -8005,6 +8014,8 @@ def main(argv=None):
     ci.add_argument("--force", action="store_true")
     audit = sub.add_parser("audit", help="report findings for stale, unported, unrecorded or skipped units")
     audit.add_argument("project")
+    audit.add_argument("--strict", action="store_true", help="exit 1 when warnings are present too")
+    audit.add_argument("--out", help="write findings JSON to this path")
     audit.add_argument("--json", action="store_true")
     obligations = sub.add_parser("obligations", help="list contracts from .blood-anything/contracts.json")
     obligations.add_argument("project")
