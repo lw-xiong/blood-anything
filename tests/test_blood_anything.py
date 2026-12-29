@@ -8145,6 +8145,48 @@ else:
             self.assertEqual(ba.main(["explain", "languages"]), 0)
         self.assertIn("Supported languages", buf.getvalue())
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_to_owned_and_string_from_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text("fn owned(s: &str) -> String { s.to_owned() }\nfn greet(s: &str) -> String { String::from(s) }\nfn literal() -> String { String::from(\"hi\") }\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 3)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    @unittest.skipUnless(shutil.which("javac"), "javac not installed")
+    def test_java_integer_long_to_string_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "App.java").write_text('public class App {\n    public static String toStr(int x) { return Integer.toString(x); }\n    public static String toLongStr(long x) { return Long.toString(x); }\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    @unittest.skipUnless(shutil.which("go"), "go not installed")
+    def test_go_fmt_sprintf_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text('package app\n\nimport "fmt"\n\nfunc label(name string, n int) string { return fmt.Sprintf("%s=%d", name, n) }\nfunc pct() string { return fmt.Sprintf("100%%") }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(len(json.loads(buf.getvalue())["drafted"]), 2)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
