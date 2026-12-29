@@ -6174,6 +6174,17 @@ else:
             self.assertEqual(payload["failures"], [])
             self.assertGreater(payload["known_matches"], 0)
 
+    def test_confidence_units_includes_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["confidence", str(project), "--units", "--json"]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["units"][0]["key"], "app:add")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
