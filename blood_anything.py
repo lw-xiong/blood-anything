@@ -10949,7 +10949,7 @@ class RustParser:
                     self.accept(";")
                     return ast.AugAssign(target=ast.Name(id=expr.id, ctx=ast.Store()), op=op(), value=rhs)
         if self.accept(";"):
-            raise UnsupportedDraft("unsupported Rust statement")
+            return ast.Expr(value=expr)
         return ast.Return(value=expr)
 
     def for_statement(self):
@@ -11085,6 +11085,12 @@ class RustParser:
                     if values:
                         raise UnsupportedDraft("unsupported Rust iter arguments")
                     continue
+                if name == "push" and self.peek()[1] == "(":
+                    values = self.args()
+                    if len(values) != 1:
+                        raise UnsupportedDraft("unsupported Rust push arguments")
+                    node = ast.Call(func=ast.Attribute(value=node, attr="append", ctx=ast.Load()), args=values, keywords=[])
+                    continue
                 if name == "split_whitespace" and self.peek()[1] == "(":
                     values = self.args()
                     if values:
@@ -11130,6 +11136,10 @@ class RustParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
+            if tok == "Vec" and self.accept(":") and self.accept(":") and self.accept("new"):
+                self.expect("(")
+                self.expect(")")
+                return ast.List(elts=[], ctx=ast.Load())
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
