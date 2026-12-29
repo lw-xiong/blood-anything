@@ -8223,7 +8223,7 @@ MCP_TOOLS = [
     {"name": "analyze", "description": "Return a ranked migration plan as JSON: unit status, readiness, case/error counts, skipped reasons and summary counts.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "adapter": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "limit": {"type": "integer"}, "summary_only": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "profile", "description": "Profile a Python workload with cProfile and rank hot project functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
     {"name": "worth_it", "description": "Estimate the speedup ceiling if the hottest project function became free, compared with a target.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "workload": {"type": "array", "items": {"type": "string"}}, "target": {"type": "number"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project", "workload"]}},
-    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "no_units": {"type": "boolean"}, "no_history": {"type": "boolean"}, "title": {"type": "string"}}, "required": ["project"]}},
+    {"name": "report", "description": "Return a migration report as JSON: summary counts, coverage, last gate, skipped reasons and ranked unit rows.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "no_units": {"type": "boolean"}, "no_history": {"type": "boolean"}, "title": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "projects", "description": "List child projects in a folder with unit counts, languages, recorded/skipped counts and mode as JSON.", "inputSchema": {"type": "object", "properties": {"folder": {"type": "string"}, "filter": {"type": "string"}, "sort": {"type": "string"}, "limit": {"type": "integer"}, "language": {"type": "string"}, "min_units": {"type": "integer"}, "summary": {"type": "boolean"}}, "required": ["folder"]}},
     {"name": "ci", "description": "Return the GitHub Actions workflow that runs blood-anything gate, or write it into the project.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "write": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "languages", "description": "List built-in backends and adapter support as JSON.", "inputSchema": {"type": "object", "properties": {"check": {"type": "boolean"}}}},
@@ -8236,7 +8236,7 @@ MCP_TOOLS = [
     {"name": "next", "description": "Return the recommended next command and top-ranked unit from the analyze plan as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "map", "description": "Return every unit with status, readiness, Blood function name, location, counts and skipped reason as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "status": {"type": "string"}, "ready": {"type": "boolean"}, "open": {"type": "boolean"}, "search": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["project"]}},
     {"name": "diff", "description": "Replay recorded cases against the port and return pass status, failures and diagnostics as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "unit": {"type": "string"}, "category": {"type": "string"}, "summary": {"type": "boolean"}}, "required": ["project"]}},
-    {"name": "rules", "description": "List or add project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}}, "required": ["project"]}},
+    {"name": "rules", "description": "List, add, remove or clear project behavior rules stored in .blood-anything/rules.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "add": {"type": "string"}, "remove": {"type": "string"}, "clear": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "confidence", "description": "Return the evidence/confidence summary as JSON: level and counts of units, records, errors, coverage and passing gates.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "audit", "description": "Return migration health findings for stale, unported, unrecorded and skipped units.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
     {"name": "obligations", "description": "List requires and ensures clauses from contracts.json as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
@@ -8325,7 +8325,7 @@ def mcp_tool_call(name, arguments, cwd):
             workload = workload[1:]
         return capture_call(cmd_worth_it, argparse.Namespace(project=str(project), workload=workload, target=float(arguments.get("target", 1.5)), limit=int(arguments.get("limit", 5)), timeout=float(arguments.get("timeout", 60)), json=True))
     if name == "report":
-        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=None, language=arguments.get("language"), status=arguments.get("status"), no_units=bool(arguments.get("no_units", False)), no_history=bool(arguments.get("no_history", False)), title=arguments.get("title")))
+        return capture_call(cmd_report, argparse.Namespace(project=str(project), json=True, out=arguments.get("out"), language=arguments.get("language"), status=arguments.get("status"), no_units=bool(arguments.get("no_units", False)), no_history=bool(arguments.get("no_history", False)), title=arguments.get("title")))
     if name == "ci":
         return capture_call(cmd_ci, argparse.Namespace(project=str(project), write=bool(arguments.get("write", False)), force=bool(arguments.get("force", False))))
     if name == "setup":
@@ -8345,7 +8345,7 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "diff":
         return capture_call(cmd_diff, argparse.Namespace(project=str(project), timeout=float(arguments.get("timeout", 120)), unit=arguments.get("unit"), category=arguments.get("category"), summary=bool(arguments.get("summary", False)), json=True))
     if name == "rules":
-        return capture_call(cmd_rules, argparse.Namespace(project=str(project), add=arguments.get("add"), json=True))
+        return capture_call(cmd_rules, argparse.Namespace(project=str(project), add=arguments.get("add"), remove=arguments.get("remove"), clear=bool(arguments.get("clear", False)), json=True))
     if name == "confidence":
         return capture_call(cmd_confidence, argparse.Namespace(project=str(project), json=True))
     if name == "audit":
@@ -11619,7 +11619,11 @@ def c_like_body_to_js(body, byte_length=False):
     body = re.sub(r"\.stripTrailing\s*\(\s*\)", ".trimEnd()", body)
     body = re.sub(r"\.strip\s*\(\s*\)", ".trim()", body)
     body = re.sub(r"\bstd::(min|max)\s*\(", r"\1(", body)
-    body = re.sub(r"\bstd::abs\s*\(", "Math.abs(", body)
+    body = re.sub(r"\bstd::(?:abs|fabs)\s*\(", "Math.abs(", body)
+    body = re.sub(r"\bstd::sqrt\s*\(", "Math.sqrt(", body)
+    body = re.sub(r"\bstd::floor\s*\(\s*([A-Za-z_]\w*)\s*\)", r"float(Math.floor(\1))", body)
+    body = re.sub(r"\bstd::ceil\s*\(\s*([A-Za-z_]\w*)\s*\)", r"float(Math.ceil(\1))", body)
+    body = re.sub(r"\bstd::pow\s*\(", "Math.pow(", body)
     body = re.sub(r"\.contains\s*\(", ".includes(", body)
     body = re.sub(r"\.indexOf\s*\(", ".find(", body)
     body = re.sub(r"([A-Za-z_]\w*)\.equals\s*\(\s*([^()]*)\s*\)", r"(\1 == \2)", body)
