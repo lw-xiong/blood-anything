@@ -4732,6 +4732,7 @@ else:
             state["skipped"] = {"app:weird": "variadic parameters"}
             ba.save_state(project, state)
             payload = ba.coverage_payload(project)
+            self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(payload["discovered"], 1)
             self.assertEqual(payload["recorded_in_scan"], 1)
             self.assertEqual(payload["percent"], 100.0)
