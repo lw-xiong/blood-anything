@@ -6185,6 +6185,19 @@ else:
                 self.assertEqual(ba.main(["confidence", str(project), "--units", "--json"]), 0)
             self.assertEqual(json.loads(buf.getvalue())["units"][0]["key"], "app:add")
 
+    def test_map_open_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["map", str(project), "--open", "--json"]), 0)
+            rows = json.loads(buf.getvalue())["units"]
+            self.assertTrue(rows)
+            self.assertTrue(all(row["status"] != "ported" for row in rows))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
