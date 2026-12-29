@@ -4047,7 +4047,7 @@ class PyTranslator:
                     and stmt.value.func.id in ("min", "max")
                     and len(stmt.value.args) == 1
                     and not stmt.value.keywords
-                    and self.ret in ("i64", "f64")
+                    and self.ret in ("i64", "f64", "str")
                 ):
                     seq_code, seq_type = self.expr(stmt.value.args[0])
                     if isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">") and seq_type[5:-1] == self.ret:
@@ -4058,8 +4058,10 @@ class PyTranslator:
                         while item_var in self.types or item_var in self.params or item_var == best_var:
                             item_var += "_"
                         op = ">" if stmt.value.func.id == "max" else "<"
-                        lines.append(("stmt", f"let {best_var} = {seq_code}[0u64]"))
-                        lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    if {item_var} {op} {best_var} {{\n        {best_var} = {item_var}\n    }}\n}}"))
+                        first = f"{seq_code}[0u64].clone()" if self.ret == "str" else f"{seq_code}[0u64]"
+                        item_value = f"{item_var}.clone()" if self.ret == "str" else item_var
+                        lines.append(("stmt", f"let {best_var} = {first}"))
+                        lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    if {item_var} {op} {best_var} {{\n        {best_var} = {item_value}\n    }}\n}}"))
                         lines.append(("expr", best_var))
                         return lines
                 if (
