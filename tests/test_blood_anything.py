@@ -1105,6 +1105,40 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(report["drafted"]), ["app:count_pos", "app:sum_to"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_translates_break_and_continue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func FirstPos(xs []int64) int64 {\n"
+                "\ttotal := 0\n"
+                "\tfor _, x := range xs {\n"
+                "\t\tif x < 0 {\n"
+                "\t\t\tcontinue\n"
+                "\t\t}\n"
+                "\t\tif x > 100 {\n"
+                "\t\t\tbreak\n"
+                "\t\t}\n"
+                "\t\ttotal += x\n"
+                "\t}\n"
+                "\treturn total\n"
+                "}\n"
+            )
+            state = ba.new_state("transfuse")
+            unit = {"key": "app:first_pos", "module": "app", "func": "first_pos", "file": "app.go", "line": 0}
+            info = {"params": ["xs"], "arg_types": ["list<i64>"], "return_type": "i64", "records": [
+                {"args": [[]], "result": 0, "result_type": "i64"},
+                {"args": [[-5, 3, 9]], "result": 12, "result_type": "i64"},
+                {"args": [[1, 200, 4]], "result": 1, "result_type": "i64"},
+            ], "errors": [], "backend": "adapter"}
+            ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:first_pos"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_go_draft_translates_while_style_for_loops(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
