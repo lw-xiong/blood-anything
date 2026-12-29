@@ -3711,6 +3711,30 @@ class PyTranslator:
             return None
         call = stmt.value
         method = call.func.attr
+        if isinstance(call.func.value, ast.Name) and method == "update" and len(call.args) == 1 and not call.keywords:
+            name = call.func.value.id
+            map_type = self.types.get(name)
+            if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">") and isinstance(call.args[0], ast.Dict):
+                inner = map_type[9:-1]
+                entries = []
+                for key_node, value_node in zip(call.args[0].keys, call.args[0].values):
+                    if key_node is None:
+                        raise UnsupportedDraft("dict unpacking is unsupported")
+                    key_code, key_type = self.expr(key_node)
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    val_code, val_type = self.expr(value_node)
+                    if val_type != inner:
+                        raise UnsupportedDraft("map update value type mismatch")
+                    if not isinstance(key_node, ast.Constant):
+                        key_code = f"{key_code}.clone()"
+                    if inner == "str" and not isinstance(value_node, ast.Constant):
+                        val_code = f"{val_code}.clone()"
+                    entries.append(f"{name}.insert({key_code}, {val_code})")
+                if not entries:
+                    raise UnsupportedDraft("empty map update")
+                return "\n".join(entries)
+            return None
         if not isinstance(call.func.value, ast.Name) or method not in ("append", "extend", "clear", "reverse", "sort"):
             return None
         name = call.func.value.id
