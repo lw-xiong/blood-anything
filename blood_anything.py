@@ -4037,6 +4037,10 @@ def cmd_coverage(args):
     if minimum is not None and payload["recorded_in_scan"] < minimum:
         print(f"coverage failed: {payload['recorded_in_scan']} recorded units is below required {minimum}", file=sys.stderr)
         return 1
+    max_skipped = getattr(args, "max_skipped", None)
+    if max_skipped is not None and len(payload["skipped"]) > max_skipped:
+        print(f"coverage failed: {len(payload['skipped'])} skipped units exceeds allowed {max_skipped}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -8396,6 +8400,7 @@ def main(argv=None):
     coverage.add_argument("project")
     coverage.add_argument("--fail-under", type=float, default=None)
     coverage.add_argument("--min-recorded", type=int, default=None, help="exit 1 when fewer than this many discovered units are recorded")
+    coverage.add_argument("--max-skipped", type=int, default=None, help="exit 1 when more than this many units are skipped")
     coverage.add_argument("--stale", action="store_true", help="only show stale units")
     coverage.add_argument("--missing", action="store_true", help="only show unrecorded units")
     coverage.add_argument("--skipped", action="store_true", help="only show skipped units and reasons")
