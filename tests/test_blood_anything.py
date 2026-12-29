@@ -5625,6 +5625,22 @@ else:
                 self.assertEqual(ba.main(["coverage", str(project), "--missing", "--json"]), 0)
             self.assertIn("app:extra", json.loads(buf.getvalue())["missing"])
 
+    def test_coverage_skipped_lists_reasons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            state_path = project / ".blood-anything/state.json"
+            state = json.loads(state_path.read_text())
+            state["skipped"] = {"app:later": "async functions are not recorded"}
+            state_path.write_text(json.dumps(state))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["coverage", str(project), "--skipped", "--json"]), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["skipped"]["app:later"], "async functions are not recorded")
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
