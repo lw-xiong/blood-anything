@@ -5545,6 +5545,36 @@ def cmd_doctor(args):
             ts_supported = False
         typescript = "native type stripping available" if ts_supported else "needs Node 22.18+"
     cc = shutil.which("cc") or shutil.which("gcc")
+    cpp = shutil.which("g++") or shutil.which("clang++")
+    go = shutil.which("go")
+    rustc = shutil.which("rustc")
+    ruby = shutil.which("ruby")
+    bash = shutil.which("bash")
+    javac = shutil.which("javac")
+    java = shutil.which("java")
+
+    def probe_version(command, args=None):
+        if not command:
+            return None
+        try:
+            completed = subprocess.run([command] + list(args or ["--version"]), capture_output=True, text=True, timeout=10)
+            text = (completed.stdout or completed.stderr).strip().splitlines()
+            return text[0].strip() if text else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    toolchains = {
+        "python": {"path": sys.executable, "version": sys.version.split()[0]},
+        "javascript": {"path": node, "version": node_version},
+        "typescript": {"path": node, "version": node_version, "available": bool(typescript and "available" in typescript)},
+        "go": {"path": go, "version": probe_version(go, ["version"])},
+        "c": {"path": cc, "version": probe_version(cc)},
+        "cpp": {"path": cpp, "version": probe_version(cpp)},
+        "rust": {"path": rustc, "version": probe_version(rustc)},
+        "ruby": {"path": ruby, "version": probe_version(ruby, ["--version"])},
+        "java": {"path": javac, "runtime": java, "version": probe_version(javac, ["-version"])},
+        "bash": {"path": bash, "version": probe_version(bash, ["--version"])},
+    }
     git = shutil.which("git")
     git_version = None
     if git:
@@ -5567,6 +5597,7 @@ def cmd_doctor(args):
         "git": {"path": git, "version": git_version} if git else None,
         "cc": cc,
         "compiler": compiler,
+        "toolchains": toolchains,
     }
     out = getattr(args, "out", None)
     if out:
@@ -5590,6 +5621,13 @@ def cmd_doctor(args):
         print("node: not found (needed for JavaScript projects)")
     print(f"git: {git_version} ({git})" if git else "git: not found (optional)")
     print(f"cc: {cc}" if cc else "cc: not found (needed for C host bridge builds)")
+    for name, info in toolchains.items():
+        if name in ("python", "javascript", "typescript"):
+            continue
+        if info["path"]:
+            print(f"{name}: {info['path']} ({info.get('version') or 'version unknown'})")
+        else:
+            print(f"{name}: not found (built-in {name} backend unavailable)")
     if compiler["supported"]:
         print(f"compiler check: supported ({compiler['version']}, backend {compiler['backend']}, stdlib profile {compiler['stdlib_profile']})")
     else:
