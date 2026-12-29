@@ -5082,6 +5082,30 @@ class GoParser:
             body = self.block()
             target = self.param_map.get(var, var)
             return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=iter_expr, body=body)
+        if kind == "id" and first != "_":
+            save = self.i
+            self.next()
+            if self.accept(","):
+                kind2, var = self.next()
+                if kind2 == "id" and self.accept(":=") and self.accept("range"):
+                    iter_expr = self.expression()
+                    body = self.block()
+                    target = ast.Tuple(elts=[
+                        ast.Name(id=self.param_map.get(first, first), ctx=ast.Store()),
+                        ast.Name(id=self.param_map.get(var, var), ctx=ast.Store()),
+                    ], ctx=ast.Store())
+                    return ast.For(target=target, iter=ast.Call(func=ast.Name(id="enumerate", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
+                self.i = save
+            elif self.accept(":="):
+                if self.accept("range"):
+                    iter_expr = self.expression()
+                    body = self.block()
+                    target = self.param_map.get(first, first)
+                    length = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[iter_expr], keywords=[])
+                    return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[length], keywords=[]), body=body)
+                self.i = save
+            else:
+                self.i = save
         kind, name = self.next()
         if kind != "id":
             raise UnsupportedDraft("unsupported Go for loop")
