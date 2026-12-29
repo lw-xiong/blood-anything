@@ -11452,6 +11452,7 @@ SNIPPET_ALIASES = {
     "pl": "perl",
     "rs": "rust",
     "sh": "bash",
+    "c++": "cpp",
 }
 SNIPPET_LANGUAGES = sorted(set(SNIPPET_FILES) | set(SNIPPET_ALIASES))
 
