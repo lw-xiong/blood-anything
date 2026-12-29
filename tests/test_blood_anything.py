@@ -60,7 +60,9 @@ class JavaScriptTests(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
-            self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:tag"])
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["drafted"], ["app:tag"])
+            self.assertEqual(payload["tool_version"], ba.__version__)
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
     def test_js_records_and_gates_lists(self):
