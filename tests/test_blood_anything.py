@@ -5193,6 +5193,18 @@ else:
             self.assertEqual(payload["percent"], 100.0)
             self.assertTrue(result["result"]["isError"])
 
+    def test_mcp_diff_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n")
+            text, failed = ba.mcp_tool_call("diff", {"project": str(project)}, project)
+            self.assertFalse(failed)
+            payload = json.loads(text)
+            self.assertTrue(payload["passed"])
+
     def test_mcp_map_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
