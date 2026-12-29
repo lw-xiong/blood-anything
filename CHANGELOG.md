@@ -6,6 +6,113 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-29
+
+### feat: add drift command to detect changed original behavior
+
+- `blood-anything drift <project> [--json]` re-records every stored case input against the live original and reports per-unit result/error differences, summary counts, stale sources and exits 1 when behavior changed.
+
+### feat: add cases command for recorded evidence
+
+- `blood-anything cases <project> [--unit KEY] [--show] [--json]` lists each unit's recorded and error counts, result types and optionally every recorded args/result/error row from state.
+
+### feat: add contract command for cross-machine SHA-256 digest
+
+- `blood-anything contract <project> [--json]` computes SHA-256 hashes of state, port, tests, recorded source files and adapter, then emits a canonical manifest digest plus per-file hashes for verifying a migration boundary across machines.
+
+### feat: add explain command for offline migration guidance
+
+- `blood-anything explain [topic] [--json]` lists or prints concise offline guidance for common failure/porting topics (stale recordings, unported units, failing tests, ownership, types, exceptions, held-out inputs, drift, coverage, drafting); unknown topics exit 1.
+
+### feat: add next command for the next migration step
+
+- `blood-anything next <project> [--json]` reuses the analyze plan to print the recommended next command plus the top-ranked unit and summary counts.
+
+### feat: add map command for unit overview
+
+- `blood-anything map <project> [--json]` lists every discovered unit with status, readiness, Blood function name, file location, recorded/error counts and skipped reason.
+
+### feat: add diff command for recorded-case replay
+
+- `blood-anything diff <project> [--json]` replays only recorded cases against the port, reports failures and diagnostics, exits 1 on differences and restores the original state file so gate history is not changed.
+
+### feat: add rules command for project behavior notes
+
+- `blood-anything rules <project> [--add TEXT] [--json]` stores corrected-behavior rules in `.blood-anything/rules.json`, deduplicating entries and listing them in order.
+
+### feat: add confidence command for evidence summary
+
+- `blood-anything confidence <project> [--json]` reports a level (`unverified`, `partial`, `gated`) plus evidence counts: ported/stub/stale/unrecorded/skipped units, records, errors, coverage percent, passing gates and last gate.
+
+### feat: expose drift through the MCP server
+
+- The MCP server now advertises a `drift` tool returning the same behavior-change JSON as `blood-anything drift --json`.
+
+### feat: expose cases through the MCP server
+
+- The MCP server now advertises a `cases` tool returning recorded/error rows and counts as JSON, with an optional `unit` filter.
+
+### feat: expose contract through the MCP server
+
+- The MCP server now advertises a `contract` tool returning the SHA-256 manifest digest and per-file hashes as JSON.
+
+### feat: expose explain through the MCP server
+
+- The MCP server now advertises an `explain` tool returning offline topic guidance or the sorted topic list when no topic is given.
+
+### feat: expose next through the MCP server
+
+- The MCP server now advertises a `next` tool returning the recommended next command, summary counts and top-ranked unit as JSON.
+
+### feat: expose map through the MCP server
+
+- The MCP server now advertises a `map` tool returning every unit with status, readiness, Blood function name, location, case/error counts and skipped reason as JSON.
+
+### feat: expose diff through the MCP server
+
+- The MCP server now advertises a `diff` tool replaying recorded cases against the port and returning pass status, failures, diagnostics and categories as JSON.
+
+### feat: expose rules through the MCP server
+
+- The MCP server now advertises a `rules` tool to list or add project behavior rules in `.blood-anything/rules.json`.
+
+### feat: expose confidence through the MCP server
+
+- The MCP server now advertises a `confidence` tool returning the evidence/confidence JSON summary for a project.
+
+### feat: add gate --history flag
+
+- `blood-anything gate <project> --history [--json]` prints passing gate history from state (same payload as `history`) instead of running the gate.
+
+### feat: include confidence and rules in report
+
+- `report` payload now includes `confidence` (unverified/partial/gated) and `rules` from `.blood-anything/rules.json`; Markdown reports print a Confidence line.
+
+### feat: include confidence level in projects rows
+
+- Each `projects` row now includes `confidence` (`unverified`/`partial`/`gated`) when the child has saved state, otherwise `null`.
+
+### feat: expand explain topics for workflow commands
+
+- `explain` now also documents `report`, `ci`, `confidence`, `rules` and `contract`, including confidence levels and contract digest usage.
+
+### feat: include confidence and rules in context payload
+
+- `context` JSON now includes `confidence` and `rules` from the project state/rules file alongside units, coverage, skipped and gate data.
+
+### feat: include stale units in coverage payload
+
+- `coverage` JSON now includes a `stale` list of units whose recorded source hashes no longer match current files.
+
+### feat: report git availability in doctor
+
+- `blood-anything doctor` now includes `git` (`path` and `version`, or `null`) in JSON and prints the git version in human output.
+
+### fix: load Python sources fresh in the recorder
+
+- Python recordings now compile the module source directly instead of using Python bytecode cache, so rapid same-size edits in the same second are observed by `transfuse` and `drift`.
+
+
 ## [0.2.20] - 2026-12-29
 
 ### feat: add analyze migration plan command
@@ -1273,7 +1380,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.2.21...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -1296,3 +1403,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.18]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.18
 [0.2.19]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.19
 [0.2.20]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.20
+[0.2.21]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.21
