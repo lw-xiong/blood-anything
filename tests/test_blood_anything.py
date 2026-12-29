@@ -3075,6 +3075,35 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_lines", "app:lines_of"])
             self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
 
+    def test_python_draft_translates_string_split_maxsplit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def head_two(text: str) -> list[str]:\n"
+                "    return text.split(\",\", 1)\n\n"
+                "def unlimited(text: str) -> list[str]:\n"
+                "    return text.split(\",\", -1)\n\n"
+                "def limited(text: str, n: int) -> list[str]:\n"
+                "    return text.split(\",\", n)\n"
+            )
+            state = ba.new_state("transfuse")
+            units = ba.discover_units(project)
+            extra = {
+                "app:head_two": [["a,b,c"], ["a"], [""]],
+                "app:unlimited": [["a,b,c"], ["a"], [""]],
+                "app:limited": [["a,b,c", 1], ["a,b,c", 0], ["a,b,c", -1]],
+            }
+            infos, reasons = ba.record_python_units(project, units, extra, 30)
+            self.assertEqual(sorted(infos), ["app:head_two", "app:limited", "app:unlimited"], reasons)
+            for unit in units:
+                ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:head_two", "app:limited", "app:unlimited"])
+            self.assertEqual(ba.run_gate(project, state, held_out=4, seed=1), 0)
+
     def test_python_draft_translates_string_split(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
