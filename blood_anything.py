@@ -584,6 +584,15 @@ def cmd_ci(args):
     project = Path(args.project).resolve()
     text = ci_workflow_text()
     target = project / ".github/workflows/blood-anything.yml"
+    if getattr(args, "check", False):
+        if not target.exists():
+            print(f"ci check failed: {target} missing")
+            return 1
+        if target.read_text() != text:
+            print(f"ci check failed: {target} differs from current template")
+            return 1
+        print(f"ci check: {target} is current")
+        return 0
     if not getattr(args, "write", False):
         sys.stdout.write(text)
         return 0
@@ -8057,6 +8066,7 @@ def main(argv=None):
     ci.add_argument("project")
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
+    ci.add_argument("--check", action="store_true", help="exit 1 when the workflow file is missing or differs")
     verifier = sub.add_parser("verifier", help="verify state, port and test integrity")
     verifier.add_argument("project")
     verifier.add_argument("--json", action="store_true")
