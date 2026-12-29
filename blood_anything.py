@@ -9234,6 +9234,29 @@ class PyTranslator:
                 f"    {target} = {target} + {step}i64\n"
                 f"}}"
             )
+        if (
+            isinstance(stmt.target, ast.Name)
+            and isinstance(stmt.iter, ast.Call)
+            and isinstance(stmt.iter.func, ast.Name)
+            and stmt.iter.func.id == "__go_keys"
+            and len(stmt.iter.args) == 1
+            and not stmt.iter.keywords
+        ):
+            source = stmt.iter.args[0]
+            map_code, map_type = self.expr(source)
+            if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
+                target = stmt.target.id
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                try:
+                    self.types[target] = "str"
+                    body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                return f"for {target} in {map_code}.keys() {{\n{body}\n}}"
+            synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[source], keywords=[])], keywords=[]), body=stmt.body)
+            return self.for_text(synthetic)
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
         target = stmt.target.id
@@ -10430,8 +10453,7 @@ class GoParser:
                     iter_expr = self.expression()
                     body = self.block()
                     target = self.param_map.get(first, first)
-                    length = ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[iter_expr], keywords=[])
-                    return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[length], keywords=[]), body=body)
+                    return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="__go_keys", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
                 self.i = save
             else:
                 self.i = save
