@@ -7892,6 +7892,53 @@ def cmd_log(args):
     return 0
 
 
+def verifier_payload(project):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("verifier failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    findings = []
+    if state.get("schema") != SCHEMA:
+        findings.append({"severity": "error", "code": "schema", "unit": None, "detail": f"state schema {state.get('schema')} != {SCHEMA}"})
+    seen = {}
+    for key, info in sorted(state.get("units", {}).items()):
+        fn = info.get("blood_fn")
+        if not fn:
+            findings.append({"severity": "error", "code": "blood_fn", "unit": key, "detail": "missing blood_fn"})
+        elif fn in seen:
+            findings.append({"severity": "error", "code": "duplicate_blood_fn", "unit": key, "detail": f"duplicates {seen[fn]}"})
+        else:
+            seen[fn] = key
+        args = info.get("arg_types") or []
+        params = info.get("params") or []
+        if len(args) != len(params):
+            findings.append({"severity": "error", "code": "arg_types", "unit": key, "detail": f"{len(args)} types for {len(params)} params"})
+        if not info.get("records") and not info.get("errors"):
+            findings.append({"severity": "warning", "code": "no_cases", "unit": key, "detail": "no recorded cases"})
+    if state.get("units"):
+        if not (project / "blood/port.blood").exists():
+            findings.append({"severity": "error", "code": "port", "unit": None, "detail": "blood/port.blood missing"})
+        if not (project / "blood/port_tests.blood").exists():
+            findings.append({"severity": "warning", "code": "tests", "unit": None, "detail": "blood/port_tests.blood missing"})
+    errors = sum(1 for item in findings if item["severity"] == "error")
+    warnings = sum(1 for item in findings if item["severity"] == "warning")
+    return {"project": str(project), "tool_version": __version__, "ok": errors == 0, "summary": {"errors": errors, "warnings": warnings}, "findings": findings}
+
+
+def cmd_verifier(args):
+    project = Path(args.project).resolve()
+    payload = verifier_payload(project)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        summary = payload["summary"]
+        print(f"verifier: {'ok' if payload['ok'] else 'failed'} ({summary['errors']} errors, {summary['warnings']} warnings)")
+        for item in payload["findings"]:
+            unit = item["unit"] or "-"
+            print(f"{item['severity']:7} {item['code']:16} {unit:28} {item['detail']}")
+    return 0 if payload["ok"] else 1
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -8010,6 +8057,9 @@ def main(argv=None):
     ci.add_argument("project")
     ci.add_argument("--write", action="store_true")
     ci.add_argument("--force", action="store_true")
+    verifier = sub.add_parser("verifier", help="verify state, port and test integrity")
+    verifier.add_argument("project")
+    verifier.add_argument("--json", action="store_true")
     audit = sub.add_parser("audit", help="report findings for stale, unported, unrecorded or skipped units")
     audit.add_argument("project")
     audit.add_argument("--strict", action="store_true", help="exit 1 when warnings are present too")
@@ -8158,6 +8208,8 @@ def main(argv=None):
         return cmd_profile(args)
     if args.command == "ci":
         return cmd_ci(args)
+    if args.command == "verifier":
+        return cmd_verifier(args)
     if args.command == "audit":
         return cmd_audit(args)
     if args.command == "obligations":
