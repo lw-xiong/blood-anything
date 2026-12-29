@@ -204,3 +204,5 @@ MCP option parity: explain(search,count), context(unit,summary,out), obligations
 Java drafts `Math.floor`/`ceil`; MCP `map` accepts sort/errors/cases_min/summary/out; MCP `rules` accepts export/import/has/count.
 
 Lua drafts `string.rep`; Rust drafts `x.powi(literal)`; MCP adds `bundle`, `selftest`, and `setup` check.
+
+MCP parity: diff known-failure options, history/cases/analyze/coverage out and filters, and bleed tool. Math drafts: Rust recip/trunc/fract/trig, Java signum/hypot, Ruby trig/hypot, C++ trig/trunc/hypot/fmin/fmax, Lua trig, Python math trig.
