@@ -1,0 +1,16 @@
+{
+  "name": "blood-anything",
+  "version": "0.2.37",
+  "description": "Node wrapper for the blood-anything CLI (installed via pip).",
+  "license": "MIT",
+  "bin": {
+    "blood-anything": "bin/blood-anything.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=16"
+  }
+}

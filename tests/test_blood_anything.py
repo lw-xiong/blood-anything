@@ -9018,6 +9018,23 @@ else:
             self.assertEqual(go_run.returncode, 0, go_run.stderr)
             self.assertEqual(go_run.stdout.strip(), "5 3")
 
+    def test_packaging_manifests_and_npm_wrapper(self):
+        root_dir = Path(__file__).resolve().parent.parent
+        package = json.loads((root_dir / "packaging/npm/package.json").read_text())
+        self.assertEqual(package["bin"]["blood-anything"], "bin/blood-anything.js")
+        self.assertTrue((root_dir / "packaging/npm" / package["bin"]["blood-anything"]).exists())
+        workflow = (root_dir / ".github/workflows/publish.yml").read_text()
+        self.assertIn("pypi-publish", workflow)
+        formula = (root_dir / "packaging/homebrew/blood-anything.rb").read_text()
+        self.assertIn("class BloodAnything < Formula", formula)
+        self.assertIn("sha256", formula)
+        node = shutil.which("node")
+        if node:
+            env = dict(__import__("os").environ, PYTHONPATH=str(root_dir), BLOOD_ANYTHING_PYTHON=sys.executable)
+            run = subprocess.run([node, str(root_dir / "packaging/npm/bin/blood-anything.js"), "--version"], cwd=root_dir, capture_output=True, text=True, env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("blood-anything 0.2.37", run.stdout)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
