@@ -7505,6 +7505,7 @@ else:
             self.assertEqual(len(lines), 1)
             payload = json.loads(lines[0])
             self.assertEqual(payload["summary"]["total"], 1)
+            self.assertEqual(payload["summary"]["by_language"], {"python": 1})
             self.assertEqual(payload["unported"], ["calc:add"])
             self.assertTrue(payload["next"].startswith("blood-anything draft"))
             self.assertTrue(payload["paths"]["port"].endswith("blood/port.blood"))
