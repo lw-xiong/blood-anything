@@ -782,6 +782,77 @@ def cmd_history(args):
     return 0
 
 
+def drift_payload(project, timeout=60):
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        raise SystemExit("drift failed: missing .blood-anything/state.json; run transfuse first")
+    state = load_state(project)
+    extra = {}
+    for key, info in state["units"].items():
+        cases = [record["args"] for record in info.get("records", [])]
+        cases += [error["args"] for error in info.get("errors", [])]
+        if cases:
+            extra[key] = cases
+    if not extra:
+        return {"project": str(project), "tool_version": __version__, "changed": False, "stale": [], "summary": {"units": 0, "changed": 0, "checked_cases": 0}, "units": []}
+    infos = collect_heldout(project, state, extra, timeout)
+    rows = []
+    for key in sorted(extra):
+        info = state["units"][key]
+        current = infos.get(key)
+        differences = []
+        if current is None:
+            differences.append({"args": None, "recorded": "recorded", "current": "recording failed"})
+        else:
+            recorded_map = {}
+            for record in info.get("records", []):
+                label = json.dumps(record["args"], sort_keys=True)
+                recorded_map[label] = {"result": record.get("result"), "result_type": record.get("result_type")}
+            for error in info.get("errors", []):
+                label = json.dumps(error["args"], sort_keys=True)
+                recorded_map[label] = {"error": error.get("error")}
+            current_map = {}
+            for record in current.get("records", []):
+                label = json.dumps(record["args"], sort_keys=True)
+                current_map[label] = {"result": record.get("result"), "result_type": record.get("result_type")}
+            for error in current.get("errors", []):
+                label = json.dumps(error["args"], sort_keys=True)
+                current_map[label] = {"error": error.get("error")}
+            for label in sorted(set(recorded_map) | set(current_map)):
+                if recorded_map.get(label) != current_map.get(label):
+                    differences.append({"args": json.loads(label), "recorded": recorded_map.get(label), "current": current_map.get(label)})
+        rows.append({"key": key, "changed": bool(differences), "checked": len(extra[key]), "differences": differences[:20]})
+    changed_count = sum(1 for row in rows if row["changed"])
+    return {
+        "project": str(project),
+        "tool_version": __version__,
+        "changed": changed_count > 0,
+        "stale": stale_units(project, state) if state.get("schema") == SCHEMA else [],
+        "summary": {"units": len(rows), "changed": changed_count, "checked_cases": sum(row["checked"] for row in rows)},
+        "units": rows,
+    }
+
+
+def cmd_drift(args):
+    project = Path(args.project).resolve()
+    payload = drift_payload(project, getattr(args, "timeout", 60))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if payload["changed"] else 0
+    summary = payload["summary"]
+    if not payload["changed"]:
+        print(f"drift: no behavior changes across {summary['units']} units, {summary['checked_cases']} cases")
+        return 0
+    print(f"drift: {summary['changed']}/{summary['units']} units changed across {summary['checked_cases']} cases")
+    for row in payload["units"]:
+        if not row["changed"]:
+            continue
+        print(f"  {row['key']}: {len(row['differences'])} differences")
+        for diff in row["differences"][:5]:
+            print(f"    args={diff['args']} recorded={diff['recorded']} current={diff['current']}")
+    return 1
+
+
 def cmd_scan(args):
     project = Path(args.project).resolve()
     units = scan_units(project)
@@ -7107,6 +7178,10 @@ def main(argv=None):
     history.add_argument("project")
     history.add_argument("--limit", type=int, default=10)
     history.add_argument("--json", action="store_true")
+    drift = sub.add_parser("drift", help="re-ask the original every recorded input and report behavior changes")
+    drift.add_argument("project")
+    drift.add_argument("--timeout", type=float, default=60)
+    drift.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="list candidate functions without executing code")
     scan.add_argument("project")
     scan.add_argument("--adapter")
@@ -7167,6 +7242,8 @@ def main(argv=None):
         return cmd_languages(args)
     if args.command == "history":
         return cmd_history(args)
+    if args.command == "drift":
+        return cmd_drift(args)
     if args.command == "scan":
         return cmd_scan(args)
     return cmd_selftest(args)
