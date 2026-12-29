@@ -7817,6 +7817,19 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["App:to_str"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_snippet_language_aliases(self):
+        old_stdin = sys.stdin
+        sys.stdin = io.StringIO("def double(x: int) -> int:\n    return x * 2\n")
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.main(["snippet", "--language", "py", "--json"]), 0)
+        finally:
+            sys.stdin = old_stdin
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["language"], "python")
+        self.assertEqual(payload["drafted"], ["app:double"])
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
