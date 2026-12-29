@@ -1128,6 +1128,8 @@ def cmd_map(args):
         payload["units"] = [row for row in payload["units"] if row["status"] == status]
     if getattr(args, "ready", False):
         payload["units"] = [row for row in payload["units"] if row["readiness"] == "ready"]
+    if getattr(args, "errors", False):
+        payload["units"] = [row for row in payload["units"] if row["errors"] > 0]
     order = getattr(args, "sort", None)
     if order:
         rows = list(payload["units"])
@@ -7959,6 +7961,7 @@ def main(argv=None):
     map_cmd.add_argument("--status", help="only show units with this status")
     map_cmd.add_argument("--ready", action="store_true", help="only show units ready to port")
     map_cmd.add_argument("--sort", choices=["key", "status", "readiness", "cases", "errors"], help="row sort order")
+    map_cmd.add_argument("--errors", action="store_true", help="only show units with recorded errors")
     map_cmd.add_argument("--json", action="store_true")
     diff = sub.add_parser("diff", help="replay recorded cases against the port and show differences")
     diff.add_argument("project")
