@@ -7383,6 +7383,26 @@ else:
             self.assertEqual(json.loads(buf.getvalue())["drafted"], ["app:is_empty"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
+    def test_rust_builtin_string_predicates_and_replace_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.rs").write_text(
+                "fn starts(s: &str) -> bool { s.starts_with(\"a\") }\n"
+                "fn ends(s: &str) -> bool { s.ends_with(\"z\") }\n"
+                "fn has(s: &str) -> bool { s.contains(\"b\") }\n"
+                "fn empty(s: &str) -> bool { s.is_empty() }\n"
+                "fn swap(s: &str) -> String { s.replace(\"a\", \"x\") }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:empty", "app:ends", "app:has", "app:starts", "app:swap"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
