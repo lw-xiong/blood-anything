@@ -192,3 +192,5 @@ MCP `status` strict, `transfuse` refresh, `snippet` out, `canary` out, and `conv
 MCP `bridge` accepts timeout; MCP `report` accepts title/no_history; MCP `coverage` accepts min_recorded/max_skipped.
 
 Rust drafts `.sqrt()`/`.powf(y)`; Go drafts `strings.Fields`; MCP `draft` accepts limit and MCP `scan` accepts out.
+
+Rust drafts float `.sqrt`, `.powf`, `.abs`, `.floor`, `.ceil`, `.min`, `.max` and `.clamp` methods.
