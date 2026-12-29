@@ -6607,6 +6607,17 @@ else:
                 self.assertEqual(ba.main(["verifier", str(project), "--out", str(target)]), 0)
             self.assertTrue(json.loads(target.read_text())["ok"])
 
+    def test_canary_out_writes_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=30, only=None)), 0)
+            target = project / "canary.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.main(["canary", str(project), "--out", str(target)]), 0)
+            self.assertIn("units", json.loads(target.read_text()))
+
     def test_coverage_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
