@@ -836,6 +836,15 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
                 self.assertEqual(ba.main(["next", str(project)]), 0)
             self.assertIn("next:", buf.getvalue())
 
+    def test_explain_search_filters_topics(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ba.main(["explain", "--search", "stale", "--json"]), 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["search"], "stale")
+        self.assertIn("stale_recordings", payload["topics"])
+        self.assertLess(len(payload["topics"]), len(ba.EXPLAIN_TOPICS))
+
     def test_explain_command_topics_and_errors(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
