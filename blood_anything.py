@@ -3410,6 +3410,10 @@ class PyTranslator:
                 l = self.as_f64(node.left, left) if lt == "i64" else left
                 r = self.as_f64(node.right, right) if rt == "i64" else right
                 return f"std.f64.pow({l}, {r})", "f64"
+            if isinstance(node.op, ast.Mult) and lt == "str" and rt == "i64":
+                return f"(if {right} <= 0 {{ \"\" }} else {{ std.text.repeat({left}, {right}.to_u64()) }})", "str"
+            if isinstance(node.op, ast.Mult) and lt == "i64" and rt == "str":
+                return f"(if {left} <= 0 {{ \"\" }} else {{ std.text.repeat({right}, {left}.to_u64()) }})", "str"
             if isinstance(node.op, ast.Add) and lt == "str" and rt == "str":
                 chunks = []
                 self.string_chunks(node.left, chunks)
