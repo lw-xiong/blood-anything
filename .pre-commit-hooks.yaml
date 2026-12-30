@@ -1,0 +1,7 @@
+- id: blood-anything-gate
+  name: blood-anything gate
+  description: Verify the Blood port against recorded and held-out behavior.
+  entry: blood-anything gate
+  language: python
+  pass_filenames: false
+  files: ^(blood/|\.blood-anything/|.*\.(py|js|mjs|ts|go|c|cc|cpp|h|rs|rb|java|sh|lua|pl|awk))$

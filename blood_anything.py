@@ -4209,6 +4209,19 @@ def cmd_worth_it(args):
         })
     hot = rows[0]
     target = getattr(args, "target", 1.5)
+    state_path = project / STATE_DIR / STATE_FILE
+    estimate_cases = 0
+    estimate_lines = 0
+    if state_path.exists():
+        try:
+            st = load_state(project)
+            estimate_cases = sum(len(info.get("records", [])) + len(info.get("errors", [])) for info in st.get("units", {}).values())
+            source_file = project / (st.get("units", {}).get(hot["key"], {}).get("file") or "")
+            if source_file.is_file():
+                estimate_lines = len(source_file.read_text().splitlines())
+        except Exception:
+            pass
+    estimated_tokens = 600 + estimate_cases * 60 + min(estimate_lines, 400) * 8
     payload = {
         "project": str(project),
         "tool_version": __version__,
@@ -4222,6 +4235,13 @@ def cmd_worth_it(args):
         "ceiling_speedup": hot["ceiling_speedup"],
         "meets_target": bool(hot["ceiling_speedup"] is not None and hot["ceiling_speedup"] >= target),
         "candidates": rows,
+        "estimates": {
+            "recorded_cases": estimate_cases,
+            "source_lines": estimate_lines,
+            "port_tokens_estimate": estimated_tokens,
+            "port_minutes_estimate": round(estimated_tokens / 12000, 1),
+            "basis": "rough planning estimate from recorded cases and source size; not a measured benchmark",
+        },
     }
     if getattr(args, "json", False):
         print(json.dumps(payload, indent=2, sort_keys=True))
@@ -7089,7 +7109,7 @@ def wasm_target_checks(project, timeout=120):
     return results
 
 
-def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, wasm=False):
+def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, wasm=False, accept_known_failures=None, base=None, junit=None, sarif=None):
     report = {
         "passed": False,
         "tool_version": __version__,
@@ -7104,6 +7124,8 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, was
         report["passed"] = code == 0
         if reason:
             report["reason"] = reason
+        if junit or sarif:
+            write_gate_artifacts(project, report, code, message, reason, junit, sarif)
         if as_json:
             print(json.dumps(report, indent=2, sort_keys=True))
         elif message:
@@ -7135,6 +7157,29 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, was
     if unported:
         message = "gate failed: stubs or missing functions in blood/port.blood:\n" + "\n".join(f"  {key} ({reason})" for key, reason in unported)
         return emit(1, message, "unported_units")
+    if base:
+        try:
+            baseline = load_gate_baseline(project, base)
+        except Exception as error:
+            return emit(1, f"gate failed: baseline {base} unavailable: {error}", "base_unavailable")
+        current = gate_baseline_metrics(project, state)
+        report["base"] = {"ref": base, "metrics": baseline, "current": current}
+        if any(current[name] < baseline.get(name, 0) for name in ("units", "cases", "clauses")):
+            return emit(1, "gate failed: current gate is weaker than base", "base_weaker")
+    spec_path = project / STATE_DIR / "spec.json"
+    if spec_path.exists():
+        try:
+            spec_data = json.loads(spec_path.read_text())
+        except json.JSONDecodeError as error:
+            return emit(1, f"gate failed: invalid spec.json: {error}", "invalid_spec")
+        if not isinstance(spec_data, dict) or not spec_data.get("approved"):
+            return emit(1, "gate failed: spec is not approved; run spec approve first", "spec_unapproved")
+        if not spec_data.get("examples") or not spec_data.get("rules"):
+            return emit(1, "gate failed: approved spec needs examples and rules", "incomplete_spec")
+    contract_errors = contracts_gate_errors(project, state, port_text)
+    report["contracts"] = {"ok": not contract_errors, "errors": contract_errors}
+    if contract_errors:
+        return emit(1, "gate failed: contracts are not satisfied by the port:\n" + "\n".join(f"  {e}" for e in contract_errors), "contracts_failed")
     tests_state = {"schema": SCHEMA, "units": copy.deepcopy(state["units"])}
     if held_out > 0:
         extra = heldout_cases(state, held_out, seed)
@@ -7178,6 +7223,37 @@ def run_gate(project, state, timeout=120, held_out=8, seed=0, as_json=False, was
         diagnostics = parse_diagnostics(output, port_text, state)
         report["diagnostics"] = diagnostics
         report["categories"] = diagnostics_by_category(diagnostics)
+        failures = report["tests"]["failures"]
+        failure_names = [line for line in failures if line.startswith(NAMESPACE + ".")]
+        failure_count = len(failure_names) or len(failures)
+        failure_hash = hashlib.sha256("\n".join(failure_names if failure_names else failures).encode()).hexdigest() if failures else ""
+        manifest_path = project / STATE_DIR / "known-failures.json"
+        accepted_limit = accept_known_failures
+        manifest = None
+        if manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text())
+            except json.JSONDecodeError:
+                manifest = None
+        accepted = False
+        reviewed = False
+        if failure_count > 0 and accepted_limit is not None and failure_count <= accepted_limit:
+            manifest_path.write_text(json.dumps({"count": failure_count, "accepted_max": accepted_limit, "hash": failure_hash, "failures": failures}, indent=2, sort_keys=True) + "\n")
+            accepted = True
+            reviewed = True
+        elif failure_count > 0 and isinstance(manifest, dict) and manifest.get("hash") == failure_hash and failure_count <= manifest.get("accepted_max", manifest.get("count", 0)):
+            accepted = True
+        if accepted:
+            report["passed"] = True
+            report["clean"] = False
+            report["reason"] = "known_failures"
+            report["known_failures"] = {"count": failure_count, "hash": failure_hash, "reviewed_now": reviewed}
+            message = f"gate passed with {failure_count} known failures (hash {failure_hash[:12]}); this is not a clean pass"
+            if as_json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+                return 0
+            print(message)
+            return 0
         if not as_json and output:
             print("\n".join(output.splitlines()[-40:]))
         return emit(1, "gate failed: blood test did not pass", "tests_failed")
@@ -7871,7 +7947,7 @@ def cmd_gate(args):
     if getattr(args, "history", False):
         return cmd_history(argparse.Namespace(project=args.project, limit=getattr(args, "limit", 10), json=getattr(args, "json", False)))
     project = Path(args.project).resolve()
-    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json, wasm=bool(getattr(args, "wasm", False)))
+    return run_gate(project, load_state(project), timeout=args.timeout, held_out=args.held_out, seed=args.seed, as_json=args.json, wasm=bool(getattr(args, "wasm", False)), accept_known_failures=getattr(args, "accept_known_failures", None), base=getattr(args, "base", None), junit=getattr(args, "junit", None), sarif=getattr(args, "sarif", None))
 
 
 def cmd_convert(args):
@@ -8742,7 +8818,196 @@ def cmd_bridge(args):
     return 0
 
 
+def infer_contract_proposals(state):
+    proposals = {}
+    for key in sorted(state.get("units", {})):
+        info = state["units"][key]
+        if info.get("errors"):
+            continue
+        records = info.get("records") or []
+        if not records:
+            continue
+        params = info.get("params") or [f"a{i}" for i in range(len(info.get("arg_types", [])))]
+        requires = []
+        ensures = []
+
+        def is_int(value):
+            return type(value) is int
+
+        numeric_args = []
+        for i, name in enumerate(params):
+            vals = [r.get("args", [])[i] for r in records if len(r.get("args", [])) > i]
+            if len(vals) == len(records) and vals and all(is_int(v) for v in vals):
+                numeric_args.append((i, name, vals))
+                requires.append(f"{name} >= {min(vals)}")
+                requires.append(f"{name} <= {max(vals)}")
+        for i, left, lvals in numeric_args:
+            for j, right, rvals in numeric_args:
+                if i == j:
+                    continue
+                pairs = list(zip(lvals, rvals))
+                if all(a <= b for a, b in pairs) and any(a < b for a, b in pairs):
+                    requires.append(f"{left} <= {right}")
+                if all(a < b for a, b in pairs):
+                    requires.append(f"{left} < {right}")
+        results = [r.get("result") for r in records]
+        if results and all(is_int(v) for v in results):
+            ensures.append(f"r >= {min(results)}")
+            ensures.append(f"r <= {max(results)}")
+        requires = list(dict.fromkeys(requires))
+        ensures = list(dict.fromkeys(ensures))
+        if requires or ensures:
+            proposals[key] = {
+                "requires": requires,
+                "ensures": ensures,
+                "evidence": {"cases": len(records)},
+                "review": "proposed; accept explicitly with contracts --accept",
+            }
+    return proposals
+
+
+def contract_clause_list(value):
+    if value is None:
+        return []
+    items = [value] if isinstance(value, str) else value
+    return [item.strip() for item in items if isinstance(item, str) and item.strip()] if isinstance(items, list) else []
+
+
+def contracts_gate_errors(project, state, port_text):
+    path = Path(project) / STATE_DIR / "contracts.json"
+    if not path.exists():
+        return []
+    try:
+        spec = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        return [f"contracts.json: {error}"]
+    if not isinstance(spec, dict):
+        return ["contracts.json must be an object"]
+    errors = []
+    for key, entry in sorted(spec.items()):
+        if key not in state.get("units", {}):
+            errors.append(f"{key}: unknown unit")
+            continue
+        if not isinstance(entry, dict):
+            errors.append(f"{key}: contract entry must be an object")
+            continue
+        requires = contract_clause_list(entry.get("requires"))
+        ensures = contract_clause_list(entry.get("ensures"))
+        if not requires and not ensures:
+            errors.append(f"{key}: no requires or ensures clauses")
+            continue
+        block = extract_function(port_text, state["units"][key].get("blood_fn", "")) or ""
+        for clause in requires:
+            if clause not in block:
+                errors.append(f"{key}: requires clause missing from port: {clause}")
+        for clause in ensures:
+            if clause not in block:
+                errors.append(f"{key}: ensures clause missing from port: {clause}")
+    return errors
+
+
+def gate_baseline_metrics(project, state):
+    clauses = 0
+    path = Path(project) / STATE_DIR / "contracts.json"
+    if path.exists():
+        try:
+            spec = json.loads(path.read_text())
+            if isinstance(spec, dict):
+                for entry in spec.values():
+                    if isinstance(entry, dict):
+                        clauses += len(contract_clause_list(entry.get("requires"))) + len(contract_clause_list(entry.get("ensures")))
+        except json.JSONDecodeError:
+            pass
+    units = state.get("units", {})
+    return {
+        "units": len(units),
+        "cases": sum(len(info.get("records", [])) + len(info.get("errors", [])) for info in units.values()),
+        "clauses": clauses,
+    }
+
+
+def load_gate_baseline(project, ref):
+    candidate = Path(ref)
+    if not candidate.is_absolute():
+        candidate = Path(project) / candidate
+    if candidate.is_file():
+        data = json.loads(candidate.read_text())
+        if isinstance(data, dict) and "units" in data and "cases" in data:
+            return data
+        if isinstance(data, dict) and isinstance(data.get("units"), dict):
+            state = data
+            return gate_baseline_metrics(project, state)
+        raise ValueError("baseline file must contain gate metrics or state")
+    root = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    dirname = root.stdout.strip() if root.returncode == 0 else str(project)
+    rel = Path(project).resolve().relative_to(Path(dirname).resolve())
+    blob = subprocess.run(["git", "-C", dirname, "show", f"{ref}:{(rel / STATE_DIR / STATE_FILE).as_posix()}"], capture_output=True, text=True)
+    if blob.returncode != 0:
+        raise ValueError(f"cannot read baseline {ref}: {blob.stderr.strip()}")
+    state = json.loads(blob.stdout)
+    metrics = gate_baseline_metrics(Path(dirname) / rel, state)
+    contracts_blob = subprocess.run(["git", "-C", dirname, "show", f"{ref}:{(rel / STATE_DIR / 'contracts.json').as_posix()}"], capture_output=True, text=True)
+    if contracts_blob.returncode == 0:
+        try:
+            spec = json.loads(contracts_blob.stdout)
+            if isinstance(spec, dict):
+                metrics["clauses"] = sum(len(contract_clause_list(e.get("requires"))) + len(contract_clause_list(e.get("ensures"))) for e in spec.values() if isinstance(e, dict))
+        except json.JSONDecodeError:
+            pass
+    return metrics
+
+
 def cmd_contracts(args):
+    infer = bool(getattr(args, "infer", False))
+    accept = getattr(args, "accept", None)
+    if infer or accept is not None:
+        project = Path(args.project).resolve()
+        state = load_state(project)
+        if state.get("schema") != SCHEMA:
+            print("contracts failed: state schema is old; run transfuse --refresh")
+            return 1
+        spec_path = project / STATE_DIR / "contracts.json"
+        if infer:
+            proposals = infer_contract_proposals(state)
+            out = getattr(args, "out", None)
+            target = Path(out).resolve() if out else project / STATE_DIR / "contracts-proposed.json"
+            write_text(target, json.dumps(proposals, indent=2, sort_keys=True) + "\n")
+            if getattr(args, "json", False):
+                print(json.dumps({"proposals": proposals, "out": str(target)}, indent=2, sort_keys=True))
+            else:
+                print(f"inferred contracts for {len(proposals)} units: {target}")
+                for key, entry in proposals.items():
+                    print(f"  {key}: {len(entry['requires'])} requires, {len(entry['ensures'])} ensures")
+            return 0
+        source = Path(accept) if accept else project / STATE_DIR / "contracts-proposed.json"
+        if not source.is_absolute():
+            source = (Path.cwd() / source) if (Path.cwd() / source).is_file() else project / source
+        if not source.is_file():
+            print(f"contracts failed: proposal file missing: {source}")
+            return 1
+        proposals = json.loads(source.read_text())
+        if not isinstance(proposals, dict):
+            print("contracts failed: proposals must map unit keys to contract objects")
+            return 1
+        spec = {}
+        if spec_path.exists():
+            try:
+                spec = json.loads(spec_path.read_text())
+            except json.JSONDecodeError as error:
+                print(f"contracts failed: invalid JSON in {spec_path}: {error}")
+                return 1
+        if not isinstance(spec, dict):
+            print("contracts failed: contracts.json must map unit keys to contract objects")
+            return 1
+        for key, entry in proposals.items():
+            if not isinstance(entry, dict):
+                continue
+            current = spec.setdefault(key, {})
+            current["requires"] = list(dict.fromkeys(contract_clause_list(current.get("requires")) + contract_clause_list(entry.get("requires"))))
+            current["ensures"] = list(dict.fromkeys(contract_clause_list(current.get("ensures")) + contract_clause_list(entry.get("ensures"))))
+        write_text(spec_path, json.dumps(spec, indent=2, sort_keys=True) + "\n")
+        if not getattr(args, "json", False):
+            print(f"accepted contracts for {len(proposals)} units into {spec_path}")
     project = Path(args.project).resolve()
     state = load_state(project)
     if state.get("schema") != SCHEMA:
@@ -8867,7 +9132,7 @@ MCP_TOOLS = [
     {"name": "transfuse", "description": "Record every discoverable unit in a project and write state/port stubs as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "timeout": {"type": "number"}, "only": {"type": "string"}, "refresh": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "scan", "description": "List discoverable functions across built-in languages without executing code.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "language": {"type": "string"}, "limit": {"type": "integer"}, "async_only": {"type": "boolean"}, "include": {"type": "string"}, "exclude": {"type": "string"}, "sort": {"type": "string"}, "summary": {"type": "boolean"}, "files": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "context", "description": "Return project state as JSON: units, signatures, cases, errors, coverage, stale list, stubs remaining.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "summary": {"type": "boolean"}, "out": {"type": "string"}}, "required": ["project"]}},
-    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}, "wasm": {"type": "boolean"}}, "required": ["project"]}},
+    {"name": "gate", "description": "Verify the Blood port against recorded, exception and held-out cases. Returns JSON report.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "history": {"type": "boolean"}, "limit": {"type": "integer"}, "wasm": {"type": "boolean"}, "accept_known_failures": {"type": "integer"}, "base": {"type": "string"}, "junit": {"type": "string"}, "sarif": {"type": "string"}}, "required": ["project"]}},
     {"name": "ir", "description": "Return the migration IR as JSON: units with source metadata, signatures, cases, errors, skipped reasons and backend profile.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
     {"name": "bench", "description": "Compare process time of the original backend and the compiled Blood port as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "runs": {"type": "integer"}, "timeout": {"type": "number"}, "all": {"type": "boolean"}}, "required": ["project"]}},
     {"name": "upgrade", "description": "Check an existing migration against the installed Blood compiler, report compatibility and diagnostics as JSON, and optionally apply safe repairs.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "repair": {"type": "boolean"}, "timeout": {"type": "number"}, "held_out": {"type": "integer"}, "seed": {"type": "integer"}, "wasm": {"type": "boolean"}}, "required": ["project"]}},
@@ -8877,7 +9142,17 @@ MCP_TOOLS = [
     {"name": "mutate", "description": "Run mutation testing on the Blood port and report surviving mutants.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "limit": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "doctor", "description": "Report Blood, Python, Node and C compiler availability as JSON.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bridge", "description": "Build a shared library and Python ctypes wrapper calling the ported Blood functions.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "language": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
-    {"name": "contracts", "description": "Apply Blood requires/ensures clauses from .blood-anything/contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]}},
+    {"name": "contracts", "description": "Infer, accept, or apply Blood requires/ensures clauses from contracts.json.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "infer": {"type": "boolean"}, "accept": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
+    {"name": "prove", "description": "Exhaustively check a bounded arithmetic claim over small integer assignments and return counterexample evidence as JSON.", "inputSchema": {"type": "object", "properties": {"claim": {"type": "string"}, "vars": {"type": "string"}, "range": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["claim"]}},
+    {"name": "sync", "description": "Refresh recordings and draft new stubs while preserving hand-edited Blood functions as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "inputs": {"type": "string"}, "adapter": {"type": "string"}, "only": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "export", "description": "Verify the gate and export a Blood bridge library/header (or entry binary) with SHA-256 manifest.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}, "binary": {"type": "boolean"}, "skip_gate": {"type": "boolean"}, "timeout": {"type": "number"}}, "required": ["project"]}},
+    {"name": "jsonl_compare", "description": "Compare two arbitrary executables over a JSONL case protocol (args/stdin/exit/stdout/stderr).", "inputSchema": {"type": "object", "properties": {"cases": {"type": "string"}, "left": {"type": "string"}, "right": {"type": "string"}, "cwd": {"type": "string"}, "timeout": {"type": "number"}, "out": {"type": "string"}}, "required": ["cases", "left", "right"]}},
+    {"name": "result", "description": "Page through recorded cases and errors with offset/limit pagination.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}, "out": {"type": "string"}}, "required": ["project"]}},
+    {"name": "pr_card", "description": "Render a concise Markdown PR review card with gate, coverage and confidence evidence.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "out": {"type": "string"}}, "required": ["project"]}},
+    {"name": "equiv", "description": "Compare two Blood ports or git refs on the recorded test suite and return equivalence evidence as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "left": {"type": "string"}, "right": {"type": "string"}, "timeout": {"type": "number"}}, "required": ["project", "left", "right"]}},
+    {"name": "new", "description": "Start a spec-first Blood project with examples and rules before implementation.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "name": {"type": "string"}, "fn": {"type": "string"}, "params": {"type": "string"}, "returns": {"type": "string"}, "spec": {"type": "string"}, "examples": {"type": "string"}, "rules": {"type": "array", "items": {"type": "string"}}}, "required": ["project"]}},
+    {"name": "spec", "description": "Check or approve a spec-first Blood project (approve requires failing tests against the empty stub).", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "action": {"type": "string", "enum": ["check", "approve"]}, "timeout": {"type": "number"}}, "required": ["project", "action"]}},
+    {"name": "bench_sweep", "description": "Sweep batch/list sizes through the generated ctypes bridge and report per-call overhead as JSON.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "unit": {"type": "string"}, "sizes": {"type": "string"}, "repeats": {"type": "integer"}, "timeout": {"type": "number"}}, "required": ["project"]}},
     {"name": "fuzz", "description": "Run the gate with fresh seeded held-out inputs from the live original.", "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "cases": {"type": "integer"}, "seed": {"type": "integer"}, "timeout": {"type": "number"}, "journal": {"type": "string"}}, "required": ["project"]}},
 ]
 
@@ -9092,7 +9367,46 @@ def mcp_tool_call(name, arguments, cwd):
     if name == "bridge":
         return capture_call(cmd_bridge, argparse.Namespace(project=str(project), json=True, timeout=float(arguments.get("timeout", 120)), unit=arguments.get("unit"), language=arguments.get("language")))
     if name == "contracts":
-        return capture_call(cmd_contracts, argparse.Namespace(project=str(project), json=True))
+        return capture_call(cmd_contracts, argparse.Namespace(project=str(project), json=True, infer=bool(arguments.get("infer", False)), accept=arguments.get("accept"), out=arguments.get("out")))
+    if name == "prove":
+        return capture_call(cmd_prove, argparse.Namespace(claim=str(arguments.get("claim", "")), vars=str(arguments.get("vars", "a,b")), range=str(arguments.get("range", "3")), limit=int(arguments.get("limit", 200000)), json=True))
+    if name == "sync":
+        return capture_call(cmd_sync, argparse.Namespace(project=str(project), inputs=arguments.get("inputs"), adapter=arguments.get("adapter"), only=arguments.get("only"), timeout=float(arguments.get("timeout", 120)), json=True))
+    if name == "export":
+        out_arg = arguments.get("out")
+        if isinstance(out_arg, str) and out_arg and not Path(out_arg).is_absolute():
+            out_arg = str((cwd / out_arg).resolve())
+        return capture_call(cmd_export, argparse.Namespace(project=str(project), out=out_arg, binary=bool(arguments.get("binary", False)), skip_gate=bool(arguments.get("skip_gate", False)), timeout=float(arguments.get("timeout", 120)), json=True))
+    if name == "jsonl_compare":
+        cases = arguments.get("cases")
+        if not isinstance(cases, str) or not cases:
+            return "missing cases argument", True
+        cases_path = Path(cases)
+        if not cases_path.is_absolute():
+            cases_path = cwd / cases_path
+        cwd_arg = arguments.get("cwd")
+        return capture_call(cmd_jsonl_compare, argparse.Namespace(cases=str(cases_path), left=str(arguments.get("left", "")), right=str(arguments.get("right", "")), cwd=str((cwd / cwd_arg).resolve()) if isinstance(cwd_arg, str) and cwd_arg and not Path(cwd_arg).is_absolute() else cwd_arg, timeout=float(arguments.get("timeout", 30)), out=arguments.get("out"), json=True))
+    if name == "result":
+        return capture_call(cmd_result, argparse.Namespace(project=str(project), unit=arguments.get("unit"), offset=int(arguments.get("offset", 0)), limit=int(arguments.get("limit", 100)), out=arguments.get("out"), json=True))
+    if name == "pr_card":
+        return capture_call(cmd_pr_card, argparse.Namespace(project=str(project), out=arguments.get("out"), json=True))
+    if name == "equiv":
+        return capture_call(cmd_equiv, argparse.Namespace(project=str(project), left=str(arguments.get("left", "")), right=str(arguments.get("right", "")), timeout=float(arguments.get("timeout", 120)), json=True))
+    if name == "new":
+        spec_arg = arguments.get("spec")
+        examples_arg = arguments.get("examples")
+        if isinstance(spec_arg, str) and spec_arg and not Path(spec_arg).is_absolute():
+            spec_arg = str((cwd / spec_arg).resolve())
+        if isinstance(examples_arg, str) and examples_arg and not Path(examples_arg).is_absolute():
+            examples_arg = str((cwd / examples_arg).resolve())
+        rules = arguments.get("rules") or []
+        if not isinstance(rules, list):
+            rules = [str(rules)]
+        return capture_call(cmd_new, argparse.Namespace(project=str(project), name=arguments.get("name"), fn=arguments.get("fn", "main"), params=arguments.get("params", ""), returns=arguments.get("returns", "i64"), spec=spec_arg, examples=examples_arg, rule=rules, json=True))
+    if name == "spec":
+        return capture_call(cmd_spec, argparse.Namespace(project=str(project), spec_command=str(arguments.get("action", "check")), timeout=float(arguments.get("timeout", 120)), json=True))
+    if name == "bench_sweep":
+        return capture_call(cmd_bench_sweep, argparse.Namespace(project=str(project), unit=arguments.get("unit"), sizes=str(arguments.get("sizes", "1,10,100")), repeats=int(arguments.get("repeats", 3)), timeout=float(arguments.get("timeout", 120)), json=True))
     if name == "fuzz":
         return capture_call(cmd_fuzz, argparse.Namespace(project=str(project), cases=int(arguments.get("cases", 64)), seed=int(arguments.get("seed", 0)), timeout=float(arguments.get("timeout", 120)), journal=arguments.get("journal"), json=True))
     if name == "gate":
@@ -9102,7 +9416,7 @@ def mcp_tool_call(name, arguments, cwd):
         buffer = io.StringIO()
         import contextlib
         with contextlib.redirect_stdout(buffer):
-            code = run_gate(project, state, timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), as_json=True, wasm=bool(arguments.get("wasm", False)))
+            code = run_gate(project, state, timeout=float(arguments.get("timeout", 120)), held_out=int(arguments.get("held_out", 8)), seed=int(arguments.get("seed", 0)), as_json=True, wasm=bool(arguments.get("wasm", False)), accept_known_failures=int(arguments["accept_known_failures"]) if arguments.get("accept_known_failures") is not None else None, base=arguments.get("base"), junit=arguments.get("junit"), sarif=arguments.get("sarif"))
         return buffer.getvalue(), code != 0
     return f"unknown tool: {name}", True
 
@@ -9111,13 +9425,44 @@ def mcp_handle(request, cwd):
     method = request.get("method")
     req_id = request.get("id")
     if method == "initialize":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "blood-anything", "version": __version__}}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "blood-anything", "version": __version__}}}
     if method in ("notifications/initialized", "notifications/cancelled"):
         return None
     if method == "ping":
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": [
+            {"uri": f"blood-anything://docs/{name}", "name": name, "mimeType": "text/markdown", "description": f"Blood Anything documentation: {name}"}
+            for name in ("reference.md", "how-it-works.md", "roadmap-research.md", "integrations.md")
+        ]}}
+    if method == "resources/read":
+        params = request.get("params") or {}
+        uri = str(params.get("uri", ""))
+        name = uri.rsplit("/", 1)[-1]
+        if not uri.startswith("blood-anything://docs/") or name not in ("reference.md", "how-it-works.md", "roadmap-research.md", "integrations.md"):
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"unknown resource: {uri}"}}
+        doc_path = Path(__file__).resolve().parent / "docs" / name
+        text = doc_path.read_text() if doc_path.is_file() else f"Documentation file {name} is not installed in this environment."
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": text}]}}
+    if method == "prompts/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": [
+            {"name": "migrate_project", "description": "Plan and verify a Blood migration for a project directory.", "arguments": [{"name": "project", "required": True}]},
+            {"name": "review_pr", "description": "Summarize migration status and gate evidence as a PR review card.", "arguments": [{"name": "project", "required": True}]},
+        ]}}
+    if method == "prompts/get":
+        params = request.get("params") or {}
+        name = params.get("name")
+        arguments = params.get("arguments") or {}
+        project = arguments.get("project", ".")
+        if name == "migrate_project":
+            text = f"Use blood-anything status/analyze on {project}, then draft, gate (with --junit/--sarif when needed), and report the evidence. Never claim a verified port without a passing gate output."
+        elif name == "review_pr":
+            text = f"Run blood-anything pr-card {project} and blood-anything gate {project}; summarize changed units, test counts, stale/unported risks, and the exact gate summary."
+        else:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"unknown prompt: {name}"}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"description": name, "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}}
     if method == "tools/call":
         params = request.get("params") or {}
         name = params.get("name")
@@ -9134,8 +9479,74 @@ def mcp_handle(request, cwd):
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"method not found: {method}"}}
 
 
-def cmd_mcp(_args):
+def cmd_mcp(args):
     cwd = Path.cwd()
+    http_bind = getattr(args, "http", None)
+    if http_bind:
+        import http.server
+        import socketserver
+        bind = str(http_bind)
+        if ":" in bind:
+            host, port_text = bind.rsplit(":", 1)
+            port = int(port_text)
+        else:
+            host, port = "127.0.0.1", int(bind)
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *values):
+                return
+
+            def _send_json(self, payload, status=200):
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path in ("/", "/health"):
+                    return self._send_json({"name": "blood-anything", "version": __version__, "transport": "http+sse", "endpoints": {"mcp": "/mcp", "messages": "/messages", "sse": "/sse"}})
+                if self.path == "/sse":
+                    body = "event: endpoint\ndata: /mcp\n\nevent: message\ndata: " + json.dumps({"jsonrpc": "2.0", "method": "notifications/ready"}) + "\n\n"
+                    raw = body.encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self._send_json({"error": "not found"}, 404)
+
+            def do_POST(self):
+                if self.path not in ("/mcp", "/messages"):
+                    return self._send_json({"error": "not found"}, 404)
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    request = json.loads(self.rfile.read(length) or b"{}")
+                    response = mcp_handle(request, cwd)
+                except Exception as error:
+                    return self._send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(error)}}, 400)
+                if response is None:
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                return self._send_json(response)
+
+        server = socketserver.ThreadingTCPServer((host, port), Handler)
+        server.allow_reuse_address = True
+        actual_host, actual_port = server.server_address
+        sys.stderr.write(f"blood-anything MCP HTTP listening on http://{actual_host}:{actual_port} (POST /mcp, GET /sse)\n")
+        sys.stderr.flush()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -12851,6 +13262,38 @@ def bench_line(report):
     return f"bench {report['unit']}: original {report['original_ms']} ms ({detail}), blood {report['blood_ms']} ms, speedup {report['speedup']}x including startup, build {report['build_ms']} ms"
 
 
+def _run_with_peak_rss(command, cwd=None, input_text=None, timeout=120):
+    import time
+    proc = subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+    if input_text is not None:
+        proc.stdin.write(input_text)
+        proc.stdin.close()
+    start = time.perf_counter()
+    peak_kb = 0
+    try:
+        while proc.poll() is None:
+            try:
+                status = Path(f"/proc/{proc.pid}/status").read_text()
+                for line in status.splitlines():
+                    if line.startswith("VmHWM:") or line.startswith("VmRSS:"):
+                        value = int(line.split()[1])
+                        if value > peak_kb:
+                            peak_kb = value
+            except (OSError, ValueError, IndexError):
+                pass
+            if time.perf_counter() - start > timeout:
+                proc.kill()
+                proc.wait()
+                return None, None, "timeout"
+            time.sleep(0.004)
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        return elapsed_ms, peak_kb, proc.returncode
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def cmd_bench(args):
     import statistics
     import time
@@ -12956,6 +13399,17 @@ def cmd_bench(args):
         if not binary.exists():
             print("bench failed: compiled binary not found")
             return 1
+        startup_binary = None
+        startup_pkg = root / "blood_bench_startup"
+        startup_pkg.mkdir()
+        (startup_pkg / "package.blood").write_text('Package {\n    name: "blood_bench_startup"\n    version: "0.1.0"\n    entry: "blood_bench_startup.main"\n}\n')
+        (startup_pkg / "main.blood").write_text('namespace blood_bench_startup\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    std.sys.Stdio.write_out("done\\n")?\n}\n')
+        try:
+            started = subprocess.run([blood_bin(), "build"], cwd=startup_pkg, capture_output=True, text=True, timeout=args.timeout)
+            if started.returncode == 0 and (startup_pkg / "blood_bench_startup").exists():
+                startup_binary = startup_pkg / "blood_bench_startup"
+        except subprocess.TimeoutExpired:
+            startup_binary = None
         blood_times = []
         for _ in range(runs):
             start = time.perf_counter()
@@ -13020,16 +13474,40 @@ def cmd_bench(args):
                 startup_times.append((time.perf_counter() - start) * 1000)
         original_ms = statistics.median(original_times)
         blood_ms = statistics.median(blood_times)
+        blood_startup_ms = None
+        if startup_binary is not None:
+            startup_measure = []
+            for _ in range(max(1, min(3, runs))):
+                elapsed, _peak, _code = _run_with_peak_rss([str(startup_binary)], cwd=startup_pkg, timeout=args.timeout)
+                if elapsed is not None:
+                    startup_measure.append(elapsed)
+            if startup_measure:
+                blood_startup_ms = statistics.median(startup_measure)
+        original_peak_kb = None
+        blood_peak_kb = None
+        if backend == "adapter":
+            line = json.dumps({"id": 0, "key": key, "args": case["args"]}) + "\n"
+            _elapsed, original_peak_kb, _code = _run_with_peak_rss(original_cmd, cwd=original_cwd, input_text=line, timeout=args.timeout)
+        else:
+            _elapsed, original_peak_kb, _code = _run_with_peak_rss(original_cmd, cwd=original_cwd, timeout=args.timeout)
+        _elapsed, blood_peak_kb, _code = _run_with_peak_rss([str(binary)], cwd=pkg, timeout=args.timeout)
+        original_startup_ms = statistics.median(startup_times) if startup_times else None
         report = {
             "unit": key,
             "backend": backend,
             "runs": runs,
             "original_ms": round(original_ms, 3),
-            "original_startup_ms": round(statistics.median(startup_times), 3) if startup_times else None,
+            "original_startup_ms": round(original_startup_ms, 3) if original_startup_ms is not None else None,
+            "original_call_ms": round(max(0.0, original_ms - original_startup_ms), 3) if original_startup_ms is not None else None,
             "blood_ms": round(blood_ms, 3),
+            "blood_startup_ms": round(blood_startup_ms, 3) if blood_startup_ms is not None else None,
+            "blood_call_ms": round(max(0.0, blood_ms - blood_startup_ms), 3) if blood_startup_ms is not None else None,
+            "original_peak_rss_kb": original_peak_kb,
+            "blood_peak_rss_kb": blood_peak_kb,
             "build_ms": round(build_ms, 1),
             "speedup": round(original_ms / blood_ms, 2) if blood_ms else None,
-            "note": "includes process startup; compare calls separately for small functions",
+            "workload": {"unit": key, "args": case["args"], "runs": runs},
+            "note": "includes process startup; compare call_ms separately for small functions; memory is VmHWM from /proc",
             "tool_version": __version__,
         }
     if args.json:
@@ -13374,6 +13852,741 @@ def write_json_out(path, payload):
     return out_path
 
 
+def write_gate_artifacts(project, report, code, message, reason, junit, sarif):
+    from xml.sax.saxutils import escape as xml_escape
+    failures = (report.get("tests") or {}).get("failures") or []
+    failure_count = len([line for line in failures if line.startswith(NAMESPACE + ".")]) or len(failures)
+    if not code:
+        failure_count = 0
+    junit_path = Path(junit)
+    if not junit_path.is_absolute():
+        junit_path = Path(project) / junit_path
+    junit_path.parent.mkdir(parents=True, exist_ok=True)
+    cases = []
+    if failures and code != 0:
+        for index, failure in enumerate(failures, 1):
+            name = failure.split()[0] if failure.split() else f"failure-{index}"
+            cases.append(f'    <testcase classname="blood-anything" name="{xml_escape(name)}"><failure message="{xml_escape(failure[:500])}">{xml_escape(failure)}</failure></testcase>')
+    else:
+        label = "gate" if code == 0 else (reason or "gate_failed")
+        if code != 0:
+            detail = message or reason or "gate failed"
+            cases.append(f'    <testcase classname="blood-anything" name="{xml_escape(label)}"><failure message="{xml_escape(detail[:500])}">{xml_escape(detail)}</failure></testcase>')
+        else:
+            cases.append(f'    <testcase classname="blood-anything" name="gate"/>')
+    total = max(1, len(cases))
+    junit_text = '<?xml version="1.0" encoding="UTF-8"?>\n' + f'<testsuite name="blood-anything" tests="{total}" failures="{failure_count or (0 if code == 0 else 1)}" errors="0">\n' + "\n".join(cases) + "\n</testsuite>\n"
+    junit_path.write_text(junit_text)
+    sarif_path = Path(sarif)
+    if not sarif_path.is_absolute():
+        sarif_path = Path(project) / sarif_path
+    sarif_path.parent.mkdir(parents=True, exist_ok=True)
+    rule_id = reason or ("passed" if code == 0 else "gate_failed")
+    messages = [line for line in failures if line.strip()] if code != 0 else []
+    if not messages and code != 0:
+        messages = [message or reason or "gate failed"]
+    results = []
+    if code != 0:
+        for text in messages or ["gate failed"]:
+            results.append({"ruleId": f"blood-anything/{rule_id}", "level": "error", "message": {"text": text[:2000]}})
+    payload = {
+        "version": "2.1.0",
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "runs": [{
+            "tool": {"driver": {"name": "blood-anything", "version": __version__, "rules": [{"id": f"blood-anything/{rule_id}", "name": rule_id}]}},
+            "results": results,
+            "properties": {"passed": code == 0, "reason": rule_id, "units": report.get("units"), "cases": report.get("cases")},
+        }],
+    }
+    sarif_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+
+def cmd_result(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    rows = []
+    wanted = getattr(args, "unit", None)
+    for key in sorted(state.get("units", {})):
+        if wanted and key != wanted:
+            continue
+        info = state["units"][key]
+        for record in info.get("records", []):
+            rows.append({"unit": key, "kind": "record", "args": record.get("args"), "result": record.get("result")})
+        for error in info.get("errors", []):
+            rows.append({"unit": key, "kind": "error", "args": error.get("args"), "error": error.get("error")})
+    offset = max(0, getattr(args, "offset", 0) or 0)
+    limit = getattr(args, "limit", 100) or 100
+    page = rows[offset:offset + limit]
+    payload = {"total": len(rows), "offset": offset, "limit": limit, "next_offset": offset + len(page) if offset + len(page) < len(rows) else None, "rows": page}
+    out = getattr(args, "out", None)
+    if out:
+        write_text(Path(out), json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        for row in page:
+            value = row.get("result") if row["kind"] == "record" else row.get("error")
+            print(f"{row['unit']} {row['kind']} args={json.dumps(row.get('args'))} value={json.dumps(value)}")
+        print(f"result: {len(page)} of {len(rows)} (offset {offset})" + (f", next_offset={payload['next_offset']}" if payload["next_offset"] is not None else ""))
+    return 0
+
+
+def cmd_pr_card(args):
+    project = Path(args.project).resolve()
+    payload = report_payload(project)
+    summary = payload.get("summary", {})
+    gate = payload.get("last_gate")
+    gate_state = "passed" if gate else "not run"
+    if payload.get("confidence") == "unverified":
+        gate_state = "not gated"
+    coverage = payload.get("coverage", {})
+    lines = [
+        f"## Blood Anything review card — {Path(project).name}",
+        "",
+        f"- **Gate:** {gate_state}" + (f" — {gate.get('tests')}" if gate and gate.get("tests") else ""),
+        f"- **Units:** {summary.get('total', 0)} total, {summary.get('ported', 0)} ported, {summary.get('stubs', 0)} stubs/missing, {summary.get('stale', 0)} stale",
+        f"- **Coverage:** {coverage.get('percent', 0)}% ({coverage.get('recorded', 0)}/{coverage.get('discovered', 0)})",
+        f"- **Confidence:** {payload.get('confidence', 'unknown')}",
+        "",
+        "| Status | Count |",
+        "| --- | ---: |",
+    ]
+    for key in ("ported", "stubs", "stale", "unrecorded", "skipped"):
+        lines.append(f"| {key} | {summary.get(key, 0)} |")
+    lines += ["", "### Reproduce locally", "", "```sh", f"blood-anything gate {project}", "```", ""]
+    text = "\n".join(lines)
+    out = getattr(args, "out", None)
+    if out:
+        write_text(Path(out), text)
+        if not getattr(args, "json", False):
+            print(f"wrote review card: {Path(out).resolve()}")
+    if getattr(args, "json", False):
+        print(json.dumps({"markdown": text, "summary": summary, "last_gate": gate, "coverage": coverage, "confidence": payload.get("confidence")}, indent=2, sort_keys=True))
+    elif not out:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_equiv(args):
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    write_tests(project, state)
+
+    def resolve_port(spec):
+        candidate = Path(spec)
+        if not candidate.is_absolute():
+            candidate = (Path.cwd() / candidate) if (Path.cwd() / candidate).is_file() else (project / candidate)
+        if candidate.is_file():
+            return candidate.read_text(), str(candidate)
+        if ":" in spec:
+            ref, rel = spec.split(":", 1)
+            blob = subprocess.run(["git", "-C", str(project), "show", f"{ref}:{rel}"], capture_output=True, text=True)
+            if blob.returncode == 0:
+                return blob.stdout, spec
+        raise ValueError(f"port source not found: {spec}")
+
+    try:
+        left_text, left_label = resolve_port(args.left)
+        right_text, right_label = resolve_port(args.right)
+    except ValueError as error:
+        print(f"equiv failed: {error}")
+        return 1
+    results = {}
+    for side, text in (("left", left_text), ("right", right_text)):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "blood"
+            shutil.copytree(project / "blood", work)
+            (work / "port.blood").write_text(text)
+            try:
+                completed = subprocess.run([blood_bin(), "test"], cwd=work, capture_output=True, text=True, timeout=args.timeout)
+                output = (completed.stdout + completed.stderr).strip()
+                results[side] = {"exit_code": completed.returncode, "passed": completed.returncode == 0, "summary": output.splitlines()[-1] if output else "", "failures": extract_failures(output)}
+            except subprocess.TimeoutExpired:
+                results[side] = {"exit_code": None, "passed": False, "summary": "timed out", "failures": []}
+    equivalent = results["left"]["passed"] and results["right"]["passed"]
+    payload = {
+        "equivalent": equivalent,
+        "left": {"source": left_label, **results["left"]},
+        "right": {"source": right_label, **results["right"]},
+        "scope": "recorded and exception tests in blood/port_tests.blood",
+        "tool_version": __version__,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"equiv: {'equivalent on recorded tests' if equivalent else 'NOT equivalent'} (left {'pass' if results['left']['passed'] else 'fail'}, right {'pass' if results['right']['passed'] else 'fail'})")
+    return 0 if equivalent else 1
+
+
+def cmd_bench_sweep(args):
+    import importlib.util
+    import statistics
+    import time
+    project = Path(args.project).resolve()
+    state = load_state(project)
+    key = getattr(args, "unit", None)
+    if not key:
+        for candidate in sorted(state.get("units", {})):
+            info = state["units"][candidate]
+            if info.get("records") and not info.get("errors") and not (set(info.get("arg_types") or []) & {"map<str, i64>", "map<str, f64>", "map<str, bool>", "map<str, str>"}):
+                key = candidate
+                break
+    if not key or key not in state.get("units", {}):
+        print("bench-sweep failed: no unit found; pass --unit module:func")
+        return 1
+    info = state["units"][key]
+    if info.get("backend", "python") != "python":
+        print("bench-sweep currently measures Python originals through the ctypes bridge")
+        return 1
+    if not info.get("records"):
+        print("bench-sweep failed: unit has no recorded cases")
+        return 1
+    bridge_args = argparse.Namespace(project=str(project), unit=key, language=None, timeout=getattr(args, "timeout", 120), json=True)
+    bridge_output, bridge_failed = capture_call(cmd_bridge, bridge_args)
+    if bridge_failed:
+        print("bench-sweep failed: bridge build failed")
+        print(bridge_output.strip()[-1200:])
+        return 1
+    wrapper_path = project / STATE_DIR / "bridge.py"
+    if not wrapper_path.exists():
+        print("bench-sweep failed: bridge.py missing")
+        return 1
+    sys.path.insert(0, str(project / STATE_DIR))
+    spec = importlib.util.spec_from_file_location("blood_bridge_sweep", wrapper_path)
+    bridge_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bridge_module)
+    if not hasattr(bridge_module, info["blood_fn"]):
+        print(f"bench-sweep failed: bridge wrapper has no {info['blood_fn']}")
+        return 1
+    bridge_fn = getattr(bridge_module, info["blood_fn"])
+    source_path = (project / info["file"]).resolve()
+    mod_spec = importlib.util.spec_from_file_location("blood_bench_sweep_orig", source_path)
+    module = importlib.util.module_from_spec(mod_spec)
+    mod_spec.loader.exec_module(module)
+    if info.get("class"):
+        cls = getattr(module, info["class"])
+        if info.get("kind") == "instance":
+            original_fn = lambda *a: getattr(cls(), info["method"])(*a)
+        else:
+            original_fn = getattr(cls, info["method"])
+    else:
+        original_fn = getattr(module, info["func"])
+    case = info["records"][0]
+    base_args = list(case.get("args") or [])
+    arg_types = info.get("arg_types") or []
+    list_positions = [i for i, t in enumerate(arg_types) if str(t).startswith("list<")]
+    sizes = []
+    for piece in str(getattr(args, "sizes", "1,10,100")).split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        if not piece.isdigit() or int(piece) < 1:
+            print("bench-sweep failed: --sizes must be comma-separated positive integers")
+            return 1
+        sizes.append(int(piece))
+    if not sizes:
+        print("bench-sweep failed: no sizes supplied")
+        return 1
+    rows = []
+    for size in sizes:
+        args_for_size = list(base_args)
+        if list_positions:
+            position = list_positions[0]
+            original_list = list(args_for_size[position])
+            if original_list:
+                args_for_size[position] = [original_list[i % len(original_list)] for i in range(size)]
+            else:
+                args_for_size[position] = [0 for _ in range(size)]
+            calls = 3
+            kind = "list_arg"
+        else:
+            calls = size
+            kind = "calls"
+        original_samples = []
+        blood_samples = []
+        for _ in range(max(1, getattr(args, "repeats", 3))):
+            start = time.perf_counter()
+            for _call in range(calls):
+                original_fn(*args_for_size)
+            original_samples.append((time.perf_counter() - start) * 1000 / calls)
+            start = time.perf_counter()
+            for _call in range(calls):
+                bridge_fn(*args_for_size)
+            blood_samples.append((time.perf_counter() - start) * 1000 / calls)
+        original_ms = statistics.median(original_samples)
+        blood_ms = statistics.median(blood_samples)
+        rows.append({
+            "size": size,
+            "kind": kind,
+            "calls_per_sample": calls,
+            "original_ms_per_call": round(original_ms, 4),
+            "blood_ms_per_call": round(blood_ms, 4),
+            "bridge_gap_us": round((blood_ms - original_ms) * 1000, 2),
+            "speedup": round(original_ms / blood_ms, 2) if blood_ms else None,
+        })
+    payload = {"unit": key, "sizes": sizes, "rows": rows, "list_positions": list_positions, "note": "per-call includes bridge/FFI overhead; bridge_gap_us = Blood bridge minus Python original", "tool_version": __version__}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        for row in rows:
+            print(f"{row['kind']} size={row['size']}: original {row['original_ms_per_call']} ms, bridge {row['blood_ms_per_call']} ms ({row['speedup']}x)")
+    return 0
+
+
+def cmd_prove(args):
+    import ast
+    import itertools
+    claim = args.claim
+    variables = [name.strip() for name in (args.vars or "a,b").split(",") if name.strip()]
+    if not variables or any(not name.isidentifier() for name in variables):
+        print("prove failed: --vars must be comma-separated identifiers")
+        return 1
+    bounds = str(args.range)
+    if ".." in bounds:
+        try:
+            low_text, high_text = bounds.split("..", 1)
+            low, high = int(low_text), int(high_text)
+        except ValueError:
+            print("prove failed: --range must be N or LOW..HIGH")
+            return 1
+    else:
+        try:
+            span = abs(int(bounds))
+        except ValueError:
+            print("prove failed: --range must be N or LOW..HIGH")
+            return 1
+        low, high = -span, span
+    if low > high:
+        print("prove failed: empty range")
+        return 1
+    try:
+        tree = ast.parse(claim, mode="eval")
+    except SyntaxError as error:
+        print(f"prove failed: invalid claim: {error}")
+        return 1
+    allowed = (ast.Expression, ast.BoolOp, ast.Compare, ast.BinOp, ast.UnaryOp, ast.Name, ast.Load, ast.Constant,
+               ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod, ast.USub, ast.UAdd, ast.Not,
+               ast.And, ast.Or, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+    for node in ast.walk(tree):
+        if not isinstance(node, allowed):
+            print(f"prove failed: unsupported expression node {type(node).__name__}")
+            return 1
+    values = list(range(low, high + 1))
+    total = len(values) ** len(variables)
+    if total > args.limit:
+        print(f"prove failed: {total} assignments exceed --limit {args.limit}")
+        return 1
+    code = compile(tree, "<claim>", "eval")
+    checked = 0
+    counterexample = None
+    for assignment in itertools.product(values, repeat=len(variables)):
+        env = dict(zip(variables, assignment))
+        try:
+            result = eval(code, {"__builtins__": {}}, env)
+        except (ArithmeticError, ValueError) as error:
+            counterexample = {"args": env, "error": str(error)}
+            break
+        checked += 1
+        if not bool(result):
+            counterexample = {"args": env, "result": bool(result)}
+            break
+    passed = counterexample is None
+    payload = {"passed": passed, "claim": claim, "vars": variables, "range": [low, high], "checked": checked, "total": total, "counterexample": counterexample}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    elif passed:
+        print(f"proved bounded arithmetic: {claim} for all {checked} assignments ({low}..{high})")
+    else:
+        print(f"prove failed: counterexample {counterexample} for {claim}")
+    return 0 if passed else 1
+
+
+def _spec_type(value):
+    aliases = {"int": "i64", "i64": "i64", "float": "f64", "f64": "f64", "bool": "bool", "str": "str",
+               "string": "str", "bytes": "bytes", "list<str>": "list<str>", "list<i64>": "list<i64>",
+               "list<f64>": "list<f64>", "list<bool>": "list<bool>"}
+    text = str(value).strip()
+    if text in aliases:
+        return aliases[text]
+    if text.startswith("list<") and text.endswith(">") and text[5:-1] in aliases:
+        return "list<" + aliases[text[5:-1]] + ">"
+    raise ValueError(f"unsupported spec type: {value}")
+
+
+def _spec_params(text):
+    params = []
+    types = []
+    for item in (text or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ":" not in item:
+            raise ValueError(f"parameter must be name:type, got {item}")
+        name, btype = item.split(":", 1)
+        name = name.strip()
+        if not name.isidentifier():
+            raise ValueError(f"invalid parameter name: {name}")
+        params.append(name)
+        types.append(_spec_type(btype))
+    return params, types
+
+
+def cmd_new(args):
+    project = Path(args.project).resolve()
+    if (project / STATE_DIR / "spec.json").exists():
+        print(f"new failed: {project} already has a spec")
+        return 1
+    spec = {}
+    if getattr(args, "spec", None):
+        spec_path = Path(args.spec)
+        if not spec_path.is_absolute():
+            spec_path = (Path.cwd() / spec_path).resolve()
+        if not spec_path.is_file():
+            print(f"new failed: spec file missing: {spec_path}")
+            return 1
+        spec = json.loads(spec_path.read_text())
+    fn = spec.get("fn") or getattr(args, "fn", None) or "main"
+    if not str(fn).isidentifier():
+        print("new failed: --fn must be an identifier")
+        return 1
+    name = spec.get("name") or getattr(args, "name", None) or project.name
+    params_text = spec.get("params", getattr(args, "params", ""))
+    if isinstance(params_text, list):
+        params = [item.split(":", 1)[0].strip() for item in params_text]
+        types = [_spec_type(item.split(":", 1)[1]) for item in params_text]
+    else:
+        params, types = _spec_params(params_text)
+    returns = _spec_type(spec.get("returns", getattr(args, "returns", "i64")))
+    examples = spec.get("examples") or []
+    if getattr(args, "examples", None):
+        examples_path = Path(args.examples)
+        if not examples_path.is_absolute():
+            examples_path = (Path.cwd() / examples_path).resolve()
+        if not examples_path.is_file():
+            print(f"new failed: examples file missing: {examples_path}")
+            return 1
+        loaded = json.loads(examples_path.read_text())
+        examples = loaded.get("examples", loaded) if isinstance(loaded, dict) else loaded
+    if not isinstance(examples, list):
+        print("new failed: examples must be a list")
+        return 1
+    records = []
+    for index, example in enumerate(examples):
+        if isinstance(example, dict) and "args" in example and "result" in example:
+            args_value, result = example["args"], example["result"]
+        elif isinstance(example, list) and len(example) == 2:
+            args_value, result = example[0], example[1]
+        else:
+            print(f"new failed: example {index} must be object with args/result or [args, result]")
+            return 1
+        if not isinstance(args_value, list) or len(args_value) != len(params):
+            print(f"new failed: example {index} needs {len(params)} arguments")
+            return 1
+        records.append({"args": args_value, "result": result})
+    rules = list(spec.get("rules") or [])
+    for rule in (getattr(args, "rule", None) or []):
+        rules.append(rule)
+    if not rules:
+        print("new failed: at least one --rule is required (write rules before code)")
+        return 1
+    spec = {"name": name, "fn": fn, "params": params, "arg_types": types, "return_type": returns, "examples": records, "rules": rules, "approved": False}
+    (project / STATE_DIR).mkdir(parents=True, exist_ok=True)
+    spec_path = project / STATE_DIR / "spec.json"
+    write_text(spec_path, json.dumps(spec, indent=2, sort_keys=True) + "\n")
+    write_package(project)
+    state = new_state("spec")
+    ensure_state(state)
+    info = {
+        "blood_fn": fn, "params": params, "arg_types": types, "return_type": returns,
+        "param_defaults": {}, "state_transitions": [], "file_effects": [], "records": records, "errors": [],
+        "skipped": 0, "stub": None, "backend": "spec", "source_sha256": file_sha(project, f"{STATE_DIR}/spec.json"),
+    }
+    info["stub"] = stub_for(info)
+    port_path = project / "blood/port.blood"
+    write_text(port_path, f"namespace {NAMESPACE}\n\n{info['stub']}\n")
+    key = f"spec:{fn}"
+    state["units"][key] = {
+        "key": key, "blood_fn": fn, "module": "spec", "func": fn, "file": f"{STATE_DIR}/spec.json", "line": 0,
+        "params": params, "arg_types": types, "return_type": returns, "param_defaults": {}, "state_transitions": [],
+        "file_effects": [], "records": records, "errors": [], "cases": len(records), "errors_count": 0, "skipped": 0,
+        "stub": info["stub"], "source_sha256": info["source_sha256"], "backend": "spec", "class": None, "method": None, "kind": "function",
+    }
+    save_state(project, state)
+    write_tests(project, state)
+    payload = {"project": str(project), "spec": str(spec_path), "unit": key, "blood_fn": fn, "examples": len(records), "rules": len(rules), "approved": False, "port": str(port_path), "tool_version": __version__}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"created spec-first project {project}: {key} with {len(records)} examples and {len(rules)} rules")
+        print(f"next: write examples/rules, run blood-anything spec check {project}, then spec approve {project}")
+    return 0
+
+
+def cmd_spec(args):
+    action = getattr(args, "spec_command", None)
+    project = Path(args.project).resolve()
+    spec_path = project / STATE_DIR / "spec.json"
+    port_path = project / "blood/port.blood"
+    if not spec_path.exists() or not port_path.exists():
+        print("spec failed: not a spec-first project; run blood-anything new first")
+        return 1
+    spec = json.loads(spec_path.read_text())
+    if action == "approve":
+        state = load_state(project)
+        unit = next(iter(state.get("units", {}).values()), None)
+        if unit is None:
+            print("spec failed: state has no spec unit")
+            return 1
+        block = extract_function(port_path.read_text(), unit["blood_fn"])
+        if block is None or normalize_block(block) != normalize_block(unit.get("stub", "")):
+            print("spec approve failed: write implementation only after approving the spec; restore the empty stub first")
+            return 1
+        if not spec.get("examples") or not spec.get("rules"):
+            print("spec approve failed: at least one example and one rule are required")
+            return 1
+        try:
+            completed = subprocess.run([blood_bin(), "test"], cwd=project / "blood", capture_output=True, text=True, timeout=getattr(args, "timeout", 120))
+        except subprocess.TimeoutExpired:
+            print("spec approve failed: blood test timed out")
+            return 1
+        if completed.returncode == 0:
+            print("spec approve failed: examples pass against the empty implementation; add examples that fail before code")
+            return 1
+        spec["approved"] = True
+        spec["example_digest"] = hashlib.sha256(json.dumps({"examples": spec["examples"], "rules": spec["rules"]}, sort_keys=True).encode()).hexdigest()
+        write_text(spec_path, json.dumps(spec, indent=2, sort_keys=True) + "\n")
+        state = load_state(project)
+        for info in state.get("units", {}).values():
+            info["source_sha256"] = file_sha(project, f"{STATE_DIR}/spec.json")
+        save_state(project, state)
+        if getattr(args, "json", False):
+            print(json.dumps({"approved": True, "digest": spec["example_digest"], "examples": len(spec["examples"]), "rules": len(spec["rules"])}, indent=2, sort_keys=True))
+        else:
+            print(f"spec approved: {len(spec['examples'])} examples failed against the empty stub; implement blood/port.blood then run gate")
+        return 0
+    try:
+        completed = subprocess.run([blood_bin(), "test"], cwd=project / "blood", capture_output=True, text=True, timeout=getattr(args, "timeout", 120))
+        output = (completed.stdout + completed.stderr).strip()
+        passed = completed.returncode == 0
+        payload = {"passed": passed, "red": not passed, "approved": bool(spec.get("approved")), "summary": output.splitlines()[-1] if output else "", "project": str(project), "tool_version": __version__}
+    except subprocess.TimeoutExpired:
+        payload = {"passed": False, "red": True, "approved": bool(spec.get("approved")), "summary": "blood test timed out", "tool_version": __version__}
+        passed = False
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    elif payload["passed"]:
+        print(f"spec check passed: {payload['summary']}")
+    else:
+        print(f"spec check red (expected before implementation): {payload['summary']}")
+    return 0 if payload["passed"] else 1
+
+
+def cmd_sync(args):
+    project = Path(args.project).resolve()
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        print("sync failed: no .blood-anything/state.json; run transfuse first")
+        return 1
+    state = load_state(project)
+    port_path = project / "blood/port.blood"
+    before_port = port_path.read_text() if port_path.exists() else ""
+    before_blocks = {key: extract_function(before_port, info.get("blood_fn", "")) for key, info in state.get("units", {}).items()}
+    before_implemented = {key for key, info in state.get("units", {}).items() if before_blocks.get(key) and normalize_block(before_blocks[key]) != normalize_block(info.get("stub", ""))}
+    record_common = argparse.Namespace(project=str(project), inputs=getattr(args, "inputs", None), adapter=getattr(args, "adapter", None), refresh=True, timeout=getattr(args, "timeout", 120), only=getattr(args, "only", None), json=True)
+    record_output, record_failed = capture_call(cmd_transfuse, record_common)
+    if record_failed:
+        print("sync failed during record: " + record_output.strip())
+        return 1
+    draft_common = argparse.Namespace(project=str(project), only=getattr(args, "only", None), language=None, limit=None, dry_run=False, json=True)
+    draft_output, draft_failed = capture_call(cmd_draft, draft_common)
+    if draft_failed:
+        print("sync failed during draft: " + draft_output.strip())
+        return 1
+    state = load_state(project)
+    after_port = port_path.read_text() if port_path.exists() else ""
+    preserved = []
+    drafted = []
+    missing = []
+    for key, info in state.get("units", {}).items():
+        block = extract_function(after_port, info.get("blood_fn", ""))
+        if block is None:
+            missing.append(key)
+            continue
+        if key in before_implemented and before_blocks.get(key) and normalize_block(block) == normalize_block(before_blocks[key]):
+            preserved.append(key)
+        if normalize_block(block) != normalize_block(info.get("stub", "")):
+            if key not in before_implemented:
+                drafted.append(key)
+    payload = {
+        "prepared": len(state.get("units", {})),
+        "preserved": sorted(preserved),
+        "drafted": sorted(drafted),
+        "missing": sorted(missing),
+        "port": str(port_path),
+        "tool_version": __version__,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"synced {payload['prepared']} units; preserved {len(preserved)} hand-edited blocks; drafted {len(drafted)}")
+        if missing:
+            print("missing: " + ", ".join(missing))
+    return 0 if not missing else 1
+
+
+def cmd_export(args):
+    project = Path(args.project).resolve()
+    state_path = project / STATE_DIR / STATE_FILE
+    if not state_path.exists():
+        print("export failed: run transfuse first")
+        return 1
+    state = load_state(project)
+    port_path = project / "blood/port.blood"
+    if not port_path.exists():
+        print("export failed: blood/port.blood missing")
+        return 1
+    verify = not getattr(args, "skip_gate", False)
+    if verify:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            gate_code = run_gate(project, state, timeout=getattr(args, "timeout", 120), held_out=0, as_json=True)
+        if gate_code != 0:
+            print("export failed: gate must pass before export")
+            print(buffer.getvalue().strip()[-1200:])
+            return 1
+    out_arg = getattr(args, "out", None)
+    out_dir = project / "export"
+    if out_arg:
+        target = Path(out_arg)
+        if not target.is_absolute():
+            target = (Path.cwd() / target).resolve()
+        if target.suffix in (".so", ".dylib", ".dll", ".a"):
+            lib_path = target
+            out_dir = target.parent
+        else:
+            out_dir = target
+            lib_path = out_dir / ("libblood_port.dylib" if sys.platform == "darwin" else "libblood_port.so")
+    else:
+        lib_path = out_dir / ("libblood_port.dylib" if sys.platform == "darwin" else "libblood_port.so")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    timeout = getattr(args, "timeout", 120)
+    header_path = out_dir / "blood_port.h"
+    if getattr(args, "binary", False):
+        manifest = (project / "blood" / "package.blood").read_text() if (project / "blood" / "package.blood").exists() else ""
+        if "entry" not in manifest:
+            print("export failed: --binary requires an entry in blood/package.blood")
+            return 1
+        binary_path = out_dir / "blood_port_app"
+        try:
+            built = subprocess.run([blood_bin(), "build", ".", "-o", str(binary_path)], cwd=project / "blood", capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            print("export failed: blood build timed out")
+            return 1
+        if built.returncode != 0:
+            print((built.stdout + built.stderr).strip()[-1500:])
+            print("export failed: blood build did not compile")
+            return 1
+        artifact = binary_path
+    else:
+        bridge_args = argparse.Namespace(project=str(project), unit=None, language=None, timeout=timeout, json=True)
+        bridge_output, bridge_failed = capture_call(cmd_bridge, bridge_args)
+        if bridge_failed:
+            print("export failed: no bridgeable units or bridge build failed")
+            print(bridge_output.strip()[-1500:])
+            return 1
+        source_lib = project / STATE_DIR / ("libbridge.dylib" if sys.platform == "darwin" else "libbridge.so")
+        source_header = project / STATE_DIR / "bridge.h"
+        source_wrapper = project / STATE_DIR / "bridge.py"
+        if not source_lib.exists():
+            print("export failed: bridge build produced no library")
+            return 1
+        lib_path = out_dir / source_lib.name
+        shutil.copy2(source_lib, lib_path)
+        if source_header.exists():
+            shutil.copy2(source_header, header_path)
+        if source_wrapper.exists():
+            shutil.copy2(source_wrapper, out_dir / "bridge.py")
+        artifact = lib_path
+    if not artifact.exists():
+        print("export failed: build produced no artifact")
+        return 1
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    manifest_payload = {
+        "project": str(project),
+        "unit_count": len(state.get("units", {})),
+        "gate": state.get("last_gate"),
+        "artifacts": [str(artifact)] + ([str(header_path)] if header_path.exists() else []),
+        "sha256": {artifact.name: digest},
+        "tool_version": __version__,
+    }
+    write_text(out_dir / "export-manifest.json", json.dumps(manifest_payload, indent=2, sort_keys=True) + "\n")
+    payload = {"out": str(out_dir), "artifact": str(artifact), "header": str(header_path) if header_path.exists() else None, "sha256": digest, "verified_gate": verify, "tool_version": __version__}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"exported {artifact} (sha256 {digest[:12]})")
+        if header_path.exists():
+            print(f"header: {header_path}")
+    return 0
+
+
+def cmd_jsonl_compare(args):
+    import shlex
+    left = shlex.split(args.left)
+    right = shlex.split(args.right)
+    if not left or not right:
+        print("jsonl-compare failed: --left and --right commands are required")
+        return 1
+    cases_path = Path(args.cases)
+    if not cases_path.is_file():
+        print(f"jsonl-compare failed: cases file missing: {cases_path}")
+        return 1
+    cwd = Path(args.cwd).resolve() if getattr(args, "cwd", None) else None
+    timeout = getattr(args, "timeout", 30)
+    results = []
+    mismatches = 0
+
+    def run_one(command, extra, stdin_text):
+        proc = subprocess.run(command + extra, input=stdin_text, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return {"exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
+
+    for line_number, line in enumerate(cases_path.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            case = json.loads(line)
+        except json.JSONDecodeError as error:
+            print(f"jsonl-compare failed: line {line_number}: {error}")
+            return 1
+        extra = [str(item) for item in (case.get("args") or [])]
+        stdin_text = case.get("stdin")
+        if stdin_text is not None and not isinstance(stdin_text, str):
+            stdin_text = json.dumps(stdin_text)
+        try:
+            left_result = run_one(left, extra, stdin_text)
+            right_result = run_one(right, extra, stdin_text)
+        except subprocess.TimeoutExpired:
+            results.append({"id": case.get("id", line_number), "ok": False, "error": "timeout"})
+            mismatches += 1
+            continue
+        ok = left_result == right_result
+        if not ok:
+            mismatches += 1
+        results.append({"id": case.get("id", line_number), "ok": ok, "left": left_result if not ok else None, "right": right_result if not ok else None})
+    payload = {"cases": len(results), "mismatches": mismatches, "passed": mismatches == 0, "results": results}
+    out = getattr(args, "out", None)
+    if out:
+        write_text(Path(out), "\n".join(json.dumps(row, sort_keys=True) for row in results) + ("\n" if results else ""))
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"jsonl-compare: {len(results)} cases, {mismatches} mismatches")
+        for row in results:
+            if not row.get("ok"):
+                print(f"  mismatch {row.get('id')}")
+    return 0 if mismatches == 0 else 1
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -13438,6 +14651,10 @@ def main(argv=None):
     gate.add_argument("--history", action="store_true", help="print passing gate history instead of running gate")
     gate.add_argument("--limit", type=int, default=10, help="number of history entries with --history")
     gate.add_argument("--wasm", action="store_true", help="check wasm32-unknown and wasm32-wasi builds")
+    gate.add_argument("--accept-known-failures", type=int, default=None, help="review and accept up to N current failures (reported as known failures, never a clean pass)")
+    gate.add_argument("--base", help="git ref or state JSON baseline whose unit/case/contract counts must not shrink")
+    gate.add_argument("--junit", help="write JUnit XML test results to this path")
+    gate.add_argument("--sarif", help="write SARIF 2.1.0 diagnostics to this path")
     status = sub.add_parser("status", help="list units and whether each is still a stub")
     status.add_argument("project")
     status.add_argument("--strict", action="store_true", help="exit 1 when any unit is not ported")
@@ -13504,6 +14721,7 @@ def main(argv=None):
     bench.add_argument("--all", action="store_true")
     bench.add_argument("--json", action="store_true")
     mcp = sub.add_parser("mcp", help="run the MCP stdio server")
+    mcp.add_argument("--http", metavar="HOST:PORT", help="serve MCP JSON-RPC over HTTP plus an SSE endpoint instead of stdio")
     mcp.set_defaults(command="mcp")
     bridge = sub.add_parser("bridge", help="build a C ABI shared library and Python wrapper for ported functions")
     bridge.add_argument("project")
@@ -13511,9 +14729,84 @@ def main(argv=None):
     bridge.add_argument("--language", help="only bridge units from this backend")
     bridge.add_argument("--timeout", type=float, default=120)
     bridge.add_argument("--json", action="store_true")
+    sweep = sub.add_parser("bench-sweep", help="sweep batch/list sizes through the generated ctypes bridge and report per-call overhead")
+    sweep.add_argument("project")
+    sweep.add_argument("--unit")
+    sweep.add_argument("--sizes", default="1,10,100")
+    sweep.add_argument("--repeats", type=int, default=3)
+    sweep.add_argument("--timeout", type=float, default=120)
+    sweep.add_argument("--json", action="store_true")
+    new_cmd = sub.add_parser("new", help="start a spec-first Blood project with examples and rules before code")
+    new_cmd.add_argument("project")
+    new_cmd.add_argument("--name")
+    new_cmd.add_argument("--fn", default="main")
+    new_cmd.add_argument("--params", default="")
+    new_cmd.add_argument("--returns", default="i64")
+    new_cmd.add_argument("--spec", help="JSON spec with fn/params/returns/examples/rules")
+    new_cmd.add_argument("--examples", help="JSON list of examples ({args, result} or [args, result])")
+    new_cmd.add_argument("--rule", action="append", help="hand-written rule (repeatable)")
+    new_cmd.add_argument("--json", action="store_true")
+    spec_cmd = sub.add_parser("spec", help="check or approve a spec-first Blood project")
+    spec_sub = spec_cmd.add_subparsers(dest="spec_command", required=True)
+    spec_check = spec_sub.add_parser("check")
+    spec_check.add_argument("project")
+    spec_check.add_argument("--timeout", type=float, default=120)
+    spec_check.add_argument("--json", action="store_true")
+    spec_approve = spec_sub.add_parser("approve")
+    spec_approve.add_argument("project")
+    spec_approve.add_argument("--timeout", type=float, default=120)
+    spec_approve.add_argument("--json", action="store_true")
+    result_cmd = sub.add_parser("result", help="page through recorded cases and errors")
+    result_cmd.add_argument("project")
+    result_cmd.add_argument("--unit")
+    result_cmd.add_argument("--offset", type=int, default=0)
+    result_cmd.add_argument("--limit", type=int, default=100)
+    result_cmd.add_argument("--out")
+    result_cmd.add_argument("--json", action="store_true")
+    pr_card = sub.add_parser("pr-card", help="render a concise Markdown review card for a PR")
+    pr_card.add_argument("project")
+    pr_card.add_argument("--out")
+    pr_card.add_argument("--json", action="store_true")
+    equiv = sub.add_parser("equiv", help="compare two ports or git commits on the recorded test suite")
+    equiv.add_argument("project")
+    equiv.add_argument("--left", required=True, help="left port.blood path or git ref:blood/port.blood")
+    equiv.add_argument("--right", required=True, help="right port.blood path or git ref:blood/port.blood")
+    equiv.add_argument("--timeout", type=float, default=120)
+    equiv.add_argument("--json", action="store_true")
+    sync = sub.add_parser("sync", help="refresh recordings and draft new stubs while preserving hand-edited port functions")
+    sync.add_argument("project")
+    sync.add_argument("--inputs", help="extra case JSON for recording")
+    sync.add_argument("--adapter")
+    sync.add_argument("--only")
+    sync.add_argument("--timeout", type=float, default=120)
+    sync.add_argument("--json", action="store_true")
+    export = sub.add_parser("export", help="verify the gate and build a Blood library or binary artifact")
+    export.add_argument("project")
+    export.add_argument("--out", help="output directory or library path")
+    export.add_argument("--binary", action="store_true", help="build the package entry binary instead of a cdylib")
+    export.add_argument("--skip-gate", action="store_true", help="skip verification (not recommended)")
+    export.add_argument("--timeout", type=float, default=120)
+    export.add_argument("--json", action="store_true")
+    jcompare = sub.add_parser("jsonl-compare", help="compare two executables over a JSONL case protocol")
+    jcompare.add_argument("cases")
+    jcompare.add_argument("--left", required=True, help="left command line")
+    jcompare.add_argument("--right", required=True, help="right command line")
+    jcompare.add_argument("--cwd")
+    jcompare.add_argument("--timeout", type=float, default=30)
+    jcompare.add_argument("--out", help="write mismatch/result records as JSONL")
+    jcompare.add_argument("--json", action="store_true")
+    prove = sub.add_parser("prove", help="exhaustively check a bounded arithmetic claim over small integer assignments")
+    prove.add_argument("--claim", required=True, help="python-style arithmetic/boolean expression, e.g. \"a + b == b + a\"")
+    prove.add_argument("--vars", default="a,b", help="comma-separated variable names")
+    prove.add_argument("--range", default="3", help="integer range N ((-N)..N) or LOW..HIGH")
+    prove.add_argument("--limit", type=int, default=200000, help="maximum assignments to check")
+    prove.add_argument("--json", action="store_true")
     contracts = sub.add_parser("contracts", help="apply Blood requires/ensures clauses from .blood-anything/contracts.json")
     contracts.add_argument("project")
     contracts.add_argument("--json", action="store_true")
+    contracts.add_argument("--infer", action="store_true", help="propose clauses from recorded cases without applying them")
+    contracts.add_argument("--accept", nargs="?", const="", metavar="PROPOSALS", help="accept proposals into contracts.json and apply them")
+    contracts.add_argument("--out", help="proposal output path with --infer")
     setup = sub.add_parser("setup", aliases=["setup-agent", "init"], help="install the agent skill and print MCP config (init writes .mcp.json)")
     setup.add_argument("project")
     setup.add_argument("--write", action="store_true")
@@ -13746,6 +15039,26 @@ def main(argv=None):
         return cmd_mcp(args)
     if args.command == "bridge":
         return cmd_bridge(args)
+    if args.command == "bench-sweep":
+        return cmd_bench_sweep(args)
+    if args.command == "prove":
+        return cmd_prove(args)
+    if args.command == "new":
+        return cmd_new(args)
+    if args.command == "spec":
+        return cmd_spec(args)
+    if args.command == "result":
+        return cmd_result(args)
+    if args.command == "pr-card":
+        return cmd_pr_card(args)
+    if args.command == "equiv":
+        return cmd_equiv(args)
+    if args.command == "sync":
+        return cmd_sync(args)
+    if args.command == "export":
+        return cmd_export(args)
+    if args.command == "jsonl-compare":
+        return cmd_jsonl_compare(args)
     if args.command == "contracts":
         return cmd_contracts(args)
     if args.command in ("setup", "setup-agent", "init"):

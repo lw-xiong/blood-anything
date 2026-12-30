@@ -9781,3 +9781,127 @@ else:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoadmapEvidenceBatchTests(unittest.TestCase):
+    def cli(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ba.main(list(args))
+        return code, out.getvalue()
+
+    def inc_project(self, tmp):
+        project = Path(tmp) / "p"
+        project.mkdir()
+        (project / "app.py").write_text("def inc(a: int) -> int:\n    return a + 1\n")
+        self.assertEqual(self.cli("transfuse", str(project))[0], 0)
+        self.assertEqual(self.cli("draft", str(project))[0], 0)
+        return project
+
+    def test_contracts_infer_accept_gate_known_failures_and_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self.inc_project(tmp)
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 0)
+            code, output = self.cli("contracts", str(project), "--infer", "--json")
+            self.assertEqual(code, 0)
+            proposals = json.loads(output)["proposals"]
+            self.assertIn("app:inc", proposals)
+            self.assertEqual(self.cli("contracts", str(project), "--accept")[0], 0)
+            port = project / "blood/port.blood"
+            self.assertIn("requires a >= -1", port.read_text())
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 0)
+            with_contracts = port.read_text()
+            port.write_text(with_contracts.replace("requires a >= -1\n", "").replace("requires a <= 100\n", "").replace("ensures { r => r >= 0 && r <= 101 }\n", ""))
+            code, output = self.cli("gate", str(project), "--held-out", "0", "--json")
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(output)["reason"], "contracts_failed")
+            port.write_text(with_contracts.replace("a + 1", "a + 2"))
+            code, output = self.cli("gate", str(project), "--held-out", "0", "--accept-known-failures", "10", "--json")
+            self.assertEqual(code, 0)
+            known = json.loads(output)
+            self.assertEqual(known["reason"], "known_failures")
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 0)
+            baseline = project / "baseline.json"
+            baseline.write_text(json.dumps({"units": 99, "cases": 999, "clauses": 0}))
+            code, output = self.cli("gate", str(project), "--held-out", "0", "--base", str(baseline), "--json")
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(output)["reason"], "base_weaker")
+
+    def test_prove_bounded_arithmetic(self):
+        code, output = self.cli("prove", "--claim", "a + b == b + a", "--vars", "a,b", "--range", "2", "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(output)["passed"])
+        code, output = self.cli("prove", "--claim", "a * 2 == a + 1", "--vars", "a", "--range", "2", "--json")
+        self.assertEqual(code, 1)
+        self.assertIsNotNone(json.loads(output)["counterexample"])
+
+    def test_sync_preserves_hand_edit_and_drafts_new_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self.inc_project(tmp)
+            port = project / "blood/port.blood"
+            port.write_text(port.read_text().replace("a + 1", "// hand edit\n    let x = a + 1\n    x"))
+            (project / "app.py").write_text("def inc(a: int) -> int:\n    return a + 1\n\ndef twice(a: int) -> int:\n    return a * 2\n")
+            code, output = self.cli("sync", str(project), "--json")
+            self.assertEqual(code, 0)
+            result = json.loads(output)
+            self.assertIn("app:inc", result["preserved"])
+            self.assertIn("app:twice", result["drafted"])
+            text = port.read_text()
+            self.assertIn("// hand edit", text)
+            self.assertIn("fn app_twice", text)
+
+    def test_spec_first_requires_red_examples_then_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "specproj"
+            examples = Path(tmp) / "examples.json"
+            examples.write_text(json.dumps([{"args": [1, 2], "result": 3}, {"args": [-2, 5], "result": 3}]))
+            code, _ = self.cli("new", str(project), "--name", "demo", "--fn", "add", "--params", "a:i64,b:i64", "--returns", "i64", "--examples", str(examples), "--rule", "returns the sum")
+            self.assertEqual(code, 0)
+            self.assertEqual(self.cli("spec", "check", str(project))[0], 1)
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 1)
+            self.assertEqual(self.cli("spec", "approve", str(project), "--json")[0], 0)
+            port = project / "blood/port.blood"
+            port.write_text(port.read_text().replace("// stub\n    0", "a + b"))
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 0)
+
+    def test_result_pr_card_equiv_and_gate_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self.inc_project(tmp)
+            junit = Path(tmp) / "junit.xml"
+            sarif = Path(tmp) / "gate.sarif"
+            self.assertEqual(self.cli("gate", str(project), "--held-out", "0", "--junit", str(junit), "--sarif", str(sarif))[0], 0)
+            self.assertIn("<testsuite", junit.read_text())
+            self.assertEqual(json.loads(sarif.read_text())["version"], "2.1.0")
+            self.assertEqual(self.cli("result", str(project), "--limit", "2", "--json")[0], 0)
+            card = Path(tmp) / "card.md"
+            self.assertEqual(self.cli("pr-card", str(project), "--out", str(card))[0], 0)
+            self.assertIn("## Blood Anything review card", card.read_text())
+            good = Path(tmp) / "good.blood"
+            good.write_text((project / "blood/port.blood").read_text())
+            bad = Path(tmp) / "bad.blood"
+            bad.write_text(good.read_text().replace("a + 1", "a + 2"))
+            self.assertEqual(self.cli("equiv", str(project), "--left", str(good), "--right", str(good), "--json")[0], 0)
+            self.assertEqual(self.cli("equiv", str(project), "--left", str(good), "--right", str(bad), "--json")[0], 1)
+
+    def test_jsonl_compare_and_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = Path(tmp) / "cases.jsonl"
+            cases.write_text('{"id": 1, "args": ["ok"]}\n')
+            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", "/bin/echo", "--right", "/bin/echo", "--json")[0], 0)
+            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", "/bin/echo", "--right", "/bin/false")[0], 1)
+            project = self.inc_project(tmp)
+            out = Path(tmp) / "export"
+            code, output = self.cli("export", str(project), "--out", str(out), "--json")
+            self.assertEqual(code, 0)
+            self.assertTrue((out / "libbridge.so").exists() or (out / "libbridge.dylib").exists())
+            self.assertTrue((out / "export-manifest.json").exists())
+
+    def test_mcp_resources_prompts_and_initialize(self):
+        init = ba.mcp_handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"}, Path("."))
+        caps = init["result"]["capabilities"]
+        self.assertIn("resources", caps)
+        self.assertIn("prompts", caps)
+        resources = ba.mcp_handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list"}, Path("."))
+        self.assertTrue(resources["result"]["resources"])
+        prompts = ba.mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "migrate_project", "arguments": {"project": "."}}}, Path("."))
+        self.assertIn("gate", prompts["result"]["messages"][0]["content"]["text"])

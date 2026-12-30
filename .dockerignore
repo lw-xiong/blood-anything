@@ -1,0 +1,7 @@
+.git
+.blood-anything
+blood
+export
+__pycache__
+*.pyc
+tests
