@@ -111,10 +111,10 @@ Gate means: source hashes still match the recordings, no stub remains, replay te
 
 ## Limits
 
-- Drafts cover simple scalar functions and the documented collection/control-flow subsets, not arbitrary programs.
-- Async functions, nested collections, runtime `None` values and constructors with required arguments are not supported yet.
-- Bridges cover Python and C/C++ hosts for selected scalar/list functions; string-valued maps are not exported yet.
-- Check [ROADMAP.md](ROADMAP.md) and [docs/reference.md](docs/reference.md) before porting a large module.
+- Drafts cover simple functions and the documented collection/control-flow subsets across 11 backends; Bash and AWK record and gate but do not draft. Structured types, helper extraction and arbitrary programs are not drafted yet.
+- Async functions are not recorded. Python records `Option`/`None`, nested collections, non-string map keys, variadics, defaults and constructors with state transitions; other backends mostly cover scalar and one-level list/map signatures.
+- Bridges cover selected scalar, list, map and string signatures for Python, C/C++ hosts and generated Rust/Go wrappers; units with `needs`/`fails`, structured types and string-valued maps are not bridged yet.
+- Check [ROADMAP.md](ROADMAP.md), [docs/roadmap-research.md](docs/roadmap-research.md) and [docs/reference.md](docs/reference.md) before porting a large module.
 
 ## Compared with other tools
 
