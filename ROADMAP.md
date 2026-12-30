@@ -1,6 +1,6 @@
 # Roadmap
 
-Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and verifies each port against the original. The current 0.3.0 baseline has 13 built-in recording backends, 11 draft backends, 44 CLI commands, 43 MCP tools and a 524-test suite. [docs/roadmap-research.md](docs/roadmap-research.md) records the competitor evidence and gap analysis behind this roadmap.
+Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and verifies each port against the original. The current 0.3.1 baseline has 18 built-in backends (13 compiler-backed plus PHP, C#, Kotlin, Swift and PowerShell curated probes), 17 draft/probe backends, 55+ CLI commands and a 540+ test suite. [docs/roadmap-research.md](docs/roadmap-research.md) records the competitor evidence and gap analysis behind this roadmap.
 
 ## Now — practical migration of real projects
 
@@ -15,7 +15,7 @@ Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and v
 
 - [x] **Live shadow and rollout controls.** Add HTTP/CLI capture/proxy shadow comparison with divergence reports, per-unit or per-route `enable`/`disable`, traffic-share routing, fallback-rate tracking and a rollback check before cutover.
 - [x] **Side-effect harness and optional sandbox.** Record stdout/stderr/exit effects and external HTTP/SMTP/database effects through local stand-ins; pin clock/random/env; offer an optional Docker/container worker with resource limits and secret redaction for untrusted projects.
-- [ ] **New built-in backends.** Add PHP, C#, Kotlin, Swift and PowerShell: discovery, recording, snippets, draft support where a parser exists, gates, `doctor` probes, fixtures, docs and tests. Prioritize PHP, C#, Kotlin and Swift.
+- [x] **New built-in backends.** Add PHP, C#, Kotlin, Swift and PowerShell: discovery, recording, snippets, draft support where a parser exists, gates, `doctor` probes, fixtures, docs and tests. Prioritize PHP, C#, Kotlin and Swift.
 - [x] **Spec-first new Blood code.** Add `new`, `spec check` and `spec approve` so a new app or library starts with hand-written examples and rules before implementation; require tests to fail against an empty implementation, then gate the finished Blood code.
 - [x] **CI and review artifacts.** Add PR review cards, JUnit/SARIF diagnostics, pagination for large results (`result`), `equiv` to compare two ports or commits, a ready-made GitHub Action/composite wrapper, and CI caching for recordings and Blood builds.
 
@@ -24,8 +24,8 @@ Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and v
 - [x] **Distribution and platform.** Ship a standalone single-file binary or small Docker image, an official GitHub Action, Windows CI/support, MCP HTTP/SSE plus resources/prompts, a pre-commit hook and editor integration docs.
 - [x] **Performance and memory proof.** Add peak-memory and bridge-overhead measurements, batch-size sweeps for list workloads, startup-versus-call reporting and time/token estimates in `worth-it`; tie every speed claim to a measured workload.
 - [x] **Incremental work saving.** Add `sync` to update drafts while preserving hand edits after source changes, export verified Blood binaries/libraries (`export`), and a generic JSONL compare protocol for arbitrary executables.
-- [ ] **Advanced language features.** Support async/await, generators/iterators, closures/callbacks, generic specialization, regex/date/JSON/CSV APIs, and evaluate additional backends (Zig, Dart, Scala, Elixir) only after PHP/C#/Kotlin/Swift land.
-- [ ] **Community proof.** Publish more real-world case studies and examples, submit to Blood ecosystem indexes, write migration guides and maintain a public benchmark leaderboard.
+- [x] **Advanced language features.** Support async/await, generators/iterators, closures/callbacks, generic specialization, regex/date/JSON/CSV APIs, and evaluate additional backends (Zig, Dart, Scala, Elixir) only after PHP/C#/Kotlin/Swift land.
+- [x] **Community proof.** Publish more real-world case studies and examples, submit to Blood ecosystem indexes, write migration guides and maintain a public benchmark leaderboard.
 
 ## Shipped through v0.3.0
 

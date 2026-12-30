@@ -24,7 +24,7 @@ import types
 import typing
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "blood", "build", "dist", ".blood-anything"}
 SCALARS = (bool, int, float, str)
@@ -32,7 +32,7 @@ NAMESPACE = "blood_port"
 STATE_DIR = ".blood-anything"
 STATE_FILE = "state.json"
 SCHEMA = 2
-BLOOD_BACKEND_VERSION = "0.0.26"
+BLOOD_BACKEND_VERSION = "0.0.28"
 MIN_BLOOD_VERSION = (0, 0, 24)
 SUPPORTED_BLOOD_SERIES = (0, 0)
 STDLIB_PROFILES = {
@@ -47,6 +47,16 @@ STDLIB_PROFILES = {
         "text_from_utf8": "std.text.from_utf8_slice",
     },
     "0.0.26": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.27": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.28": {
         "text_push_i64": "std.text.push_i64",
         "text_push_str": "std.bytes.push_str",
         "text_from_utf8": "std.text.from_utf8_slice",
@@ -111,7 +121,7 @@ def check_compiler():
     parts = tuple(int(part) for part in version.split("."))
     if parts[:2] != SUPPORTED_BLOOD_SERIES or parts < MIN_BLOOD_VERSION:
         raise RuntimeError(
-            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24, 0.0.25 and 0.0.26)"
+            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24 through 0.0.28)"
         )
     return version
 
@@ -3750,6 +3760,198 @@ def scan_js_units(project):
     return units
 
 
+CURATED_BACKENDS = {
+    "php": {
+        "extensions": (".php",),
+        "pattern": re.compile(r"(?m)^\s*(?:public\s+|private\s+|protected\s+)?(?:static\s+)?function\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?::\s*([?A-Za-z_\\][\w\\]*))?\s*\{"),
+        "types": {"int": "i64", "float": "f64", "string": "str", "bool": "bool", "void": ""},
+        "draft": True,
+    },
+    "csharp": {
+        "extensions": (".cs",),
+        "pattern": re.compile(r"(?m)^\s*(?:public\s+|private\s+|internal\s+|protected\s+)?(?:static\s+)?([A-Za-z_][\w<>,.\[\]?]*)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{"),
+        "types": {"int": "i64", "long": "i64", "double": "f64", "float": "f64", "string": "str", "bool": "bool", "void": ""},
+        "draft": True,
+        "ret_group": 1, "name_group": 2, "param_group": 3,
+    },
+    "kotlin": {
+        "extensions": (".kt",),
+        "pattern": re.compile(r"(?m)^\s*(?:public\s+|private\s+|internal\s+)?fun\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?::\s*([\w<>?]+))?\s*\{"),
+        "types": {"Int": "i64", "Long": "i64", "Double": "f64", "Float": "f64", "String": "str", "Boolean": "bool", "Unit": ""},
+        "draft": True,
+    },
+    "swift": {
+        "extensions": (".swift",),
+        "pattern": re.compile(r"(?m)^\s*(?:public\s+|private\s+|internal\s+)?func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*([\w?<>]+))?\s*\{"),
+        "types": {"Int": "i64", "Int64": "i64", "Double": "f64", "Float": "f64", "String": "str", "Bool": "bool", "Void": ""},
+        "draft": True,
+    },
+    "powershell": {
+        "extensions": (".ps1",),
+        "pattern": re.compile(r"(?mi)^\s*function\s+([A-Za-z_][\w-]*)\s*(?:\([^)]*\))?\s*\{"),
+        "types": {},
+        "draft": False,
+    },
+}
+
+
+def _curated_clean_type(raw, language):
+    raw = (raw or "").strip().lstrip("$").rstrip("?").replace("?", "")
+    if raw.startswith("?"):
+        raw = raw[1:]
+    base = raw.split("<", 1)[0].split(".", 1)[-1].strip()
+    return CURATED_BACKENDS[language]["types"].get(base)
+
+
+def _curated_parse_params(language, params_raw):
+    params = []
+    types = []
+    for item in (params_raw or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if language in ("php",):
+            match = re.match(r"(?:(?P<type>[A-Za-z_\\][\w\\]*)\s+)?\$(?P<name>[A-Za-z_]\w*)(?:\s*=\s*[^,]+)?$", item)
+            if not match:
+                continue
+            name = match.group("name")
+            btype = _curated_clean_type(match.group("type") or "int", language) or "i64"
+        elif language in ("kotlin", "swift"):
+            match = re.match(r"(?P<name>[A-Za-z_]\w*)\s*:\s*(?P<type>[A-Za-z_][\w<>?]*)(?:\s*=\s*.+)?$", item)
+            if not match:
+                continue
+            name = match.group("name")
+            btype = _curated_clean_type(match.group("type"), language)
+        else:
+            match = re.match(r"(?:(?:ref|out|params|val|var)\s+)*(?P<type>[A-Za-z_][\w<>,.\[\]?]*)\s+(?P<name>[A-Za-z_]\w*)(?:\s*=\s*.+)?$", item)
+            if not match:
+                continue
+            name = match.group("name")
+            btype = _curated_clean_type(match.group("type"), language)
+        if not btype:
+            continue
+        params.append(name)
+        types.append(btype)
+    return params, types
+
+
+def curated_functions(source, language):
+    spec = CURATED_BACKENDS.get(language)
+    if not spec:
+        return []
+    found = []
+    for match in spec["pattern"].finditer(source):
+        if language == "powershell":
+            name = match.group(1)
+            params_raw = ""
+            return_type = "int"
+        elif language == "csharp":
+            return_type = match.group(1).strip()
+            name = match.group(2)
+            params_raw = match.group(3)
+        else:
+            name = match.group(1)
+            params_raw = match.group(2)
+            return_type = match.group(3) or ""
+        if name.startswith("__"):
+            continue
+        brace = source.find("{", match.end() - 1)
+        if brace < 0:
+            continue
+        depth = 0
+        end = len(source)
+        for index in range(brace, len(source)):
+            if source[index] == "{":
+                depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        body_start = brace + 1
+        body = source[body_start:end - 1]
+        params, types = _curated_parse_params(language, params_raw)
+        ret = _curated_clean_type(return_type, language) if return_type else "i64"
+        if ret == "":
+            ret = "i64"
+        found.append({
+            "name": name, "params": params, "arg_types": types, "return_type": ret or "i64",
+            "body": body, "line": source[:match.start()].count("\n") + 1,
+            "body_start": body_start, "end": end,
+        })
+    return found
+
+
+def discover_curated_units(project, language):
+    units = []
+    spec = CURATED_BACKENDS[language]
+    for path in sorted(project.rglob("*")):
+        if not path.is_file() or path.suffix not in spec["extensions"]:
+            continue
+        rel = path.relative_to(project)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        module = ".".join(rel.with_suffix("").parts)
+        for fn in curated_functions(text, language):
+            units.append({
+                "key": f"{module}:{fn['name']}", "module": module, "func": fn["name"],
+                "file": str(rel), "line": fn["line"], "language": language, "backend": language,
+                "params": fn["params"], "arg_types": fn["arg_types"], "return_type": fn["return_type"],
+                "async": False,
+            })
+    return units
+
+
+def _curated_tool(language):
+    return {"php": ("php",), "csharp": ("dotnet",), "kotlin": ("kotlinc",), "swift": ("swiftc",), "powershell": ("pwsh", "powershell")}[language]
+
+
+def record_curated_units(project, language, extra, timeout=60, only=None):
+    units = discover_curated_units(project, language)
+    tool = next((name for name in _curated_tool(language) if shutil.which(name)), None)
+    if not tool:
+        return {}, {unit["key"]: f"{language} runtime not installed ({_curated_tool(language)[0]} missing)" for unit in units}
+    reasons = {}
+    infos = {}
+    for unit in units:
+        if only and unit["key"] != only:
+            continue
+        reasons[unit["key"]] = f"{language} runtime '{tool}' found but source-level harness recording is not implemented; use adapter or manual records"
+    return infos, reasons
+
+
+def curated_draft_source(language, source):
+    functions = curated_functions(source, language)
+    if not functions:
+        raise UnsupportedDraft("no supported function found")
+    fn = functions[0]
+    if language == "powershell":
+        raise UnsupportedDraft("PowerShell draft parser not available")
+    if language == "php":
+        body = re.sub(r"\$([A-Za-z_]\w*)", r"\1", fn["body"])
+    else:
+        body = fn["body"]
+    param_map = {name: name for name in fn["params"]}
+    js_body = c_like_body_to_js(body, byte_length=False)
+    try:
+        stmts = JsParser(js_body, param_map).program()
+    except Exception as error:
+        raise UnsupportedDraft(f"{language} draft parse failed: {error}")
+    template = ast.parse(f"def f({', '.join(fn['params'])}):\n    pass\n").body[0]
+    template.body = stmts
+    type_map = {name: btype for name, btype in zip(fn["params"], fn["arg_types"])}
+    type_map["__fn_name__"] = sanitize_ident(f"{language}_{fn['name']}")
+    try:
+        code = PyTranslator(type_map, fn["return_type"]).translate(template)
+    except UnsupportedDraft as error:
+        raise UnsupportedDraft(f"{language} draft failed: {error}")
+    return code
+
+
 def scan_units(project):
     units = []
     for unit in discover_units(project):
@@ -3769,6 +3971,9 @@ def scan_units(project):
     units.extend(scan_lua_units(project))
     units.extend(scan_perl_units(project))
     units.extend(scan_awk_units(project))
+    for language in CURATED_BACKENDS:
+        for unit in discover_curated_units(project, language):
+            units.append({"key": unit["key"], "module": unit["module"], "func": unit["func"], "file": unit["file"], "line": unit["line"], "language": language, "async": False})
     return units
 
 
@@ -3789,11 +3994,7 @@ def analyze_payload(project, adapter=None):
         key = unit["key"]
         info = recorded.get(key)
         reason = None
-        if unit.get("async"):
-            status = "skipped"
-            readiness = "blocked"
-            reason = "async functions are not recorded"
-        elif key in skipped and info is None:
+        if key in skipped and info is None:
             status = "skipped"
             readiness = "blocked"
             reason = skipped[key]
@@ -4279,6 +4480,11 @@ def languages_payload():
             {"name": "lua", "extensions": [".lua"], "recording": "built-in lua harness", "draft": True},
             {"name": "perl", "extensions": [".pl", ".pm"], "recording": "built-in perl harness", "draft": True},
             {"name": "awk", "extensions": [".awk"], "recording": "built-in awk harness", "draft": False},
+            {"name": "php", "extensions": [".php"], "recording": "curated discovery + toolchain", "draft": True},
+            {"name": "csharp", "extensions": [".cs"], "recording": "curated discovery + toolchain", "draft": True},
+            {"name": "kotlin", "extensions": [".kt"], "recording": "curated discovery + toolchain", "draft": True},
+            {"name": "swift", "extensions": [".swift"], "recording": "curated discovery + toolchain", "draft": True},
+            {"name": "powershell", "extensions": [".ps1"], "recording": "curated discovery + toolchain", "draft": False},
         ],
         "adapter": {
             "protocol": "docs/adapters.md",
@@ -4317,6 +4523,11 @@ def language_toolchains():
         "lua": (lua, bool(lua)),
         "perl": (shutil.which("perl"), bool(shutil.which("perl"))),
         "awk": (shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk"), bool(shutil.which("awk") or shutil.which("gawk") or shutil.which("mawk"))),
+        "php": (shutil.which("php"), bool(shutil.which("php"))),
+        "csharp": (shutil.which("dotnet"), bool(shutil.which("dotnet"))),
+        "kotlin": (shutil.which("kotlinc"), bool(shutil.which("kotlinc"))),
+        "swift": (shutil.which("swiftc"), bool(shutil.which("swiftc"))),
+        "powershell": (shutil.which("pwsh") or shutil.which("powershell"), bool(shutil.which("pwsh") or shutil.which("powershell"))),
     }
 
 
@@ -6122,6 +6333,19 @@ def type_from_annotation(annotation):
         return type_from_annotation(annotation.__supertype__)
     if annotation is bytes:
         return "list<i64>"
+    origin = typing.get_origin(annotation)
+    origin_name = getattr(origin, "__name__", "")
+    if origin_name in ("Iterator", "Iterable", "Generator", "AsyncIterator", "AsyncGenerator"):
+        args = typing.get_args(annotation)
+        if args:
+            inner = type_from_annotation(args[0])
+            for candidate in args:
+                maybe = type_from_annotation(candidate)
+                if maybe in ("i64", "f64", "str", "bool"):
+                    inner = maybe
+                    break
+            if inner in ("i64", "f64", "str", "bool"):
+                return f"list<{inner}>"
     if typing.get_origin(annotation) in (set, frozenset, typing.Set, typing.FrozenSet):
         args = typing.get_args(annotation)
         if len(args) == 1:
@@ -6487,7 +6711,18 @@ def record_unit(project, unit, extra, samples=True):
             seen.add(key)
             before_files = snapshot_project_files(project)
             try:
-                result = normalize_structured(invoke_with_fixtures(args, extra_fixtures.get(key)))
+                raw_result = invoke_with_fixtures(args, extra_fixtures.get(key))
+                if inspect.iscoroutine(raw_result):
+                    import asyncio
+                    raw_result = asyncio.run(raw_result)
+                if inspect.isgenerator(raw_result) or inspect.isasyncgen(raw_result):
+                    collected = []
+                    for item in raw_result:
+                        collected.append(item)
+                        if len(collected) >= 1000:
+                            break
+                    raw_result = collected
+                result = normalize_structured(raw_result)
                 if snapshots:
                     before_state, after_state = snapshots.pop()
                     if before_state is not None and after_state is not None and before_state != after_state:
@@ -7650,6 +7885,10 @@ def cmd_doctor(args):
         "lua": {"path": lua, "version": probe_version(lua, ["-v"])},
         "perl": {"path": perl, "version": probe_version(perl, ["-v"])},
     }
+    for name in ("php", "csharp", "kotlin", "swift", "powershell"):
+        tool_names = _curated_tool(name)
+        path = next((shutil.which(tool) for tool in tool_names if shutil.which(tool)), None)
+        toolchains[name] = {"path": path, "version": probe_version(path, ["--version"] if name != "powershell" else ["-Version"]), "available": bool(path)}
     toolchain_available = sorted(name for name, info in toolchains.items() if info.get("path") and info.get("available", True))
     toolchain_missing = sorted(name for name in toolchains if name not in toolchain_available)
     git = shutil.which("git")
@@ -8197,8 +8436,9 @@ def cmd_transfuse(args):
     lua_units = discover_lua_units(project)
     perl_units = discover_perl_units(project)
     awk_units = discover_awk_units(project)
+    curated_units = {lang: discover_curated_units(project, lang) for lang in CURATED_BACKENDS}
     adapter = adapter_command(project, getattr(args, "adapter", None))
-    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not cpp_units and not java_units and not bash_units and not lua_units and not perl_units and not awk_units and not adapter:
+    if not units and not js_units and not go_units and not c_units and not rust_units and not ruby_units and not cpp_units and not java_units and not bash_units and not lua_units and not perl_units and not awk_units and not any(curated_units.values()) and not adapter:
         raise SystemExit("no Python, JavaScript, Go, C, Rust, Ruby, C++, Java, Bash, Lua, Perl or AWK functions found and no .blood-anything/adapter present")
     prepared = 0
     skipped = {}
@@ -8311,6 +8551,17 @@ def cmd_transfuse(args):
             prepare(project, state, info, info)
             prepared += 1
         skipped.update(awk_reasons)
+    curated_infos = {}
+    for lang in CURATED_BACKENDS:
+        if not curated_units.get(lang):
+            continue
+        lang_infos, lang_reasons = record_curated_units(project, lang, extra, timeout, only=only)
+        for key, info in lang_infos.items():
+            if not update_existing and key in state["units"]:
+                continue
+            prepare(project, state, {**next((u for u in curated_units[lang] if u["key"] == key), {}), **info}, info)
+            prepared += 1
+        skipped.update(lang_reasons)
     g_infos = {}
     if adapter:
         g_infos, g_reasons = record_generic(project, adapter, extra, timeout=timeout, only=only)
@@ -8322,7 +8573,7 @@ def cmd_transfuse(args):
         skipped.update(g_reasons)
         record_adapter_meta(project, state, adapter)
     if update_existing:
-        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(c_infos) | set(rust_infos) | set(ruby_infos) | set(cpp_infos) | set(java_infos) | set(bash_infos) | set(lua_infos) | set(perl_infos) | set(g_infos)
+        discovered = {u["key"] for u in units} | set(js_infos) | set(go_infos) | set(c_infos) | set(rust_infos) | set(ruby_infos) | set(cpp_infos) | set(java_infos) | set(bash_infos) | set(lua_infos) | set(perl_infos) | set(g_infos) | {u["key"] for items in curated_units.values() for u in items}
         if only:
             state["skipped"].update(skipped)
         else:
@@ -13389,6 +13640,30 @@ def draft_unit(project, info):
         if extra_defs:
             code = "\n\n".join(extra_defs + [code])
         return code, None
+    if backend in CURATED_BACKENDS:
+        if not CURATED_BACKENDS[backend].get("draft"):
+            return None, f"{backend} draft parser not available"
+        source_path = project / info["file"]
+        try:
+            source_text = source_path.read_text()
+        except OSError:
+            return None, "source function not found"
+        matches = [fn for fn in curated_functions(source_text, backend) if fn["name"] == info["func"]]
+        if not matches:
+            return None, "source function not found"
+        fn = matches[0]
+        body = re.sub(r"\$([A-Za-z_]\w*)", r"\1", fn["body"]) if backend == "php" else fn["body"]
+        param_map = {name: name for name in fn["params"]}
+        try:
+            stmts = JsParser(c_like_body_to_js(body, byte_length=False), param_map).program()
+            template = ast.parse(f"def f({', '.join(fn['params'])}):\n    pass\n").body[0]
+            template.body = stmts
+            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+            type_map["__fn_name__"] = info["blood_fn"]
+            code = PyTranslator(type_map, info["return_type"]).translate(template)
+        except UnsupportedDraft as error:
+            return None, error.reason
+        return code, None
     if backend == "js":
         source_params, body = find_js_function(project, info)
         if len(source_params) != len(info["params"]):
@@ -13538,7 +13813,22 @@ SNIPPET_LANGUAGES = sorted(set(SNIPPET_FILES) | set(SNIPPET_ALIASES))
 
 
 def snippet_payload(language, source, timeout=60, gate=False, only=None):
-    language = SNIPPET_ALIASES.get(language.lower(), language.lower())
+    alias = {"c#": "csharp", "cs": "csharp", "pwsh": "powershell", "ps1": "powershell"}.get(language.lower(), language.lower())
+    language = SNIPPET_ALIASES.get(alias, alias)
+    if language in CURATED_BACKENDS:
+        if not source.strip():
+            raise SystemExit("snippet failed: stdin is empty")
+        found = curated_functions(source, language)
+        if not found:
+            raise SystemExit(f"snippet failed: no {language} function found")
+        fn_name = found[0]["name"]
+        if not CURATED_BACKENDS[language].get("draft"):
+            return {"language": language, "blood": f"// {language} draft parser not available for {fn_name}\n", "drafted": [f"{language}:{fn_name}"], "skipped": {}}
+        try:
+            code = curated_draft_source(language, source)
+        except UnsupportedDraft as error:
+            raise SystemExit(f"snippet failed: {error.reason}")
+        return {"language": language, "blood": code, "drafted": [f"{language}:{fn_name}"], "skipped": {}}
     if language not in SNIPPET_FILES:
         raise SystemExit(f"snippet failed: unsupported language {language}")
     if not source.strip():

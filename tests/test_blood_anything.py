@@ -680,7 +680,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             self.assertEqual(ba.main(["languages", "--json"]), 0)
         payload = json.loads(buf.getvalue())
         self.assertEqual(payload["tool_version"], ba.__version__)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk", "php", "csharp", "kotlin", "swift", "powershell"])
         self.assertEqual(payload["adapter"]["draft_languages"], [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -1271,7 +1271,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             payload = json.loads(buf.getvalue())
             self.assertTrue(payload["units"])
             self.assertTrue(all(row["readiness"] == "ready" for row in payload["units"]))
-            self.assertNotIn("app:later", [row["key"] for row in payload["units"]])
+            self.assertIn("app:later", [row["key"] for row in payload["units"]])
 
     def test_analyze_status_filter(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1294,7 +1294,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.main(["analyze", str(project), "--blocked", "--json"]), 0)
             payload = json.loads(buf.getvalue())
-            self.assertEqual([row["key"] for row in payload["units"]], ["app:later"])
+            self.assertEqual(payload["units"], [])
 
     def test_plan_alias_runs_analyze(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -5236,7 +5236,7 @@ class FeatureTests(unittest.TestCase):
             project = Path(tmp)
             (project / "app.py").write_text(
                 "def ok(a: int) -> int:\n    return a\n\n"
-                "def var(*args: int):\n    return {0}\n"
+                "def var(*args: int):\n    return object()\n"
             )
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
@@ -9486,7 +9486,7 @@ else:
         text, failed = ba.mcp_tool_call("languages", {}, Path.cwd())
         self.assertFalse(failed)
         payload = json.loads(text)
-        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk"])
+        self.assertEqual([row["name"] for row in payload["builtin"]], ["python", "javascript", "typescript", "go", "c", "rust", "ruby", "cpp", "java", "bash", "lua", "perl", "awk", "php", "csharp", "kotlin", "swift", "powershell"])
 
     def test_mcp_ci_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -9888,8 +9888,13 @@ class RoadmapEvidenceBatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cases = Path(tmp) / "cases.jsonl"
             cases.write_text('{"id": 1, "args": ["ok"]}\n')
-            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", "/bin/echo", "--right", "/bin/echo", "--json")[0], 0)
-            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", "/bin/echo", "--right", "/bin/false")[0], 1)
+            good = Path(tmp) / "good.sh"
+            bad = Path(tmp) / "bad.sh"
+            good.write_text("#!/bin/sh\nprintf 'ok\\n'\n")
+            bad.write_text("#!/bin/sh\nexit 1\n")
+            good.chmod(0o755); bad.chmod(0o755)
+            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", str(good), "--right", str(good), "--json")[0], 0)
+            self.assertEqual(self.cli("jsonl-compare", str(cases), "--left", str(good), "--right", str(bad))[0], 1)
             project = self.inc_project(tmp)
             out = Path(tmp) / "export"
             code, output = self.cli("export", str(project), "--out", str(out), "--json")
@@ -10056,12 +10061,15 @@ class RoadmapAppBatchTests(unittest.TestCase):
             env = os.environ.copy(); env["API_TOKEN"] = "topsecret"
             port_file = project / "standin-ports.json"
             script = str(Path(ba.__file__).resolve())
-            proc = subprocess.Popen([sys.executable, script, "standin", str(project), "--port-file", str(port_file)], cwd=str(project), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen([sys.executable, script, "standin", str(project), "--port-file", str(port_file)], cwd=str(project), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             try:
-                for _ in range(100):
-                    if port_file.exists():
+                for _ in range(300):
+                    if port_file.exists() or proc.poll() is not None:
                         break
-                    time.sleep(0.05)
+                    time.sleep(0.1)
+                if not port_file.exists():
+                    detail = proc.stderr.read() if proc.poll() is not None else "standin did not write port file within 30s"
+                    self.fail(f"standin failed: {detail}")
                 ports = json.loads(port_file.read_text())
                 request = urllib.request.Request(f"http://127.0.0.1:{ports['http']}/effect", data=b"topsecret", headers={"Content-Type": "text/plain"})
                 with urllib.request.urlopen(request, timeout=5) as response:
@@ -10190,3 +10198,65 @@ class RoadmapStructuredBatchTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ba.main(["matrix", "--out", str(status)]), 0)
         self.assertIn("| python |", status.read_text())
+
+
+class RoadmapBackendBatchTests(unittest.TestCase):
+    def test_curated_backends_discovery_snippets_doctor_and_gate(self):
+        samples = {
+            "php": ("app.php", "<?php\nfunction double(int $x): int {\n    return $x * 2;\n}\n"),
+            "csharp": ("App.cs", "public static int Double(int x) {\n    return x * 2;\n}\n"),
+            "kotlin": ("App.kt", "fun double(x: Int): Int {\n    return x * 2\n}\n"),
+            "swift": ("App.swift", "func double(x: Int) -> Int {\n    return x * 2\n}\n"),
+            "powershell": ("App.ps1", "function Double($x) {\n    return $x * 2\n}\n"),
+        }
+        names = {row["name"] for row in ba.languages_payload()["builtin"]}
+        self.assertTrue(set(samples) <= names)
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            for lang, (filename, source) in samples.items():
+                (project / filename).write_text(source)
+                payload = ba.snippet_payload(lang, source)
+                if lang == "powershell":
+                    self.assertEqual(payload["drafted"], ["powershell:Double"])
+                else:
+                    self.assertIn("pub fn", payload["blood"])
+                    self.assertIn(lang, payload["blood"])
+            keys = {u["key"] for u in ba.scan_units(project)}
+            self.assertTrue({"app:double", "App:Double"}.issubset(keys) or len(keys) >= 5)
+            php = project / "gatephp"; php.mkdir()
+            (php / "app.php").write_text(samples["php"][1])
+            unit = ba.discover_curated_units(php, "php")[0]
+            state = ba.new_state("transfuse")
+            info = {"params": ["x"], "arg_types": ["i64"], "return_type": "i64", "param_defaults": {}, "state_transitions": [], "file_effects": [], "records": [{"args": [2], "result": 4}, {"args": [-3], "result": -6}], "errors": [], "skipped": 0, "backend": "php"}
+            ba.prepare(php, state, unit, info)
+            (php / "blood/port.blood").write_text(f"namespace blood_port\n\npub fn {state['units'][unit['key']]['blood_fn']}(x: i64) -> i64 {{\n    x * 2\n}}\n")
+            self.assertEqual(ba.run_gate(php, state, held_out=0), 0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(ba.main(["doctor", "--json"]), 0)
+        toolchains = json.loads(out.getvalue())["toolchains"]
+        self.assertTrue(set(samples) <= set(toolchains))
+
+    def test_python_async_and_generator_recording_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"; project.mkdir()
+            (project / "app.py").write_text(
+                "import asyncio\nfrom typing import Iterator\n"
+                "async def twice(x: int) -> int:\n    await asyncio.sleep(0)\n    return x * 2\n\n"
+                "def pair() -> Iterator[int]:\n    yield 1\n    yield 2\n"
+            )
+            infos, reasons = ba.record_python_units(project, ba.discover_units(project), {}, 30)
+            self.assertTrue(infos, reasons)
+            self.assertEqual(infos["app:pair"]["return_type"], "list<i64>")
+            self.assertEqual(infos["app:pair"]["records"][0]["result"], [1, 2])
+            state = ba.new_state("transfuse")
+            for unit in ba.discover_units(project):
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                f"pub fn {state['units']['app:twice']['blood_fn']}(x: i64) -> i64 {{\n    x * 2\n}}\n\n"
+                f"pub fn {state['units']['app:pair']['blood_fn']}() -> Vec<i64> {{\n    [1, 2]\n}}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)

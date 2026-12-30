@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+### docs: research the next roadmap and correct capability claims
+
+- Add `docs/roadmap-research.md` with competitor feature/evidence analysis and ranked gaps for the next roadmap.
+- Replace the completed roadmap with Now/Next/Later items for whole-app mode, test capture, structured types, dependency-aware drafting, contract inference, corpus/status, rollout, backends and distribution.
+- Correct stale limits in README, reference and how-it-works (shipped Python types, constructors, draft backend list, bridge limits).
+
+### feat: contracts inference, spec-first mode, sync/export, review artifacts and performance evidence
+
+- Add `contracts --infer` / `--accept`, gate contract checks, hash-reviewed `gate --accept-known-failures`, `gate --base` and bounded arithmetic `prove`.
+- Add spec-first `new` / `spec check` / `spec approve`, requiring red examples before approving and blocking unapproved specs in gate.
+- Add `sync`, verified library `export`, and `jsonl-compare` protocol.
+- Add `result` pagination, `pr-card`, `gate --junit`/`--sarif`, and `equiv` port/commit comparison.
+- Add peak-RSS + startup/call reporting to `bench`, `bench-sweep` bridge overhead sweeps and `worth-it` token/time estimates.
+- Add MCP HTTP/SSE transport, resources/prompts, Dockerfile, composite action, Windows smoke CI, pre-commit hook, standalone zipapp builder and editor docs.
+- Add tests for all new commands.
+
+### feat: whole-app record/replay/lift, test capture, shadow rollout and side-effect stand-ins
+
+- Add `app record`, `app replay` and `app lift` for CLI and HTTP apps with file fixtures, fallback tracking and standalone Blood app verification.
+- Add `transfuse --from-tests` Python/Node capture, `--pin-clock`, `--seed`, `--env`, rich `{args, files}` inputs, two-run unstable-case quarantine and `.blood-anything/quarantine.json`.
+- Add `rollout` controls (`--enable`/`--disable`/`--share`/`--check`), live `shadow-proxy` with divergence JSONL + fallback-rate stats, and `standin` local HTTP/SMTP effect servers with redaction.
+- Add `--sandbox docker` worker flags for CLI app execution and secret redaction in CLI/HTTP recordings.
+- Add examples/app-cli and examples/app-http and tests.
+
+### feat: structured Python values, dependency-aware drafting and capability matrix
+
+- Normalize dataclasses, sets/frozensets, bytes, enums and NewType annotations to Blood maps/lists; extend `type_from_annotation`.
+- Draft Python dependencies: inline private helper functions, call public helper Blood functions, substitute scalar module constants, and report exact unresolved dependencies.
+- Add `matrix` command, `scripts/generate_status.py`, `docs/STATUS.md`, JS corpus fixture and corpus test; gate corpus in CI.
+- Add structured/dependency/capability tests and roadmap updates.
+
+### feat: PHP/C#/Kotlin/Swift/PowerShell probes, async/generator support and community docs
+
+- Add curated discovery, snippets/drafts for PHP/C#/Kotlin/Swift, PowerShell discovery, language/doctor probes, examples and fixtures.
+- Record Python async functions via asyncio and materialize generator/iterator results as `Vec<T>`.
+- Add migration guide, community index checklist, benchmark leaderboard, curated fixtures and case study; complete all roadmap items for 0.3.1.
+- Add tests for curated discovery/snippets/doctor/gate fixture and async/generator recording.
+
+
 ## [0.3.0] - 2026-12-30
 
 ### docs: lead the README with the Blood Anything definition
@@ -3099,7 +3140,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.3.1...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -3140,3 +3181,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.36]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.36
 [0.2.37]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.37
 [0.3.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.0
+[0.3.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.1

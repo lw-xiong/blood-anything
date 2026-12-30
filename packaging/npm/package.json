@@ -1,6 +1,6 @@
 {
   "name": "blood-anything",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Node wrapper for the blood-anything CLI (installed via pip).",
   "license": "MIT",
   "bin": {

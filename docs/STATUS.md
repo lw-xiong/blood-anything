@@ -1,6 +1,6 @@
 # Status
 
-Measured corpus inventory from `corpus/` (tool 0.3.0):
+Measured corpus inventory from `corpus/` (tool 0.3.1):
 
 | Corpus project | Sources | Port present |
 | --- | --- | --- |
@@ -27,6 +27,11 @@ Measured corpus inventory from `corpus/` (tool 0.3.0):
 | lua | yes | yes | no | no |
 | perl | yes | yes | no | no |
 | awk | yes | no | no | no |
+| php | yes | yes | arrays/objects | no |
+| csharp | yes | yes | classes/records | record only |
+| kotlin | yes | yes | classes/records | no |
+| swift | yes | yes | structs/classes | no |
+| powershell | yes | no | hashtables | no |
 
 Run the full suite for current test counts and gate evidence: `python -m unittest discover -s tests -v`.
 Regenerate this file with `python3 scripts/generate_status.py`.

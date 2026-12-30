@@ -3,7 +3,7 @@ class BloodAnything < Formula
 
   desc "Move code into Blood, verified against the original"
   homepage "https://github.com/lw-xiong/blood-anything"
-  url "https://github.com/lw-xiong/blood-anything/archive/refs/tags/v0.3.0.tar.gz"
+  url "https://github.com/lw-xiong/blood-anything/archive/refs/tags/v0.3.1.tar.gz"
   sha256 "1d8e7b17130bbdd9db8f1229043a9390a2c2852fe3ad8f03ada211767da41f5f"
   license "MIT"
 
