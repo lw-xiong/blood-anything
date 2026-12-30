@@ -33,3 +33,23 @@ class CorpusTests(unittest.TestCase):
                     port = (source / "blood/port.blood").read_text()
                     (project / "blood/port.blood").write_text(port)
                     self.assertEqual(ba.run_gate(project, state, held_out=4, seed=7), 0)
+
+
+    def test_js_corpus_gates_on_node(self):
+        import os
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        if not shutil.which("blood") and not (Path.home() / ".local/blood/blood").exists():
+            self.skipTest("Blood compiler not installed")
+        source = CORPUS / "js_math"
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "js_math"
+            shutil.copytree(source, project)
+            state = ba.new_state("transfuse")
+            infos, reasons = ba.record_js_units(project, {}, 30)
+            self.assertTrue(infos, reasons)
+            for info in infos.values():
+                ba.prepare(project, state, {"key": info["key"], "module": info.get("module", "app"), "func": info.get("func", ""), "file": info.get("file", "app.js")}, info)
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text((source / "blood/port.blood").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)

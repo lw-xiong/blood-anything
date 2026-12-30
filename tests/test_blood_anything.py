@@ -10116,3 +10116,77 @@ class RoadmapAppBatchTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class RoadmapStructuredBatchTests(unittest.TestCase):
+    def test_python_dependency_closure_and_unresolved_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"; project.mkdir()
+            (project / "app.py").write_text(
+                "OFFSET = 5\n\n"
+                "def helper(x: int) -> int:\n    return x * 2\n\n"
+                "def _hidden(x: int) -> int:\n    return x + 3\n\n"
+                "def target(x: int) -> int:\n    return helper(x) + OFFSET + _hidden(x)\n"
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(ba.main(["transfuse", str(project), "--json"]), 0)
+                self.assertEqual(ba.main(["draft", str(project)]), 0)
+            port = (project / "blood/port.blood").read_text()
+            self.assertIn("dep_hidden(x)", port)
+            self.assertIn("app_helper(x) + 5", port)
+            self.assertEqual(ba.main(["gate", str(project), "--held-out", "0"]), 0)
+            missing_project = Path(tmp) / "missing"; missing_project.mkdir()
+            (missing_project / "app.py").write_text("def missing(x: int) -> int:\n    if x == 123456:\n        return external_helper(x)\n    return x\n")
+            infos, reasons = ba.record_python_units(missing_project, ba.discover_units(missing_project), {}, 30)
+            self.assertTrue(infos, reasons)
+            state = ba.new_state("transfuse")
+            for unit in ba.discover_units(missing_project):
+                if unit["key"] in infos:
+                    ba.prepare(missing_project, state, unit, infos[unit["key"]])
+            code, reason = ba.draft_unit(missing_project, state["units"]["app:missing"])
+            self.assertIsNone(code)
+            self.assertIn("unresolved dependency: external_helper", reason)
+
+    def test_python_structured_types_record_normalize_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"; project.mkdir()
+            (project / "app.py").write_text(
+                "from dataclasses import dataclass\n"
+                "@dataclass\nclass Pair:\n    a: int\n    b: int\n\n"
+                "def make_pair(n: int) -> Pair:\n    return Pair(n, n + 1)\n\n"
+                "def make_bytes() -> bytes:\n    return bytes([0, 255])\n\n"
+                "def constant_set() -> set[int]:\n    return {3, 1, 2}\n"
+            )
+            infos, reasons = ba.record_python_units(project, ba.discover_units(project), {}, 30)
+            self.assertTrue(infos, reasons)
+            self.assertEqual(infos["app:make_pair"]["return_type"], "map<str, i64>")
+            self.assertEqual(infos["app:make_bytes"]["return_type"], "list<i64>")
+            self.assertEqual(infos["app:constant_set"]["return_type"], "list<i64>")
+            self.assertEqual(infos["app:constant_set"]["records"][0]["result"], [1, 2, 3])
+            state = ba.new_state("transfuse")
+            for unit in ba.discover_units(project):
+                if unit["key"] in infos:
+                    ba.prepare(project, state, unit, infos[unit["key"]])
+            ba.save_state(project, state)
+            (project / "blood/port.blood").write_text(
+                "namespace blood_port\n\n"
+                "pub fn app_make_pair(n: i64) -> Map<str, i64> {\n    let out = Map.new<str, i64>()\n    out.insert(\"a\", n)\n    out.insert(\"b\", n + 1)\n    out\n}\n\n"
+                "pub fn app_make_bytes() -> Vec<i64> {\n    [0, 255]\n}\n\n"
+                "pub fn app_constant_set() -> Vec<i64> {\n    [1, 2, 3]\n}\n"
+            )
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_capability_matrix_and_status_generation(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(ba.main(["matrix", "--json"]), 0)
+        payload = json.loads(out.getvalue())
+        names = {row["language"] for row in payload["rows"]}
+        self.assertIn("python", names)
+        self.assertIn("javascript", names)
+        self.assertGreaterEqual(payload["count"], 13)
+        status = Path(tempfile.mkdtemp()) / "STATUS.md"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ba.main(["matrix", "--out", str(status)]), 0)
+        self.assertIn("| python |", status.read_text())

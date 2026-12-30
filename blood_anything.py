@@ -5868,6 +5868,34 @@ def load_module(project, unit):
     return module
 
 
+def normalize_structured(value):
+    import dataclasses as _dataclasses
+    import enum as _enum
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return list(value)
+    if isinstance(value, _enum.Enum):
+        return normalize_structured(value.value)
+    if isinstance(value, (set, frozenset)):
+        items = [normalize_structured(item) for item in value]
+        try:
+            return sorted(items)
+        except TypeError:
+            return sorted(items, key=lambda item: (type(item).__name__, repr(item)))
+    if isinstance(value, dict):
+        return {normalize_structured(key): normalize_structured(item) for key, item in value.items()}
+    if _dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {field.name: normalize_structured(getattr(value, field.name)) for field in _dataclasses.fields(value)}
+    if isinstance(value, tuple):
+        if hasattr(value, "_fields"):
+            return {field: normalize_structured(getattr(value, field)) for field in value._fields}
+        return tuple(normalize_structured(item) for item in value)
+    if isinstance(value, list):
+        return [normalize_structured(item) for item in value]
+    return value
+
+
 def type_name(value):
     if value is None:
         return "option<unknown>"
@@ -6090,6 +6118,37 @@ def type_from_annotation(annotation):
             parts = [type_from_annotation(arg) for arg in args]
             if all(part in ("i64", "f64", "str", "bool") for part in parts):
                 return "tuple<" + ", ".join(parts) + ">"
+    if hasattr(annotation, "__supertype__"):
+        return type_from_annotation(annotation.__supertype__)
+    if annotation is bytes:
+        return "list<i64>"
+    if typing.get_origin(annotation) in (set, frozenset, typing.Set, typing.FrozenSet):
+        args = typing.get_args(annotation)
+        if len(args) == 1:
+            inner = type_from_annotation(args[0])
+            if inner in ("i64", "f64", "str", "bool"):
+                return f"list<{inner}>"
+    if isinstance(annotation, type):
+        import dataclasses as _dataclasses
+        import enum as _enum
+        if issubclass(annotation, _enum.Enum):
+            values = [member.value for member in annotation]
+            if values:
+                normalized = [normalize_structured(item) for item in values]
+                inner = type_name(normalized[0])
+                if inner in ("i64", "str", "bool", "f64") and all(type_name(item) == inner for item in normalized):
+                    return inner
+        fields = {}
+        if _dataclasses.is_dataclass(annotation):
+            fields = {field.name: field.type for field in _dataclasses.fields(annotation)}
+        elif hasattr(annotation, "_fields") and hasattr(annotation, "__annotations__"):
+            fields = dict(annotation.__annotations__)
+        elif getattr(annotation, "__annotations__", None):
+            fields = dict(annotation.__annotations__)
+        if fields:
+            field_types = [type_from_annotation(item) for item in fields.values()]
+            if all(item in ("i64", "f64", "str", "bool") for item in field_types) and len(set(field_types)) == 1:
+                return f"map<str, {field_types[0]}>"
     return None
 
 
@@ -6428,7 +6487,7 @@ def record_unit(project, unit, extra, samples=True):
             seen.add(key)
             before_files = snapshot_project_files(project)
             try:
-                result = invoke_with_fixtures(args, extra_fixtures.get(key))
+                result = normalize_structured(invoke_with_fixtures(args, extra_fixtures.get(key)))
                 if snapshots:
                     before_state, after_state = snapshots.pop()
                     if before_state is not None and after_state is not None and before_state != after_state:
@@ -9977,7 +10036,7 @@ class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
-    def __init__(self, param_types, return_type, drop_first=0, fails=False, defaults=None):
+    def __init__(self, param_types, return_type, drop_first=0, fails=False, defaults=None, functions=None, constants=None):
         self.types = dict(param_types)
         self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
@@ -9985,6 +10044,8 @@ class PyTranslator:
         self.drop_first = drop_first
         self.fails = fails
         self.defaults = dict(defaults or {})
+        self.functions = dict(functions or {})
+        self.constants = dict(constants or {})
 
     def as_f64(self, node, code):
         if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
@@ -10019,6 +10080,11 @@ class PyTranslator:
         if isinstance(node, ast.Name):
             if node.id in self.types:
                 return node.id, self.types[node.id]
+            if node.id in self.constants:
+                value = self.constants[node.id]
+                btype = type_name(normalize_structured(value))
+                if btype in ("i64", "f64", "str", "bool") or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
+                    return blood_literal(value), btype
             raise UnsupportedDraft(f"unknown name {node.id}")
         if isinstance(node, ast.UnaryOp):
             code, btype = self.expr(node.operand)
@@ -10340,6 +10406,19 @@ class PyTranslator:
             if name == "trunc" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "i64" else f"({args[0][0]}.to_i64())"
                 return code, "i64"
+            if name == "set" and len(args) == 1 and isinstance(args[0][1], str) and args[0][1].startswith("list<"):
+                return f"({args[0][0]}.clone())", args[0][1]
+            if name in self.functions:
+                fn_name, ret_type = self.functions[name]
+                parts = []
+                for code, btype in args:
+                    if btype in ("str", "list<str>", "map<str, str>") or (isinstance(btype, str) and btype.startswith(("list<", "map<", "option<"))):
+                        parts.append(f"{code}.clone()")
+                    else:
+                        parts.append(code)
+                return f"{fn_name}({', '.join(parts)})", ret_type
+            if name not in ("len", "bool", "abs", "sqrt", "atan2", "min", "max", "str", "int", "float", "trunc", "set", "range", "sum"):
+                raise UnsupportedDraft(f"unresolved dependency: {name}")
             raise UnsupportedDraft(f"unsupported call {name}")
         if isinstance(node.func, ast.Attribute):
             recv_code, recv_type = self.expr(node.func.value)
@@ -13225,11 +13304,90 @@ def draft_unit(project, info):
                 return None, "functions with recorded exceptions need manual fails"
         type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
         type_map["__fn_name__"] = info["blood_fn"]
-        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first, fails=bool(info.get("errors")), defaults=info.get("param_defaults"))
+        functions = {}
+        constants = {}
+        extra_defs = []
+        try:
+            state_units = load_state(project).get("units", {})
+        except BaseException:
+            state_units = {}
+        for unit_info in state_units.values():
+            if unit_info.get("module") == info.get("module") and unit_info.get("func"):
+                functions[unit_info["func"]] = (unit_info.get("blood_fn"), unit_info.get("return_type"))
+        source_path = project / info["file"]
+        module_funcs = {}
+        try:
+            module_tree = ast.parse(source_path.read_text())
+        except (OSError, SyntaxError):
+            module_tree = None
+        if module_tree is not None:
+            for item in module_tree.body:
+                if isinstance(item, ast.FunctionDef):
+                    module_funcs[item.name] = item
+                elif isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+                    try:
+                        literal = ast.literal_eval(item.value)
+                    except Exception:
+                        continue
+                    literal = normalize_structured(literal)
+                    if type_name(literal) in ("i64", "f64", "str", "bool"):
+                        constants[item.targets[0].id] = literal
+
+        def ann_type(annotation):
+            if isinstance(annotation, ast.Name):
+                return {"int": "i64", "str": "str", "float": "f64", "bool": "bool"}.get(annotation.id)
+            if isinstance(annotation, ast.Subscript) and isinstance(annotation.value, ast.Name):
+                inner_node = annotation.slice
+                if isinstance(inner_node, ast.Tuple) and annotation.value.id in ("dict", "Dict"):
+                    parts = inner_node.elts
+                    if len(parts) == 2:
+                        key_t, val_t = ann_type(parts[0]), ann_type(parts[1])
+                        if key_t in ("str", "i64", "bool") and val_t in ("i64", "f64", "str", "bool"):
+                            return f"map<{key_t}, {val_t}>"
+                    return None
+                inner = ann_type(inner_node)
+                if annotation.value.id in ("list", "List") and inner in ("i64", "f64", "str", "bool"):
+                    return f"list<{inner}>"
+                if annotation.value.id in ("set", "Set", "frozenset") and inner in ("i64", "f64", "str", "bool"):
+                    return f"list<{inner}>"
+            return None
+
+        def translate_dep(name, depth=0):
+            if name in functions or name in constants:
+                return
+            if name in state_units:
+                return
+            helper = module_funcs.get(name)
+            if helper is None or depth > 2 or helper.args.vararg or helper.args.kwarg or helper.args.kwonlyargs:
+                return
+            if not helper.args.args or helper.args.defaults:
+                return
+            helper_params = [arg.arg for arg in helper.args.args]
+            helper_types = [ann_type(arg.annotation) for arg in helper.args.args]
+            helper_ret = ann_type(helper.returns) if helper.returns is not None else None
+            if helper_ret is None or any(item is None for item in helper_types):
+                return
+            for sub in ast.walk(helper):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                    translate_dep(sub.func.id, depth + 1)
+            function_map = {"__fn_name__": "dep_" + sanitize_ident(name), **dict(zip(helper_params, helper_types))}
+            try:
+                helper_code = PyTranslator(function_map, helper_ret, functions=functions, constants=constants).translate(helper)
+            except UnsupportedDraft:
+                return
+            extra_defs.append(helper_code)
+            functions[name] = ("dep_" + sanitize_ident(name), helper_ret)
+
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+                translate_dep(call.func.id)
+        translator = PyTranslator(type_map, info["return_type"], drop_first=drop_first, fails=bool(info.get("errors")), defaults=info.get("param_defaults"), functions=functions, constants=constants)
         try:
             code = translator.translate(node)
         except UnsupportedDraft as error:
             return None, error.reason
+        if extra_defs:
+            code = "\n\n".join(extra_defs + [code])
         return code, None
     if backend == "js":
         source_params, body = find_js_function(project, info)
@@ -14506,6 +14664,43 @@ def cmd_bench_sweep(args):
     else:
         for row in rows:
             print(f"{row['kind']} size={row['size']}: original {row['original_ms_per_call']} ms, bridge {row['blood_ms_per_call']} ms ({row['speedup']}x)")
+    return 0
+
+
+def capability_matrix():
+    payload = languages_payload()
+    structured = {"python": True, "javascript": "map/str + null", "typescript": "interfaces/maps", "go": "structs/pointers", "rust": "structs/enums/Option/Result", "java": "classes/records", "csharp": "classes/records", "kotlin": "classes/records", "swift": "structs/classes", "php": "arrays/objects", "powershell": "hashtables"}
+    async_support = {"python": "record only", "javascript": "record only", "typescript": "record only", "csharp": "record only", "java": "record only"}
+    rows = []
+    for item in payload.get("builtin", []):
+        name = item["name"]
+        rows.append({
+            "language": name,
+            "extensions": item.get("extensions", []),
+            "recording": item.get("recording"),
+            "draft": bool(item.get("draft")),
+            "structured_types": structured.get(name, False),
+            "async": async_support.get(name, False),
+        })
+    return {"schema": 1, "rows": rows, "count": len(rows), "tool_version": __version__}
+
+
+def cmd_matrix(args):
+    payload = capability_matrix()
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    lines = ["| Language | Recording | Draft | Structured types | Async |", "| --- | --- | --- | --- | --- |"]
+    for row in payload["rows"]:
+        structured = row["structured_types"] if isinstance(row["structured_types"], str) else ("yes" if row["structured_types"] else "no")
+        lines.append(f"| {row['language']} | {'yes' if row['recording'] else 'no'} | {'yes' if row['draft'] else 'no'} | {structured} | {row['async'] if isinstance(row['async'], str) else ('yes' if row['async'] else 'no')} |")
+    text = "\n".join(lines) + "\n"
+    out = getattr(args, "out", None)
+    if out:
+        write_text(Path(out), text)
+        print(f"wrote capability matrix: {Path(out).resolve()}")
+    else:
+        sys.stdout.write(text)
     return 0
 
 
@@ -15994,6 +16189,9 @@ def main(argv=None):
     jcompare.add_argument("--timeout", type=float, default=30)
     jcompare.add_argument("--out", help="write mismatch/result records as JSONL")
     jcompare.add_argument("--json", action="store_true")
+    matrix = sub.add_parser("matrix", help="print the per-backend capability matrix")
+    matrix.add_argument("--json", action="store_true")
+    matrix.add_argument("--out", help="write Markdown matrix to this path")
     prove = sub.add_parser("prove", help="exhaustively check a bounded arithmetic claim over small integer assignments")
     prove.add_argument("--claim", required=True, help="python-style arithmetic/boolean expression, e.g. \"a + b == b + a\"")
     prove.add_argument("--vars", default="a,b", help="comma-separated variable names")
@@ -16246,6 +16444,8 @@ def main(argv=None):
         return cmd_rollout(args)
     if args.command == "shadow-proxy":
         return cmd_shadow_proxy(args)
+    if args.command == "matrix":
+        return cmd_matrix(args)
     if args.command == "app":
         return cmd_app(args)
     if args.command == "prove":

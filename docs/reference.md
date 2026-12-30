@@ -234,3 +234,9 @@ Final draft coverage adds Go `strings.ToTitle`, Java `equalsIgnoreCase`, C++ `.f
 - `shadow-proxy <project> --original URL --candidate URL --mode shadow|live`: HTTP shadow/live proxy with JSONL divergence log and fallback-rate stats.
 - `standin <project>`: local HTTP and SMTP stand-in servers that record side effects to `.blood-anything/effects.jsonl` with secret redaction.
 - `transfuse <project> --from-tests --pin-clock --seed N --env KEY=VALUE -- <test command>`: capture calls from pytest/Python and Node/Jest-style tests, quarantine unstable cases and merge stable calls into recordings. `--inputs` also accepts `{args, files}` fixture objects.
+
+## Structured values and dependency drafting
+
+- Python recording normalizes dataclasses, NamedTuple/TypedDict values, sets/frozensets, bytes, enums and `NewType` annotations into Blood `Map<str, T>` / `Vec<T>` representations tested by gates; cross-backend coverage is tracked in `docs/STATUS.md` and `blood-anything matrix`.
+- Python drafts resolve called helpers (public Blood functions or inlined private helpers), scalar module constants and unresolved-dependency diagnostics (`unresolved dependency: <name>`).
+- `matrix --json|--out` prints the generated capability matrix; `scripts/generate_status.py` refreshes `docs/STATUS.md` from the corpus inventory.
