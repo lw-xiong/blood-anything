@@ -1,0 +1,12 @@
+[
+  {
+    "id": "hello",
+    "method": "GET",
+    "path": "/hello"
+  },
+  {
+    "id": "world",
+    "method": "GET",
+    "path": "/world"
+  }
+]

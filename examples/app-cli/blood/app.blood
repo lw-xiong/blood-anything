@@ -1,0 +1,1 @@
+namespace app\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    std.sys.Stdio.write_out("hello from blood-anything app mode\\n")?\n}\n

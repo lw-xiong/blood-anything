@@ -1,0 +1,18 @@
+{
+  "cases": [
+    {
+      "exit_code": 1,
+      "files_after_b64": {},
+      "id": "default",
+      "stderr_b64": "ICBGaWxlICIvaG9tZS9sd3gvLmNpZWwvY2FjaGUvc2NyYXRjaC9iYS1hcHAtZXhzNHZnaDUvd29yay9hcHAucHkiLCBsaW5lIDEKICAgIHByaW50KCJoZWxsbyBmcm9tIGJsb29kLWFueXRoaW5nIGFwcCBtb2RlIilcbgogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBeClN5bnRheEVycm9yOiB1bmV4cGVjdGVkIGNoYXJhY3RlciBhZnRlciBsaW5lIGNvbnRpbnVhdGlvbiBjaGFyYWN0ZXIK",
+      "stdout_b64": ""
+    }
+  ],
+  "command": [
+    "python3",
+    "app.py"
+  ],
+  "mode": "cli",
+  "schema": 1,
+  "tool_version": "0.3.0"
+}

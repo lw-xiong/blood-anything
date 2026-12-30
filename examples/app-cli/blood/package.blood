@@ -1,0 +1,1 @@
+Package {\n    name: "app_cli_demo"\n    version: "0.1.0"\n    entry: "app.main"\n}\n

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import ast
+import base64
 import contextlib
 import copy
 import hashlib
@@ -332,8 +333,14 @@ def load_extra(project, inputs):
     if not isinstance(data, dict):
         raise SystemExit(f"inputs file must be a JSON object mapping unit keys to case lists: {path}")
     for key, cases in data.items():
-        if not isinstance(key, str) or not isinstance(cases, list) or not all(isinstance(case, list) for case in cases):
+        if not isinstance(key, str) or not isinstance(cases, list):
             raise SystemExit(f"inputs file entries must map unit keys to lists of argument lists: {key!r} in {path}")
+        for case in cases:
+            if isinstance(case, list):
+                continue
+            if isinstance(case, dict) and isinstance(case.get("args"), list) and isinstance(case.get("files", {}), dict):
+                continue
+            raise SystemExit(f"inputs file entries must be argument lists or {{args, files}} objects: {key!r} in {path}")
     return data
 
 
@@ -6287,7 +6294,18 @@ def record_unit(project, unit, extra, samples=True):
             param_types.append(f"map<str, {inner}>" if inner else None)
         else:
             param_types.append(inner)
-    extra_cases = [list(case) for case in (extra.get(unit["key"]) or extra.get(unit["func"]) or []) if isinstance(case, list)]
+    raw_extra = extra.get(unit["key"]) or extra.get(unit["func"]) or []
+    extra_cases = []
+    extra_fixtures = {}
+    for case in raw_extra:
+        if isinstance(case, list):
+            extra_cases.append(list(case))
+        elif isinstance(case, dict) and isinstance(case.get("args"), list):
+            args_value = list(case["args"])
+            extra_cases.append(args_value)
+            files_value = case.get("files")
+            if isinstance(files_value, dict) and files_value:
+                extra_fixtures[json.dumps(args_value, sort_keys=True)] = files_value
     if not samples:
         if not extra_cases:
             return None, "no cases"
@@ -6363,6 +6381,26 @@ def record_unit(project, unit, extra, samples=True):
             combos = []
         for case in extra_cases:
             combos.insert(0, tuple(case))
+        def invoke_with_fixtures(values, fixtures):
+            if not fixtures:
+                return invoke(values)
+            old_cwd = os.getcwd()
+            with tempfile.TemporaryDirectory() as fixture_dir:
+                for rel, content in fixtures.items():
+                    target = Path(fixture_dir) / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if isinstance(content, dict) and "b64" in content:
+                        target.write_bytes(base64.b64decode(content["b64"]))
+                    elif isinstance(content, str):
+                        target.write_text(content)
+                    else:
+                        target.write_text(str(content))
+                os.chdir(fixture_dir)
+                try:
+                    return invoke(values)
+                finally:
+                    os.chdir(old_cwd)
+
         seen = set()
         records = []
         errors = []
@@ -6390,7 +6428,7 @@ def record_unit(project, unit, extra, samples=True):
             seen.add(key)
             before_files = snapshot_project_files(project)
             try:
-                result = invoke(args)
+                result = invoke_with_fixtures(args, extra_fixtures.get(key))
                 if snapshots:
                     before_state, after_state = snapshots.pop()
                     if before_state is not None and after_state is not None and before_state != after_state:
@@ -6500,8 +6538,34 @@ def record_unit(project, unit, extra, samples=True):
     }, None
 
 
+def _apply_determinism(pin_clock=False, seed=None, env=None, clock=1704067200.0):
+    import datetime as _datetime
+    import random as _random
+    import time as _time
+    if pin_clock:
+        _time.time = lambda: clock
+        _time.time_ns = lambda: int(clock * 1_000_000_000)
+        class _FixedDateTime(_datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                base = cls.fromtimestamp(clock)
+                return base if tz is None else base.astimezone(tz)
+            @classmethod
+            def utcnow(cls):
+                return cls.fromtimestamp(clock, _datetime.timezone.utc).replace(tzinfo=None)
+            @classmethod
+            def today(cls):
+                return cls.fromtimestamp(clock)
+        _datetime.datetime = _FixedDateTime
+    if seed is not None:
+        _random.seed(seed)
+    for key, value in (env or {}).items():
+        os.environ[str(key)] = str(value)
+
+
 def python_worker_main(config_path):
     config = json.loads(Path(config_path).read_text())
+    _apply_determinism(bool(config.get("pin_clock")), config.get("seed"), config.get("env"))
     project = Path(config["project"])
     out = {"infos": {}, "reasons": {}}
     for unit in config.get("units", []):
@@ -6516,7 +6580,7 @@ def python_worker_main(config_path):
     Path(config["result"]).write_text(json.dumps(out))
 
 
-def record_python_units(project, units, extra, timeout=60, samples=True):
+def record_python_units(project, units, extra, timeout=60, samples=True, pin_clock=False, seed=None, env=None):
     if not units:
         return {}, {}
     state_dir = project / STATE_DIR
@@ -6530,6 +6594,9 @@ def record_python_units(project, units, extra, timeout=60, samples=True):
             "units": units,
             "extra": extra,
             "samples": samples,
+            "pin_clock": bool(pin_clock),
+            "seed": seed,
+            "env": env or {},
             "result": str(result_path),
         }))
         file_dir = str(Path(__file__).resolve().parent)
@@ -7739,6 +7806,305 @@ def cmd_bleed(args):
     return 0
 
 
+_TEST_CAPTURE_SITECUSTOMIZE = r"""import atexit, json, os, random, sys, time
+_cfg_path = os.environ.get("BA_TEST_CAPTURE_CONFIG")
+if _cfg_path:
+    try:
+        with open(_cfg_path, encoding="utf-8") as _f:
+            _cfg = json.load(_f)
+    except Exception:
+        _cfg = {}
+    if _cfg.get("pin_clock"):
+        _fixed = float(_cfg.get("clock", 1704067200.0))
+        time.time = lambda: _fixed
+        time.time_ns = lambda: int(_fixed * 1000000000)
+        import datetime as _dt
+        class _FixedDateTime(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                base = cls.fromtimestamp(_fixed)
+                return base if tz is None else base.astimezone(tz)
+            @classmethod
+            def utcnow(cls):
+                return cls.fromtimestamp(_fixed, _dt.timezone.utc).replace(tzinfo=None)
+            @classmethod
+            def today(cls):
+                return cls.fromtimestamp(_fixed)
+        _dt.datetime = _FixedDateTime
+    if _cfg.get("seed") is not None:
+        random.seed(_cfg.get("seed"))
+    for _key, _value in (_cfg.get("env") or {}).items():
+        os.environ[str(_key)] = str(_value)
+    _log = open(_cfg["python_log"], "a", encoding="utf-8")
+    _targets = {(os.path.realpath(t["file"]), t["qualname"]): t["key"] for t in _cfg.get("python_targets", [])}
+    _active = {}
+    _cache = {}
+    def _safe(value, depth=0):
+        if depth > 8:
+            raise ValueError("too deep")
+        if value is None or isinstance(value, (bool, int, float, str)):
+            return value
+        if isinstance(value, (list, tuple)):
+            return [_safe(item, depth + 1) for item in value]
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise ValueError("non-string key")
+                out[key] = _safe(item, depth + 1)
+            return out
+        raise ValueError("unsupported")
+    def _profile(frame, event, arg):
+        code = frame.f_code
+        if event == "call":
+            marker = (code.co_filename, code.co_name)
+            if marker in _cache:
+                key = _cache[marker]
+            elif code.co_flags & 0x04 or code.co_flags & 0x08:
+                _cache[marker] = None
+                key = None
+            else:
+                key = _targets.get((os.path.realpath(code.co_filename), getattr(code, "co_qualname", code.co_name)))
+                _cache[marker] = key
+            if key:
+                try:
+                    names = list(code.co_varnames[:code.co_argcount + code.co_kwonlyargcount])
+                    values = [frame.f_locals.get(name) for name in names]
+                    if names and names[0] in ("self", "cls"):
+                        values = values[1:]
+                    _active[id(frame)] = (key, _safe(values))
+                except Exception:
+                    pass
+        elif event == "return":
+            item = _active.pop(id(frame), None)
+            if item:
+                try:
+                    _log.write(json.dumps({"unit": item[0], "args": item[1], "result": _safe(arg)}) + "\n")
+                    _log.flush()
+                except Exception:
+                    pass
+        elif event == "exception":
+            _active.pop(id(frame), None)
+    sys.setprofile(_profile)
+    atexit.register(lambda: (sys.setprofile(None), _log.close()))
+"""
+
+_TEST_CAPTURE_NODE = r"""const fs = require("fs"), path = require("path"), Module = require("module");
+let fileURLToPath = null;
+try { fileURLToPath = require("node:url").fileURLToPath; } catch (e) {}
+let cfg = {};
+try { cfg = JSON.parse(fs.readFileSync(process.env.BA_TEST_CAPTURE_CONFIG, "utf8")); } catch (e) {}
+if (cfg.pin_clock) {
+  const clockMs = Math.floor(cfg.clock * 1000);
+  Date.now = () => clockMs;
+  const OriginalDate = Date;
+  global.Date = class extends OriginalDate {
+    constructor(...args) { if (args.length === 0) super(clockMs); else super(...args); }
+    static now() { return clockMs; }
+  };
+}
+if (cfg.seed !== null && cfg.seed !== undefined) {
+  let state = (Number(cfg.seed) >>> 0) || 1;
+  Math.random = () => { state = (1664525 * state + 1013904223) >>> 0; return state / 4294967296; };
+}
+for (const [k, v] of Object.entries(cfg.env || {})) process.env[k] = String(v);
+const log = cfg.node_log ? fs.createWriteStream(cfg.node_log, { flags: "a" }) : null;
+function safe(value) {
+  if (value === undefined) return null;
+  return JSON.parse(JSON.stringify(value));
+}
+function logEntry(unitKey, args, result) {
+  try { if (log) log.write(JSON.stringify({ unit: unitKey, args: safe(args), result: safe(result) }) + "\n"); } catch (e) {}
+}
+globalThis.__baLog = logEntry;
+function wrap(obj, name, key) {
+  if (!obj || typeof obj[name] !== "function" || obj[name].__ba_capture) return;
+  const original = obj[name];
+  const wrapped = function (...args) {
+    const result = original.apply(this, args);
+    logEntry(key, args, result);
+    return result;
+  };
+  try { wrapped.__ba_capture = true; obj[name] = wrapped; } catch (e) {}
+}
+const targets = cfg.node_targets || [];
+const byFile = {};
+for (const target of targets) {
+  const file = path.resolve(target.file);
+  if (!byFile[file]) byFile[file] = [];
+  byFile[file].push(target);
+}
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  const mod = originalLoad.apply(this, arguments);
+  let resolved = "";
+  try { resolved = path.resolve(Module._resolveFilename(request, parent, isMain)); } catch (e) {}
+  for (const target of (byFile[resolved] || [])) {
+    wrap(mod.exports, target.func, target.key);
+    wrap(mod.exports && mod.exports.default, target.func, target.key);
+  }
+  return mod;
+};
+if (typeof Module.registerHooks === "function" && fileURLToPath) {
+  Module.registerHooks({
+    load(url, context, nextLoad) {
+      const out = nextLoad(url, context);
+      let filename = "";
+      try { if (url.startsWith("file:")) filename = path.resolve(fileURLToPath(url)); } catch (e) {}
+      const fileTargets = byFile[filename] || [];
+      if (!fileTargets.length || !out || !out.source) return out;
+      let source = String(out.source);
+      const names = fileTargets.map(t => t.func);
+      const byName = Object.fromEntries(fileTargets.map(t => [t.func, t]));
+      const escaped = names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+      const pattern = new RegExp("export\\s+(async\\s+)?function\\s+(" + escaped + ")\\s*\\(", "g");
+      const wrappers = [];
+      if (pattern.test(source)) {
+        source = source.replace(pattern, (match, asyncFlag, name) => {
+          wrappers.push({ name, asyncFlag: Boolean(asyncFlag), key: byName[name].key });
+          return "function __ba_orig_" + name + "(";
+        });
+        for (const wrapper of wrappers) {
+          source += "\nexport " + (wrapper.asyncFlag ? "async " : "") + "function " + wrapper.name + "(...__ba_args) { const __ba_r = " + (wrapper.asyncFlag ? "await " : "") + "__ba_orig_" + wrapper.name + "(...__ba_args); globalThis.__baLog(" + JSON.stringify(wrapper.key) + ", __ba_args, __ba_r); return __ba_r; }\n";
+        }
+        return Object.assign({}, out, { source });
+      }
+      return out;
+    }
+  });
+}
+"""
+
+
+def _parse_env_pairs(pairs):
+    result = {}
+    for item in pairs or []:
+        if "=" not in item:
+            raise SystemExit(f"invalid --env value (expected KEY=VALUE): {item}")
+        key, value = item.split("=", 1)
+        result[key] = value
+    return result
+
+
+def capture_cases_from_tests(project, python_units, js_units, args, base_extra=None):
+    workload = getattr(args, "workload", None) or []
+    command = list(workload) if workload else shlex.split(getattr(args, "test_command", None) or "")
+    if not command:
+        raise SystemExit("from-tests requires a test command after --")
+    timeout = float(getattr(args, "timeout", 60))
+    pin_clock = bool(getattr(args, "pin_clock", False))
+    seed = getattr(args, "seed", None)
+    extra_env = _parse_env_pairs(getattr(args, "env", None) or [])
+    py_targets = []
+    for unit in python_units:
+        if unit.get("class") or not str(unit.get("file", "")).endswith(".py"):
+            continue
+        py_targets.append({"file": str((project / unit["file"]).resolve()), "qualname": unit["func"], "key": unit["key"]})
+    node_targets = []
+    try:
+        js_scan = scan_js_units(project)
+    except Exception:
+        js_scan = []
+    for unit in js_scan:
+        if "." in str(unit.get("func", "")):
+            continue
+        node_targets.append({"file": str((project / unit["file"]).resolve()), "func": unit["func"], "key": unit["key"]})
+    (project / STATE_DIR).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=project / STATE_DIR) as tmp:
+        hook_dir = Path(tmp)
+        (hook_dir / "sitecustomize.py").write_text(_TEST_CAPTURE_SITECUSTOMIZE)
+        (hook_dir / "capture.cjs").write_text(_TEST_CAPTURE_NODE)
+        runs = []
+        exit_codes = []
+        for run_index in (1, 2):
+            py_log = hook_dir / f"python-{run_index}.jsonl"
+            node_log = hook_dir / f"node-{run_index}.jsonl"
+            cfg = {
+                "python_log": str(py_log), "node_log": str(node_log),
+                "python_targets": py_targets, "node_targets": node_targets,
+                "pin_clock": pin_clock, "seed": seed, "env": extra_env, "clock": 1704067200.0,
+            }
+            cfg_path = hook_dir / f"config-{run_index}.json"
+            cfg_path.write_text(json.dumps(cfg))
+            env = os.environ.copy()
+            env.update(extra_env)
+            env["BA_TEST_CAPTURE_CONFIG"] = str(cfg_path)
+            python_path = env.get("PYTHONPATH")
+            env["PYTHONPATH"] = str(hook_dir) + (os.pathsep + python_path if python_path else "")
+            current_node = env.get("NODE_OPTIONS", "")
+            env["NODE_OPTIONS"] = (current_node + " " if current_node else "") + "--require " + json.dumps(str(hook_dir / "capture.cjs"))
+            if pin_clock:
+                env["BLOOD_PIN_CLOCK"] = "1"
+            if seed is not None:
+                env["BLOOD_SEED"] = str(seed)
+            try:
+                completed = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=timeout)
+                exit_codes.append(completed.returncode)
+            except subprocess.TimeoutExpired:
+                exit_codes.append(124)
+            entries = []
+            for log_path in (py_log, node_log):
+                if log_path.exists():
+                    for line in log_path.read_text().splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entries.append(json.loads(line))
+                        except json.JSONDecodeError:
+                            pass
+            runs.append(entries)
+        by_key = []
+        for entries in runs:
+            mapping = {}
+            for entry in entries:
+                unit = entry.get("unit")
+                if not isinstance(unit, str):
+                    continue
+                args_key = json.dumps(entry.get("args"), sort_keys=True)
+                mapping.setdefault(unit, {})[args_key] = {"args": entry.get("args"), "result": json.dumps(entry.get("result"), sort_keys=True)}
+            by_key.append(mapping)
+        stable = {}
+        unstable = []
+        all_units = set(by_key[0]) | set(by_key[1])
+        for unit in sorted(all_units):
+            first = by_key[0].get(unit, {})
+            second = by_key[1].get(unit, {})
+            for args_key in sorted(set(first) | set(second)):
+                one = first.get(args_key)
+                two = second.get(args_key)
+                args_value = (one or two)["args"]
+                if one and two and one["result"] == two["result"]:
+                    stable.setdefault(unit, []).append(args_value)
+                else:
+                    unstable.append({"unit": unit, "args": args_value, "run_results": [one["result"] if one else None, two["result"] if two else None]})
+        merged = copy.deepcopy(base_extra or {})
+        for unit, cases in stable.items():
+            existing = merged.setdefault(unit, [])
+            seen = {json.dumps(item.get("args") if isinstance(item, dict) else item, sort_keys=True) for item in existing}
+            for case_args in cases:
+                marker = json.dumps(case_args, sort_keys=True)
+                if marker not in seen:
+                    existing.append({"args": case_args})
+                    seen.add(marker)
+        summary = {
+            "command": command,
+            "runs": 2,
+            "test_exit_codes": exit_codes,
+            "captured": sum(len(first) for first in by_key),
+            "stable": sum(len(value) for value in stable.values()),
+            "quarantined": len(unstable),
+            "pin_clock": pin_clock,
+            "seed": seed,
+            "units": sorted(stable),
+        }
+        quarantine_path = project / STATE_DIR / "quarantine.json"
+        write_text(quarantine_path, json.dumps({"schema": 1, "summary": summary, "unstable": unstable}, indent=2, sort_keys=True) + "\n")
+        if summary["captured"] == 0:
+            raise SystemExit("from-tests captured no test calls; check the test command and project functions")
+        return merged, summary
+
+
 def cmd_transfuse(args):
     project = Path(args.project).resolve()
     state_path = project / STATE_DIR / STATE_FILE
@@ -7754,9 +8120,14 @@ def cmd_transfuse(args):
     ensure_state(state)
     extra = load_extra(project, args.inputs)
     timeout = args.timeout
-    update_existing = args.refresh or bool(args.inputs)
+    update_existing = args.refresh or bool(args.inputs) or bool(getattr(args, "from_tests", False))
     units = discover_units(project)
     js_units = discover_js_units(project)
+    pin_env = _parse_env_pairs(getattr(args, "env", None) or [])
+    test_capture = None
+    if getattr(args, "from_tests", False):
+        extra, test_capture = capture_cases_from_tests(project, units, js_units, args, extra)
+        state["test_capture"] = test_capture
     go_units = discover_go_units(project)
     c_units = discover_c_units(project)
     rust_units = discover_rust_units(project)
@@ -7777,7 +8148,7 @@ def cmd_transfuse(args):
     if only:
         python_targets = [u for u in python_targets if u["key"] == only]
     if python_targets:
-        infos, reasons = record_python_units(project, python_targets, extra, timeout)
+        infos, reasons = record_python_units(project, python_targets, extra, timeout, pin_clock=bool(getattr(args, "pin_clock", False)), seed=getattr(args, "seed", None), env=pin_env)
         for unit in python_targets:
             if unit["key"] in infos:
                 prepare(project, state, unit, infos[unit["key"]])
@@ -7905,15 +8276,20 @@ def cmd_transfuse(args):
     save_state(project, state)
     write_tests(project, state)
     if getattr(args, "json", False):
-        print(json.dumps({
+        payload = {
             "prepared": prepared,
             "recorded": len(state["units"]),
             "skipped": skipped,
             "port": str(project / "blood/port.blood"),
             "tool_version": __version__,
-        }, indent=2, sort_keys=True))
+        }
+        if test_capture is not None:
+            payload["test_capture"] = test_capture
+        print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"prepared {prepared} units, {len(state['units'])} total recorded")
+    if test_capture is not None:
+        print(f"from-tests: {test_capture['stable']} stable captured cases, {test_capture['quarantined']} quarantined")
     for key, reason in sorted(skipped.items()):
         print(f"skipped {key}: {reason}")
     print(f"port:  {project / 'blood/port.blood'}")
@@ -14381,6 +14757,746 @@ def cmd_spec(args):
     return 0 if payload["passed"] else 1
 
 
+APP_SKIP = {".git", ".blood-anything", "blood", "export", "node_modules", "__pycache__", ".pytest_cache", ".venv", "venv", "build", "dist"}
+APP_MAX_FILE = 2_000_000
+
+_APP_PIN_PY = """import datetime as _dt, os, random, time
+if os.environ.get("BLOOD_PIN_CLOCK"):
+    _fixed = float(os.environ.get("BLOOD_CLOCK", "1704067200"))
+    time.time = lambda: _fixed
+    time.time_ns = lambda: int(_fixed * 1000000000)
+    class _FixedDateTime(_dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            base = cls.fromtimestamp(_fixed)
+            return base if tz is None else base.astimezone(tz)
+        @classmethod
+        def utcnow(cls):
+            return cls.fromtimestamp(_fixed, _dt.timezone.utc).replace(tzinfo=None)
+        @classmethod
+        def today(cls):
+            return cls.fromtimestamp(_fixed)
+    _dt.datetime = _FixedDateTime
+if os.environ.get("BLOOD_SEED"):
+    random.seed(int(os.environ["BLOOD_SEED"]))
+"""
+
+_APP_PIN_NODE = """if (process.env.BLOOD_PIN_CLOCK) {
+  const clockMs = 1704067200000;
+  Date.now = () => clockMs;
+  const OriginalDate = Date;
+  global.Date = class extends OriginalDate {
+    constructor(...args) { if (args.length === 0) super(clockMs); else super(...args); }
+    static now() { return clockMs; }
+  };
+}
+if (process.env.BLOOD_SEED) {
+  let state = (Number(process.env.BLOOD_SEED) >>> 0) || 1;
+  Math.random = () => { state = (1664525 * state + 1013904223) >>> 0; return state / 4294967296; };
+}
+"""
+
+
+def _app_options(args):
+    env_pairs = _parse_env_pairs(getattr(args, "env", None) or [])
+    secrets = [item for item in (getattr(args, "redact", None) or []) if item]
+    sensitive = ("SECRET", "TOKEN", "PASSWORD", "PASSWD", "API_KEY", "PRIVATE_KEY", "CREDENTIAL")
+    for key, value in os.environ.items():
+        if len(value) >= 4 and any(marker in key.upper() for marker in sensitive):
+            secrets.append(value)
+    return {
+        "pin_clock": bool(getattr(args, "pin_clock", False)),
+        "seed": getattr(args, "seed", None),
+        "env": env_pairs,
+        "secrets": list(dict.fromkeys(secrets)),
+        "sandbox": getattr(args, "sandbox", "none") or "none",
+        "image": getattr(args, "image", "python:3.12-slim"),
+        "memory": getattr(args, "memory", "512m"),
+        "cpus": str(getattr(args, "cpus", "1")),
+    }
+
+
+def _redact_text(value, secrets):
+    if not isinstance(value, str) or not secrets:
+        return value
+    for secret in sorted(secrets, key=len, reverse=True):
+        if secret:
+            value = value.replace(secret, "[REDACTED]")
+    return value
+
+
+def _redact_b64(value, secrets):
+    if not secrets or not isinstance(value, str) or not value:
+        return value
+    try:
+        text = _app_unb64(value).decode("utf-8")
+    except Exception:
+        return value
+    return _app_b64(_redact_text(text, secrets).encode())
+
+
+def _redact_outcome(mode, outcome, secrets):
+    if not secrets:
+        return outcome
+    result = dict(outcome)
+    if mode == "cli":
+        result["stdout_b64"] = _redact_b64(result.get("stdout_b64"), secrets)
+        result["stderr_b64"] = _redact_b64(result.get("stderr_b64"), secrets)
+        result["files_after_b64"] = {key: _redact_b64(value, secrets) for key, value in (result.get("files_after_b64") or {}).items()}
+    else:
+        result["body_b64"] = _redact_b64(result.get("body_b64"), secrets)
+        result["headers"] = {key: _redact_text(value, secrets) for key, value in (result.get("headers") or {}).items()}
+    return result
+
+
+def _app_b64(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def _app_unb64(text):
+    return base64.b64decode(text or "")
+
+
+def _app_snapshot(root):
+    root = Path(root)
+    files = {}
+    if not root.exists():
+        return files
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root)
+        if any(part in APP_SKIP for part in rel.parts):
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if len(data) <= APP_MAX_FILE:
+            files[rel.as_posix()] = _app_b64(data)
+    return files
+
+
+def _app_prepare(project, case):
+    tmp = Path(tempfile.mkdtemp(prefix="ba-app-"))
+    work = tmp / "work"
+    shutil.copytree(project, work, ignore=shutil.ignore_patterns(*APP_SKIP), dirs_exist_ok=False)
+    for rel, value in (case.get("files") or {}).items():
+        target = work / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(value, dict) and "b64" in value:
+            target.write_bytes(_app_unb64(value["b64"]))
+        elif isinstance(value, str):
+            target.write_text(value)
+        else:
+            target.write_bytes(_app_unb64(str(value)))
+    return tmp, work
+
+
+def _app_stdin(case):
+    if "stdin_b64" in case:
+        return _app_unb64(case.get("stdin_b64"))
+    stdin = case.get("stdin", "")
+    return stdin.encode() if isinstance(stdin, str) else bytes(stdin or b"")
+
+
+def _run_cli_outcome(project, command, case, timeout, options=None):
+    options = options or {}
+    tmp, work = _app_prepare(project, case)
+    try:
+        hooks = tmp / "hooks"
+        hooks.mkdir(parents=True, exist_ok=True)
+        (hooks / "sitecustomize.py").write_text(_APP_PIN_PY)
+        (hooks / "pin.cjs").write_text(_APP_PIN_NODE)
+        before = _app_snapshot(work)
+        env = os.environ.copy()
+        if options.get("pin_clock"):
+            env["BLOOD_PIN_CLOCK"] = "1"
+        if options.get("seed") is not None:
+            env["BLOOD_SEED"] = str(options["seed"])
+        env.update(options.get("env") or {})
+        for key, value in (case.get("env") or {}).items():
+            env[str(key)] = str(value)
+        python_path = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = str(hooks) + (os.pathsep + python_path if python_path else "")
+        node_opts = env.get("NODE_OPTIONS", "")
+        env["NODE_OPTIONS"] = (node_opts + " " if node_opts else "") + "--require " + json.dumps(str(hooks / "pin.cjs"))
+        case_extra_args = [str(item) for item in (case.get("args") or [])]
+        run_command = list(command) + case_extra_args
+        run_cwd = work
+        if options.get("sandbox") == "docker":
+            if shutil.which("docker") is None:
+                raise RuntimeError("docker sandbox requested but docker is not installed")
+            docker_cmd = ["docker", "run", "--rm", "--network", "none", "--memory", str(options.get("memory") or "512m"), "--cpus", str(options.get("cpus") or "1"), "-v", f"{work}:/work", "-w", "/work", "-i"]
+            for key in sorted(options.get("env") or {}):
+                docker_cmd.extend(["-e", f"{key}={options['env'][key]}"])
+            for key in sorted((case.get("env") or {}), key=str):
+                docker_cmd.extend(["-e", f"{key}={case['env'][key]}"])
+            docker_cmd.append(str(options.get("image") or "python:3.12-slim"))
+            run_command = docker_cmd + list(command) + case_extra_args
+            run_cwd = None
+        try:
+            proc = subprocess.run(run_command, cwd=run_cwd, input=_app_stdin(case), capture_output=True, timeout=timeout, env=env)
+            rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired as error:
+            rc, out, err = 124, error.stdout or b"", error.stderr or b"app command timed out"
+        after = _app_snapshot(work)
+        changed = {rel: data for rel, data in after.items() if before.get(rel) != data}
+        return _redact_outcome("cli", {
+            "exit_code": rc,
+            "stdout_b64": _app_b64(out if isinstance(out, bytes) else str(out).encode()),
+            "stderr_b64": _app_b64(err if isinstance(err, bytes) else str(err).encode()),
+            "files_after_b64": changed,
+        }, options.get("secrets") or [])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _http_headers(response):
+    headers = {}
+    for key, value in response.headers.items():
+        lowered = key.lower()
+        if lowered in ("date", "server"):
+            continue
+        headers[lowered] = value
+    return headers
+
+
+def _run_http_outcome(base_url, case, timeout, options=None):
+    import urllib.error
+    import urllib.request
+    url = str(base_url).rstrip("/") + "/" + str(case.get("path", "/")).lstrip("/")
+    body = case.get("body")
+    if isinstance(body, str):
+        body = body.encode()
+    elif body is not None and not isinstance(body, bytes):
+        body = json.dumps(body).encode()
+    headers = {str(k): str(v) for k, v in (case.get("headers") or {}).items()}
+    request = urllib.request.Request(url, data=body, headers=headers, method=str(case.get("method", "GET")).upper())
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = response.read()
+            outcome = {"status": response.status, "headers": _http_headers(response), "body_b64": _app_b64(data)}
+    except urllib.error.HTTPError as error:
+        data = error.read()
+        outcome = {"status": error.code, "headers": _http_headers(error), "body_b64": _app_b64(data)}
+    return _redact_outcome("http", outcome, (options or {}).get("secrets") or [])
+
+
+def _app_compare(mode, expected, actual):
+    if mode == "cli":
+        keys = ("exit_code", "stdout_b64", "stderr_b64", "files_after_b64")
+    else:
+        keys = ("status", "body_b64")
+        if "headers" in expected:
+            keys = keys + ("headers",)
+    mismatches = []
+    for key in keys:
+        if expected.get(key) != actual.get(key):
+            mismatches.append(key)
+            if len(mismatches) >= 6:
+                break
+    return mismatches
+
+
+def cmd_app(args):
+    action = getattr(args, "app_command", None)
+    project = Path(args.project).resolve()
+    app_path = project / STATE_DIR / "app.json"
+    if action == "record":
+        app_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_cases = []
+        if getattr(args, "cases", None):
+            cases_path = Path(args.cases)
+            if not cases_path.is_absolute():
+                cases_path = (Path.cwd() / cases_path).resolve()
+            if not cases_path.is_file():
+                print(f"app record failed: cases file missing: {cases_path}")
+                return 1
+            loaded = json.loads(cases_path.read_text())
+            raw_cases = loaded.get("cases", loaded) if isinstance(loaded, dict) else loaded
+            if not isinstance(raw_cases, list):
+                print("app record failed: cases must be a JSON list")
+                return 1
+        if not raw_cases:
+            raw_cases = [{"id": "default"}]
+        timeout = float(getattr(args, "timeout", 60))
+        options = _app_options(args)
+        if getattr(args, "http", None):
+            mode = "http"
+            url = str(args.http)
+            saved = []
+            for index, case in enumerate(raw_cases):
+                if not isinstance(case, dict):
+                    print(f"app record failed: case {index} must be an object")
+                    return 1
+                case = dict(case)
+                case.setdefault("id", f"case-{index + 1}")
+                try:
+                    case.update(_run_http_outcome(url, case, timeout, options))
+                except Exception as error:
+                    print(f"app record failed: {error}")
+                    return 1
+                saved.append(case)
+            payload_doc = {"schema": 1, "mode": "http", "url": url, "cases": saved, "tool_version": __version__}
+        else:
+            mode = "cli"
+            workload = getattr(args, "workload", None) or []
+            command = list(workload) if workload else shlex.split(getattr(args, "cli_command", None) or getattr(args, "command", "") or "")
+            if not command:
+                print("app record failed: pass a command after -- or with --command")
+                return 1
+            saved = []
+            for index, case in enumerate(raw_cases):
+                if not isinstance(case, dict):
+                    print(f"app record failed: case {index} must be an object")
+                    return 1
+                case = dict(case)
+                case.setdefault("id", f"case-{index + 1}")
+                try:
+                    case.update(_run_cli_outcome(project, command, case, timeout, options))
+                except RuntimeError as error:
+                    print(f"app record failed: {error}")
+                    return 1
+                saved.append(case)
+            payload_doc = {"schema": 1, "mode": "cli", "command": command, "cases": saved, "tool_version": __version__}
+        write_text(app_path, json.dumps(payload_doc, indent=2, sort_keys=True) + "\n")
+        summary = {"path": str(app_path), "mode": mode, "cases": len(saved), "tool_version": __version__}
+        if getattr(args, "json", False):
+            print(json.dumps(summary, indent=2, sort_keys=True))
+        else:
+            print(f"app recorded {len(saved)} {mode} cases: {app_path}")
+        return 0
+    if not app_path.exists():
+        print(f"app {action} failed: no {app_path}; run app record first")
+        return 1
+    doc = json.loads(app_path.read_text())
+    cases = doc.get("cases") or []
+    timeout = float(getattr(args, "timeout", 60))
+    options = _app_options(args)
+    if action == "replay":
+        mode = doc.get("mode")
+        results = []
+        fallbacks = 0
+        if mode == "cli":
+            workload = getattr(args, "workload", None) or []
+            front = list(workload) if workload else shlex.split(getattr(args, "candidate", None) or getattr(args, "front_door", None) or "")
+            if not front:
+                print("app replay failed: pass a candidate command after -- or with --candidate/--front-door")
+                return 1
+            fallback_text = getattr(args, "fallback", None)
+            fallback = shlex.split(fallback_text) if fallback_text else None
+            fallback_exit = int(getattr(args, "fallback_exit", 86))
+            for case in cases:
+                try:
+                    actual = _run_cli_outcome(project, front, case, timeout, options)
+                    if fallback and actual.get("exit_code") == fallback_exit:
+                        fallbacks += 1
+                        actual = _run_cli_outcome(project, fallback, case, timeout, options)
+                except RuntimeError as error:
+                    print(f"app replay failed: {error}")
+                    return 1
+                mismatches = _app_compare("cli", case, actual)
+                results.append({"id": case.get("id"), "ok": not mismatches, "mismatches": mismatches})
+        elif mode == "http":
+            base = getattr(args, "http_base", None)
+            if not base:
+                print("app replay failed: --http-base is required for recorded HTTP apps")
+                return 1
+            fallback_base = getattr(args, "fallback_base", None)
+            fallback_status = int(getattr(args, "fallback_exit", 599))
+            for case in cases:
+                actual = _run_http_outcome(base, case, timeout, options)
+                if fallback_base and actual.get("status") == fallback_status:
+                    fallbacks += 1
+                    actual = _run_http_outcome(fallback_base, case, timeout, options)
+                mismatches = _app_compare("http", case, actual)
+                results.append({"id": case.get("id"), "ok": not mismatches, "mismatches": mismatches})
+        else:
+            print(f"app replay failed: unsupported app mode {mode}")
+            return 1
+        passed = sum(1 for row in results if row["ok"])
+        total = len(results)
+        payload = {
+            "passed": passed == total,
+            "cases": total,
+            "passed_cases": passed,
+            "failed_cases": total - passed,
+            "fallbacks": fallbacks,
+            "fallback_rate": round(fallbacks / total, 4) if total else 0.0,
+            "results": results,
+            "mode": mode,
+            "tool_version": __version__,
+        }
+        out = getattr(args, "out", None)
+        if out:
+            write_text(Path(out), json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"app replay: {passed}/{total} cases match, fallbacks {fallbacks} ({payload['fallback_rate'] * 100:.1f}%)")
+            for row in results:
+                if not row["ok"]:
+                    print(f"  mismatch {row['id']}: {', '.join(row['mismatches'])}")
+        return 0 if passed == total else 1
+    if action == "lift":
+        blood_dir = project / "blood"
+        manifest_path = blood_dir / "package.blood"
+        app_blood = blood_dir / "app.blood"
+        if not app_blood.exists():
+            print("app lift failed: blood/app.blood is required as the Blood app entry point")
+            return 1
+        manifest = manifest_path.read_text() if manifest_path.exists() else 'Package {\n    name: "blood_port"\n    version: "0.1.0"\n}\n'
+        if "entry" not in manifest:
+            manifest = re.sub(r"\}\s*$", '    entry: "app.main"\n}\n', manifest, count=1)
+            write_text(manifest_path, manifest)
+        out_arg = getattr(args, "out", None)
+        target = Path(out_arg) if out_arg else project / "blood_app"
+        if not target.is_absolute():
+            target = (Path.cwd() / target).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            built = subprocess.run([blood_bin(), "build", ".", "-o", str(target)], cwd=blood_dir, capture_output=True, text=True, timeout=float(getattr(args, "timeout", 120)))
+        except subprocess.TimeoutExpired:
+            print("app lift failed: blood build timed out")
+            return 1
+        if built.returncode != 0 or not target.exists():
+            print((built.stdout + built.stderr).strip()[-1500:])
+            print("app lift failed: blood build did not produce the app binary")
+            return 1
+        replay_payload = None
+        if not getattr(args, "skip_verify", False):
+            results = []
+            fallback_exit = int(getattr(args, "fallback_exit", 86))
+            for case in cases:
+                actual = _run_cli_outcome(project, [str(target)], case, timeout, options)
+                mismatches = _app_compare("cli", case, actual)
+                results.append({"id": case.get("id"), "ok": not mismatches, "mismatches": mismatches})
+            replay_payload = {"cases": len(results), "passed_cases": sum(1 for row in results if row["ok"]), "passed": all(row["ok"] for row in results), "results": results}
+            if results and not replay_payload["passed"]:
+                print("app lift failed: lifted binary does not match recorded cases")
+                if getattr(args, "json", False):
+                    print(json.dumps({"lifted": str(target), "verification": replay_payload}, indent=2, sort_keys=True))
+                return 1
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        manifest_out = {"app": str(target), "sha256": digest, "verified": bool(replay_payload and replay_payload["passed"]), "verification": replay_payload, "tool_version": __version__}
+        write_text(project / STATE_DIR / "app-lift.json", json.dumps(manifest_out, indent=2, sort_keys=True) + "\n")
+        if getattr(args, "json", False):
+            print(json.dumps(manifest_out, indent=2, sort_keys=True))
+        else:
+            print(f"lifted Blood app: {target} (sha256 {digest[:12]})")
+        return 0
+    print(f"unknown app command: {action}")
+    return 1
+
+
+def cmd_rollout(args):
+    project = Path(args.project).resolve()
+    path = project / STATE_DIR / "rollout.json"
+    config = {"schema": 1, "units": {}, "routes": {}}
+    if path.exists():
+        try:
+            config = json.loads(path.read_text())
+        except json.JSONDecodeError as error:
+            print(f"rollout failed: invalid rollout.json: {error}")
+            return 1
+    config.setdefault("units", {})
+    config.setdefault("routes", {})
+    unit = getattr(args, "unit", None)
+    route = getattr(args, "route", None)
+    if unit or route:
+        table = config["units"] if unit else config["routes"]
+        key = unit or route
+        entry = dict(table.get(key) or {"enabled": True, "share": 1.0})
+        if getattr(args, "enable", False):
+            entry["enabled"] = True
+        if getattr(args, "disable", False):
+            entry["enabled"] = False
+        if getattr(args, "share", None) is not None:
+            if not 0.0 <= args.share <= 1.0:
+                print("rollout failed: --share must be between 0 and 1")
+                return 1
+            entry["share"] = float(args.share)
+        table[key] = entry
+        write_text(path, json.dumps(config, indent=2, sort_keys=True) + "\n")
+    stats = None
+    stats_path = project / STATE_DIR / "shadow-stats.json"
+    if stats_path.exists():
+        try:
+            stats = json.loads(stats_path.read_text())
+        except json.JSONDecodeError:
+            stats = None
+    if getattr(args, "check", False):
+        state = load_state(project) if (project / STATE_DIR / STATE_FILE).exists() else {"units": {}}
+        issues = []
+        for key, entry in sorted(config.get("units", {}).items()):
+            if not entry.get("enabled", True):
+                continue
+            info = state.get("units", {}).get(key)
+            if info is None:
+                issues.append(f"{key}: unknown unit")
+                continue
+            if info.get("errors"):
+                issues.append(f"{key}: recorded errors need manual handling")
+            block = extract_function((project / "blood/port.blood").read_text(), info.get("blood_fn", "")) if (project / "blood/port.blood").exists() else None
+            if block is None or normalize_block(block) == normalize_block(info.get("stub", "")):
+                issues.append(f"{key}: unported")
+        fallback_rate = None
+        if stats:
+            fallback_rate = stats.get("fallback_rate")
+            max_rate = getattr(args, "max_fallback_rate", 0.01)
+            if fallback_rate is not None and fallback_rate > max_rate:
+                issues.append(f"fallback rate {fallback_rate} exceeds {max_rate}")
+        last_gate = state.get("last_gate") if isinstance(state, dict) else None
+        if not last_gate:
+            issues.append("no passing gate history")
+        payload = {"ready": not issues, "issues": issues, "units": config.get("units", {}), "routes": config.get("routes", {}), "fallback_rate": fallback_rate, "last_gate": last_gate, "tool_version": __version__}
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"rollout check: {'ready' if payload['ready'] else 'blocked'}")
+            for issue in issues:
+                print("  " + issue)
+        return 0 if payload["ready"] else 1
+    payload = {"config": config, "path": str(path), "shadow_stats": stats, "tool_version": __version__}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"rollout units: {len(config.get('units', {}))}, routes: {len(config.get('routes', {}))}")
+        for key, entry in sorted(config.get("units", {}).items()):
+            print(f"  unit {key}: {'enabled' if entry.get('enabled', True) else 'disabled'} share={entry.get('share', 1.0)}")
+        for key, entry in sorted(config.get("routes", {}).items()):
+            print(f"  route {key}: {'enabled' if entry.get('enabled', True) else 'disabled'} share={entry.get('share', 1.0)}")
+    return 0
+
+
+def cmd_shadow_proxy(args):
+    import http.server
+    import random
+    import socketserver
+    import threading
+    import urllib.error
+    import urllib.request
+    project = Path(args.project).resolve()
+    rollout_path = project / STATE_DIR / "rollout.json"
+    rollout = {"routes": {}}
+    if rollout_path.exists():
+        try:
+            rollout = json.loads(rollout_path.read_text())
+        except json.JSONDecodeError:
+            rollout = {"routes": {}}
+    stats_path = project / STATE_DIR / "shadow-stats.json"
+    divergence_path = Path(args.divergences) if getattr(args, "divergences", None) else project / STATE_DIR / "divergences.jsonl"
+    if not divergence_path.is_absolute():
+        divergence_path = project / divergence_path
+    divergence_path.parent.mkdir(parents=True, exist_ok=True)
+    stats = {"requests": 0, "candidate_checks": 0, "divergences": 0, "fallbacks": 0, "excluded": 0, "fallback_rate": 0.0}
+    lock = threading.Lock()
+
+    def fetch(base, method, path, body, headers, timeout):
+        url = str(base).rstrip("/") + "/" + str(path).lstrip("/")
+        request = urllib.request.Request(url, data=body if body else None, headers={k: v for k, v in headers.items() if k.lower() not in ("host", "content-length")}, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return {"status": response.status, "body": response.read(), "headers": {k.lower(): v for k, v in response.headers.items() if k.lower() not in ("date", "server", "transfer-encoding", "connection")}}
+        except urllib.error.HTTPError as error:
+            return {"status": error.code, "body": error.read(), "headers": {k.lower(): v for k, v in error.headers.items() if k.lower() not in ("date", "server", "transfer-encoding", "connection")}}
+
+    def save_stats():
+        stats["fallback_rate"] = round(stats["fallbacks"] / stats["requests"], 4) if stats["requests"] else 0.0
+        tmp_path = stats_path.with_suffix(".tmp")
+        write_text(tmp_path, json.dumps(stats, indent=2, sort_keys=True) + "\n")
+        tmp_path.replace(stats_path)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *values):
+            return
+
+        def _handle(self, method):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length else b""
+            incoming = {k: v for k, v in self.headers.items()}
+            path = self.path
+            route_entry = rollout.get("routes", {}).get(path) or rollout.get("routes", {}).get("*") or {}
+            route_enabled = route_entry.get("enabled", True)
+            share = float(route_entry.get("share", getattr(args, "share", 1.0)))
+            original = None
+            try:
+                original = fetch(args.original, method, path, body, incoming, args.timeout)
+            except Exception as error:
+                original = {"status": 502, "body": str(error).encode(), "headers": {"content-type": "text/plain"}}
+            chosen = original
+            with lock:
+                stats["requests"] += 1
+                if not route_enabled or random.random() > share:
+                    stats["excluded"] += 1
+                else:
+                    stats["candidate_checks"] += 1
+                    try:
+                        candidate = fetch(args.candidate, method, path, body, incoming, args.timeout)
+                    except Exception as error:
+                        candidate = {"status": 0, "body": str(error).encode(), "headers": {}}
+                    same = candidate.get("status") == original.get("status") and candidate.get("body") == original.get("body")
+                    if not same:
+                        stats["divergences"] += 1
+                        with divergence_path.open("a") as handle:
+                            handle.write(json.dumps({"method": method, "path": path, "original_status": original.get("status"), "candidate_status": candidate.get("status"), "original_body_b64": base64.b64encode(original.get("body", b"")).decode(), "candidate_body_b64": base64.b64encode(candidate.get("body", b"")).decode()}, sort_keys=True) + "\n")
+                    if getattr(args, "mode", "shadow") == "live" and same:
+                        chosen = candidate
+                    elif not same:
+                        stats["fallbacks"] += 1
+                save_stats()
+            payload = chosen.get("body", b"")
+            self.send_response(chosen.get("status", 502))
+            for key, value in (chosen.get("headers") or {}).items():
+                if key.lower() not in ("content-length",):
+                    self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self):
+            self._handle("GET")
+
+        def do_POST(self):
+            self._handle("POST")
+
+        def do_PUT(self):
+            self._handle("PUT")
+
+        def do_DELETE(self):
+            self._handle("DELETE")
+
+    server = socketserver.ThreadingTCPServer((args.host, args.port), Handler)
+    server.allow_reuse_address = True
+    host, port = server.server_address
+    port_file = getattr(args, "port_file", None)
+    if port_file:
+        pf = Path(port_file)
+        if not pf.is_absolute():
+            pf = project / pf
+        write_text(pf, str(port))
+    sys.stderr.write(f"shadow proxy listening on http://{host}:{port} (mode {args.mode}, share {args.share})\n")
+    sys.stderr.flush()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def cmd_standin(args):
+    import http.server
+    import socketserver
+    import threading
+    project = Path(args.project).resolve()
+    effects_path = project / STATE_DIR / "effects.jsonl"
+    effects_path.parent.mkdir(parents=True, exist_ok=True)
+    options = _app_options(args)
+    secrets = options.get("secrets") or []
+    lock = threading.Lock()
+
+    def record(entry):
+        with lock:
+            with effects_path.open("a") as handle:
+                handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *values):
+            return
+
+        def _handle(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length else b""
+            headers = {k.lower(): _redact_text(v, secrets) for k, v in self.headers.items()}
+            record({"kind": "http", "method": self.command, "path": self.path, "headers": headers, "body_b64": _redact_b64(_app_b64(body), secrets), "response_status": int(args.http_status)})
+            payload = b'{"ok": true}'
+            self.send_response(int(args.http_status))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = _handle
+
+    class SMTPHandler(socketserver.StreamRequestHandler):
+        def reply(self, line):
+            self.wfile.write((line + "\r\n").encode())
+            self.wfile.flush()
+
+        def handle(self):
+            self.reply("220 blood-anything standin ESMTP")
+            mail_from = ""
+            recipients = []
+            while True:
+                raw = self.rfile.readline()
+                if not raw:
+                    break
+                line = raw.decode(errors="replace").rstrip("\r\n")
+                upper = line.upper()
+                if upper.startswith(("EHLO", "HELO")):
+                    self.reply("250 blood-anything")
+                elif upper.startswith("MAIL FROM:"):
+                    mail_from = line.split(":", 1)[1].strip()
+                    self.reply("250 OK")
+                elif upper.startswith("RCPT TO:"):
+                    recipients.append(line.split(":", 1)[1].strip())
+                    self.reply("250 OK")
+                elif upper == "DATA":
+                    self.reply("354 End data with <CR><LF>.<CR><LF>")
+                    data_lines = []
+                    while True:
+                        data_raw = self.rfile.readline()
+                        if not data_raw:
+                            break
+                        data_line = data_raw.decode(errors="replace").rstrip("\r\n")
+                        if data_line == ".":
+                            break
+                        data_lines.append(data_line)
+                    record({"kind": "smtp", "from": mail_from, "to": recipients, "data": _redact_text("\n".join(data_lines), secrets)})
+                    mail_from = ""
+                    recipients = []
+                    self.reply("250 OK queued")
+                elif upper == "RSET":
+                    mail_from = ""
+                    recipients = []
+                    self.reply("250 OK")
+                elif upper == "NOOP":
+                    self.reply("250 OK")
+                elif upper == "QUIT":
+                    self.reply("221 Bye")
+                    break
+                else:
+                    self.reply("250 OK")
+
+    http_server = http.server.ThreadingHTTPServer((args.host, args.http_port), Handler)
+    smtp_server = socketserver.ThreadingTCPServer((args.host, args.smtp_port), SMTPHandler)
+    smtp_server.allow_reuse_address = True
+    ports = {"http": http_server.server_address[1], "smtp": smtp_server.server_address[1], "effects": str(effects_path)}
+    if getattr(args, "port_file", None):
+        pf = Path(args.port_file)
+        if not pf.is_absolute():
+            pf = project / pf
+        write_text(pf, json.dumps(ports, sort_keys=True) + "\n")
+    sys.stderr.write(f"standin http={ports['http']} smtp={ports['smtp']} effects={effects_path}\n")
+    sys.stderr.flush()
+    threads = [threading.Thread(target=http_server.serve_forever, daemon=True), threading.Thread(target=smtp_server.serve_forever, daemon=True)]
+    for thread in threads:
+        thread.start()
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        http_server.shutdown()
+        smtp_server.shutdown()
+        http_server.server_close()
+        smtp_server.server_close()
+    return 0
+
+
 def cmd_sync(args):
     project = Path(args.project).resolve()
     state_path = project / STATE_DIR / STATE_FILE
@@ -14642,6 +15758,11 @@ def main(argv=None):
     transfuse.add_argument("--only", help="record only this unit key (module:func)")
     transfuse.add_argument("--timeout", type=float, default=60)
     transfuse.add_argument("--json", action="store_true")
+    transfuse.add_argument("--from-tests", action="store_true", help="capture calls made by a test command after -- (pytest/Node/Jest)")
+    transfuse.add_argument("--pin-clock", action="store_true", help="pin time/date/random to deterministic values while recording")
+    transfuse.add_argument("--seed", type=int, default=None, help="random seed for recording and from-tests")
+    transfuse.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="environment override for recording/tests (repeatable)")
+    transfuse.set_defaults(workload=None)
     gate = sub.add_parser("gate", aliases=["verify"], help="verify the Blood port against recorded and held-out behavior")
     gate.add_argument("project")
     gate.add_argument("--timeout", type=float, default=120)
@@ -14773,6 +15894,84 @@ def main(argv=None):
     equiv.add_argument("--right", required=True, help="right port.blood path or git ref:blood/port.blood")
     equiv.add_argument("--timeout", type=float, default=120)
     equiv.add_argument("--json", action="store_true")
+    rollout = sub.add_parser("rollout", help="configure per-unit/route rollout state, traffic share and cutover rollback checks")
+    rollout.add_argument("project")
+    rollout.add_argument("--unit")
+    rollout.add_argument("--route")
+    rollout.add_argument("--enable", action="store_true")
+    rollout.add_argument("--disable", action="store_true")
+    rollout.add_argument("--share", type=float, default=None)
+    rollout.add_argument("--status", action="store_true")
+    rollout.add_argument("--check", action="store_true")
+    rollout.add_argument("--max-fallback-rate", type=float, default=0.01)
+    rollout.add_argument("--json", action="store_true")
+    shadow_proxy = sub.add_parser("shadow-proxy", help="run an HTTP shadow/live proxy comparing original and candidate with divergence and fallback tracking")
+    shadow_proxy.add_argument("project")
+    shadow_proxy.add_argument("--original", required=True, help="original HTTP base URL")
+    shadow_proxy.add_argument("--candidate", required=True, help="candidate HTTP base URL")
+    shadow_proxy.add_argument("--host", default="127.0.0.1")
+    shadow_proxy.add_argument("--port", type=int, default=0)
+    shadow_proxy.add_argument("--port-file", help="write the bound port to this file")
+    shadow_proxy.add_argument("--share", type=float, default=1.0)
+    shadow_proxy.add_argument("--mode", choices=["shadow", "live"], default="shadow")
+    shadow_proxy.add_argument("--timeout", type=float, default=10)
+    shadow_proxy.add_argument("--divergences", help="JSONL divergence report path")
+    standin = sub.add_parser("standin", help="run local HTTP and SMTP stand-in servers that record side effects for app cases")
+    standin.add_argument("project")
+    standin.add_argument("--host", default="127.0.0.1")
+    standin.add_argument("--http-port", type=int, default=0)
+    standin.add_argument("--smtp-port", type=int, default=0)
+    standin.add_argument("--port-file", help="write JSON with bound http/smtp ports and effects path")
+    standin.add_argument("--http-status", type=int, default=200)
+    app_cmd = sub.add_parser("app", help="record, replay and lift whole CLI or HTTP apps")
+    app_sub = app_cmd.add_subparsers(dest="app_command", required=True)
+    app_record = app_sub.add_parser("record", help="record CLI exit/stdout/stderr/files or HTTP request/response cases")
+    app_record.add_argument("project")
+    app_record.add_argument("--command", dest="cli_command", help="CLI command line to record")
+    app_record.add_argument("--http", help="HTTP base URL to record")
+    app_record.add_argument("--cases", help="JSON case list with id/args/stdin/files/env or method/path/body/headers")
+    app_record.add_argument("--timeout", type=float, default=60)
+    app_record.add_argument("--json", action="store_true")
+    app_record.add_argument("--pin-clock", action="store_true", help="pin time/date/random during app execution")
+    app_record.add_argument("--seed", type=int, default=None)
+    app_record.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
+    app_record.add_argument("--redact", action="append", default=[], help="replace this value with [REDACTED] in recorded/compared output")
+    app_record.add_argument("--sandbox", choices=["none", "docker"], default="none", help="optional container worker (CLI recording/replay)")
+    app_record.add_argument("--image", default="python:3.12-slim")
+    app_record.add_argument("--memory", default="512m")
+    app_record.add_argument("--cpus", default="1")
+    app_record.set_defaults(workload=None)
+    app_replay = app_sub.add_parser("replay", help="replay recorded cases against a candidate/front door with optional fallback")
+    app_replay.add_argument("project")
+    app_replay.add_argument("--candidate", help="candidate CLI command line")
+    app_replay.add_argument("--front-door", help="front-door CLI command line")
+    app_replay.add_argument("--fallback", help="fallback CLI command line (used on fallback exit code)")
+    app_replay.add_argument("--fallback-exit", type=int, default=86, help="CLI fallback exit code or HTTP status (default 86 for CLI, 599 for HTTP)")
+    app_replay.add_argument("--http-base", help="candidate HTTP base URL")
+    app_replay.add_argument("--fallback-base", help="fallback HTTP base URL")
+    app_replay.add_argument("--timeout", type=float, default=60)
+    app_replay.add_argument("--out", help="write full replay JSON")
+    app_replay.add_argument("--json", action="store_true")
+    app_replay.add_argument("--pin-clock", action="store_true", help="pin time/date/random during app execution")
+    app_replay.add_argument("--seed", type=int, default=None)
+    app_replay.add_argument("--env", action="append", default=[], metavar="KEY=VALUE")
+    app_replay.add_argument("--redact", action="append", default=[], help="replace this value with [REDACTED] in recorded/compared output")
+    app_replay.add_argument("--sandbox", choices=["none", "docker"], default="none", help="optional container worker (CLI recording/replay)")
+    app_replay.add_argument("--image", default="python:3.12-slim")
+    app_replay.add_argument("--memory", default="512m")
+    app_replay.add_argument("--cpus", default="1")
+    app_replay.set_defaults(workload=None)
+    app_lift = app_sub.add_parser("lift", help="build a standalone Blood app binary from blood/app.blood and verify recorded cases")
+    app_lift.add_argument("project")
+    app_lift.add_argument("--out", help="output binary path (default: <project>/blood_app)")
+    app_lift.add_argument("--timeout", type=float, default=120)
+    app_lift.add_argument("--skip-verify", action="store_true")
+    app_lift.add_argument("--json", action="store_true")
+    app_lift.add_argument("--redact", action="append", default=[], help="replace this value with [REDACTED] in recorded/compared output")
+    app_lift.add_argument("--sandbox", choices=["none", "docker"], default="none", help="optional container worker (CLI recording/replay)")
+    app_lift.add_argument("--image", default="python:3.12-slim")
+    app_lift.add_argument("--memory", default="512m")
+    app_lift.add_argument("--cpus", default="1")
     sync = sub.add_parser("sync", help="refresh recordings and draft new stubs while preserving hand-edited port functions")
     sync.add_argument("project")
     sync.add_argument("--inputs", help="extra case JSON for recording")
@@ -15041,6 +16240,14 @@ def main(argv=None):
         return cmd_bridge(args)
     if args.command == "bench-sweep":
         return cmd_bench_sweep(args)
+    if args.command == "standin":
+        return cmd_standin(args)
+    if args.command == "rollout":
+        return cmd_rollout(args)
+    if args.command == "shadow-proxy":
+        return cmd_shadow_proxy(args)
+    if args.command == "app":
+        return cmd_app(args)
     if args.command == "prove":
         return cmd_prove(args)
     if args.command == "new":

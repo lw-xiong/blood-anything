@@ -224,3 +224,13 @@ Python recorder also snapshots project files around each call and records create
 AWK backend: `.awk` files expose `function name(a, b)` units through `discover_awk_units` / `record_awk_units`, snippet language `awk`, and held-out gate recording.
 
 Final draft coverage adds Go `strings.ToTitle`, Java `equalsIgnoreCase`, C++ `.front()`, Rust `Vec<String>::join`, Ruby list `.reverse`, Lua `table.concat`/`table.insert`, and Perl `until` loops.
+
+## Whole-app and rollout commands
+
+- `app record <project> -- <command...>` or `app record <project> --http URL --cases cases.json`: record CLI exit/stdout/stderr/files or HTTP status/body/headers, with optional `--pin-clock`, `--seed`, `--env`, `--redact` and `--sandbox docker --image ... --memory 512m --cpus 1`.
+- `app replay <project> --candidate ... [--fallback ...]` or `--http-base URL [--fallback-base URL]`: compare a candidate/front door, count fallbacks and write divergence details (`--out`).
+- `app lift <project> --out PATH`: build `blood/app.blood` as a standalone Blood app and verify recorded cases.
+- `rollout <project> --unit KEY|--route PATH --enable|--disable --share 0.5` and `rollout <project> --check`: per-unit/route enablement, traffic share and cutover rollback checks using shadow fallback rates.
+- `shadow-proxy <project> --original URL --candidate URL --mode shadow|live`: HTTP shadow/live proxy with JSONL divergence log and fallback-rate stats.
+- `standin <project>`: local HTTP and SMTP stand-in servers that record side effects to `.blood-anything/effects.jsonl` with secret redaction.
+- `transfuse <project> --from-tests --pin-clock --seed N --env KEY=VALUE -- <test command>`: capture calls from pytest/Python and Node/Jest-style tests, quarantine unstable cases and merge stable calls into recordings. `--inputs` also accepts `{args, files}` fixture objects.

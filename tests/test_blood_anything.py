@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9905,3 +9906,213 @@ class RoadmapEvidenceBatchTests(unittest.TestCase):
         self.assertTrue(resources["result"]["resources"])
         prompts = ba.mcp_handle({"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "migrate_project", "arguments": {"project": "."}}}, Path("."))
         self.assertIn("gate", prompts["result"]["messages"][0]["content"]["text"])
+
+
+class RoadmapAppBatchTests(unittest.TestCase):
+    def cli(self, *args, env=None):
+        out = io.StringIO()
+        old = os.environ.copy() if False else None
+        with contextlib.redirect_stdout(out):
+            code = ba.main(list(args))
+        return code, out.getvalue()
+
+    def test_app_cli_record_replay_fallback_redaction_and_lift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"
+            project.mkdir()
+            (project / "app.py").write_text(
+                "import os, sys, time\nfrom pathlib import Path\n"
+                "text = Path('data.txt').read_text() if Path('data.txt').exists() else 'none'\n"
+                "if len(sys.argv) > 1 and sys.argv[1] == 'files':\n    Path('out.txt').write_text('wrote:' + text)\n"
+                "print(os.environ.get('API_TOKEN', ''), int(time.time()), text, sys.argv[1:])\n"
+            )
+            cases = Path(tmp) / "cases.json"
+            cases.write_text(json.dumps([
+                {"id": "one", "args": ["files"], "files": {"data.txt": "fixture"}},
+                {"id": "two", "args": ["plain"]},
+            ]))
+            code, _ = self.cli("app", "record", str(project), "--command", f"{sys.executable} app.py", "--cases", str(cases), "--pin-clock", "--redact", "supersecret", "--env", "API_TOKEN=supersecret", "--json")
+            self.assertEqual(code, 0)
+            doc = json.loads((project / ".blood-anything/app.json").read_text())
+            self.assertEqual(len(doc["cases"]), 2)
+            self.assertNotIn("supersecret", json.dumps(doc))
+            self.assertIn("out.txt", doc["cases"][0]["files_after_b64"])
+            self.assertIn("1704067200", ba._app_unb64(doc["cases"][0]["stdout_b64"]).decode())
+            code, output = self.cli("app", "replay", str(project), "--candidate", f"{sys.executable} app.py", "--pin-clock", "--redact", "supersecret", "--env", "API_TOKEN=supersecret", "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(output)["passed_cases"], 2)
+            (project / "front.py").write_text("import sys\nsys.exit(86)\n")
+            code, output = self.cli("app", "replay", str(project), "--front-door", f"{sys.executable} front.py", "--fallback", f"{sys.executable} app.py", "--pin-clock", "--redact", "supersecret", "--env", "API_TOKEN=supersecret", "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(output)["fallback_rate"], 1.0)
+            # lift a tiny standalone Blood app
+            lift_proj = Path(tmp) / "liftp"
+            (lift_proj / "blood").mkdir(parents=True)
+            (lift_proj / "app.py").write_text("print('hello')\n")
+            (lift_proj / "blood/package.blood").write_text('Package {\n    name: "app_demo"\n    version: "0.1.0"\n    entry: "app.main"\n}\n')
+            (lift_proj / "blood/app.blood").write_text('namespace app\n\npub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {\n    std.sys.Stdio.write_out("hello\\n")?\n}\n')
+            self.assertEqual(self.cli("app", "record", str(lift_proj), "--command", f"{sys.executable} app.py")[0], 0)
+            out_bin = Path(tmp) / "lifted"
+            code, output = self.cli("app", "lift", str(lift_proj), "--out", str(out_bin), "--json")
+            self.assertEqual(code, 0)
+            self.assertTrue(out_bin.exists())
+            self.assertTrue(json.loads(output)["verification"]["passed"])
+
+    def test_app_http_record_replay(self):
+        import http.server
+        import threading
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                return
+            def do_GET(self):
+                body = ("path=" + self.path).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp) / "p"
+                project.mkdir()
+                base = f"http://127.0.0.1:{server.server_address[1]}"
+                cases = Path(tmp) / "cases.json"
+                cases.write_text(json.dumps([{"id": "one", "method": "GET", "path": "/hello"}, {"id": "two", "method": "GET", "path": "/world"}]))
+                code, _ = self.cli("app", "record", str(project), "--http", base, "--cases", str(cases), "--json")
+                self.assertEqual(code, 0)
+                code, output = self.cli("app", "replay", str(project), "--http-base", base, "--json")
+                self.assertEqual(code, 0)
+                payload = json.loads(output)
+                self.assertEqual(payload["passed_cases"], 2)
+                self.assertEqual(payload["fallback_rate"], 0.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_from_tests_python_js_pin_quarantine_and_file_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"
+            project.mkdir()
+            (project / "app.py").write_text(
+                "import os, time\n"
+                "def add(a: int, b: int) -> int:\n    return a + b\n"
+                "def flaky() -> int:\n    return os.getpid()\n"
+                "def clock_plus(x: int) -> int:\n    return int(time.time()) + x\n"
+            )
+            (project / "test_capture.py").write_text(
+                "import app\nassert app.add(2, 3) == 5\nassert app.add(-1, 4) == 3\n"
+                "assert app.flaky() > 0\nassert app.clock_plus(5) == 1704067205\n"
+            )
+            code, output = self.cli("transfuse", str(project), "--from-tests", "--pin-clock", "--seed", "7", "--json", "--", sys.executable, "test_capture.py")
+            self.assertEqual(code, 0)
+            payload = json.loads(output)
+            capture = payload["test_capture"]
+            self.assertEqual(capture["quarantined"], 1)
+            self.assertGreaterEqual(capture["stable"], 2)
+            self.assertTrue((project / ".blood-anything/quarantine.json").exists())
+            # rich file fixture input
+            fixture_project = Path(tmp) / "fixture"
+            fixture_project.mkdir()
+            (fixture_project / "fixture_app.py").write_text("from pathlib import Path\ndef read_len() -> int:\n    return len(Path('data.txt').read_text())\n")
+            inputs = Path(tmp) / "inputs.json"
+            inputs.write_text(json.dumps({"fixture_app:read_len": [{"args": [], "files": {"data.txt": "hello"}}]}))
+            code, _ = self.cli("transfuse", str(fixture_project), "--inputs", str(inputs), "--json")
+            self.assertEqual(code, 0)
+            state = ba.load_state(fixture_project)
+            self.assertIn(5, [record["result"] for record in state["units"]["fixture_app:read_len"]["records"]])
+        node = shutil.which("node")
+        if node:
+            with tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp) / "js"
+                project.mkdir()
+                (project / "package.json").write_text('{"type":"module"}\n')
+                (project / "app.js").write_text("export function add(a, b) {\n  return a + b;\n}\n")
+                (project / "test_app.mjs").write_text("import { add } from './app.js';\nif (add(2, 3) !== 5) process.exit(1);\nif (add(-1, 4) !== 3) process.exit(1);\n")
+                code, output = self.cli("transfuse", str(project), "--from-tests", "--json", "--", "node", "test_app.mjs")
+                self.assertEqual(code, 0)
+                capture = json.loads(output)["test_capture"]
+                self.assertEqual(capture["stable"], 2)
+                self.assertEqual(capture["units"], ["app:add"])
+                self.assertEqual(self.cli("draft", str(project))[0], 0)
+                self.assertEqual(self.cli("gate", str(project), "--held-out", "0")[0], 0)
+
+    def test_rollout_shadow_proxy_and_standin(self):
+        import http.server
+        import socket
+        import threading
+        import time
+        import urllib.request
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "p"
+            project.mkdir()
+            code, output = self.cli("rollout", str(project), "--route", "/hello", "--disable", "--share", "0.25", "--json")
+            self.assertEqual(code, 0)
+            cfg = json.loads((project / ".blood-anything/rollout.json").read_text())
+            self.assertEqual(cfg["routes"]["/hello"], {"enabled": False, "share": 0.25})
+            # standin servers
+            env = os.environ.copy(); env["API_TOKEN"] = "topsecret"
+            port_file = project / "standin-ports.json"
+            script = str(Path(ba.__file__).resolve())
+            proc = subprocess.Popen([sys.executable, script, "standin", str(project), "--port-file", str(port_file)], cwd=str(project), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(100):
+                    if port_file.exists():
+                        break
+                    time.sleep(0.05)
+                ports = json.loads(port_file.read_text())
+                request = urllib.request.Request(f"http://127.0.0.1:{ports['http']}/effect", data=b"topsecret", headers={"Content-Type": "text/plain"})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                with socket.create_connection(("127.0.0.1", ports["smtp"]), timeout=5) as conn:
+                    stream = conn.makefile("rb")
+                    stream.readline()
+                    for line in (b"EHLO test\r\n", b"MAIL FROM:<a@example.com>\r\n", b"RCPT TO:<b@example.com>\r\n", b"DATA\r\n"):
+                        conn.sendall(line); stream.readline()
+                    conn.sendall(b"Subject: hi\r\n\r\ntopsecret\r\n.\r\n"); stream.readline()
+                    conn.sendall(b"QUIT\r\n"); stream.readline()
+                effects = (project / ".blood-anything/effects.jsonl").read_text()
+                self.assertIn('"kind": "http"', effects)
+                self.assertIn('"kind": "smtp"', effects)
+                self.assertNotIn("topsecret", effects)
+                self.assertIn("[REDACTED]", effects)
+            finally:
+                proc.terminate()
+                proc.wait(timeout=10)
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *a):
+                    return
+                def do_GET(self):
+                    body = ("path=" + self.path).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_address[1]}"
+                proxy_port_file = project / "proxy-port.txt"
+                proc = subprocess.Popen([sys.executable, script, "shadow-proxy", str(project), "--original", base, "--candidate", base, "--mode", "shadow", "--port-file", str(proxy_port_file)], cwd=str(project), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    for _ in range(100):
+                        if proxy_port_file.exists():
+                            break
+                        time.sleep(0.05)
+                    proxy_port = proxy_port_file.read_text().strip()
+                    with urllib.request.urlopen(f"http://127.0.0.1:{proxy_port}/hello", timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                    stats = json.loads((project / ".blood-anything/shadow-stats.json").read_text())
+                    self.assertGreaterEqual(stats["requests"], 1)
+                    self.assertEqual(stats["fallback_rate"], 0.0)
+                finally:
+                    proc.terminate()
+                    proc.wait(timeout=10)
+            finally:
+                server.shutdown()
+                server.server_close()
