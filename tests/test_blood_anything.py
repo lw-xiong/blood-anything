@@ -7919,6 +7919,65 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:dedup_key", "app:first_runes", "app:mask_key"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_nil_returns_in_branches_and_empty_for_post(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"strings\"\n"
+                "\n"
+                "func Keep(xs []string) []string {\n"
+                "\tif len(xs) == 0 {\n"
+                "\t\treturn nil\n"
+                "\t}\n"
+                "\tout := make([]string, 0, len(xs))\n"
+                "\tfor _, x := range xs {\n"
+                "\t\tif x != \"\" {\n"
+                "\t\t\tout = append(out, x)\n"
+                "\t\t}\n"
+                "\t}\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func SplitModels(s string) []string {\n"
+                "\tif s == \"\" {\n"
+                "\t\treturn nil\n"
+                "\t}\n"
+                "\tparts := strings.Split(s, \",\")\n"
+                "\tout := make([]string, 0, len(parts))\n"
+                "\tfor _, m := range parts {\n"
+                "\t\tif m = strings.TrimSpace(m); m != \"\" {\n"
+                "\t\t\tout = append(out, m)\n"
+                "\t\t}\n"
+                "\t}\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func Compact(s string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tfor i := 0; i < len(s); {\n"
+                "\t\tif s[i] == ' ' {\n"
+                "\t\t\ti++\n"
+                "\t\t\tcontinue\n"
+                "\t\t}\n"
+                "\t\tb.WriteByte(s[i])\n"
+                "\t\ti++\n"
+                "\t}\n"
+                "\treturn b.String()\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:compact", "app:keep", "app:split_models"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:compact", "app:keep", "app:split_models"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
