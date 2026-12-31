@@ -6388,7 +6388,7 @@ def blood_type(btype):
 
 
 def safe_str(value):
-    return isinstance(value, str) and all(ch >= " " or ch in "\t\n\r" for ch in value)
+    return isinstance(value, str)
 
 
 def safe_value(value):
@@ -6553,8 +6553,25 @@ def blood_literal(value):
         return "[" + ", ".join(blood_literal(item) for item in value) + "]"
     if isinstance(value, tuple):
         return "(" + ", ".join(blood_literal(item) for item in value) + ")"
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace("$", "$$")
-    return f'"{escaped}"'
+    parts = []
+    for ch in value:
+        if ch == "\\":
+            parts.append("\\\\")
+        elif ch == '"':
+            parts.append('\\"')
+        elif ch == "\n":
+            parts.append("\\n")
+        elif ch == "\r":
+            parts.append("\\r")
+        elif ch == "\t":
+            parts.append("\\t")
+        elif ch == "$":
+            parts.append("$$")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            parts.append(f"\\x{ord(ch):02x}")
+        else:
+            parts.append(ch)
+    return '"' + "".join(parts) + '"'
 
 
 def blood_literal_typed(value, btype):
@@ -10498,6 +10515,8 @@ class PyTranslator:
     def expr(self, node):
         if isinstance(node, ast.Constant):
             value = node.value
+            if value is None:
+                raise UnsupportedDraft("unsupported nil value")
             if isinstance(value, bool):
                 return ("true" if value else "false"), "bool"
             if isinstance(value, int):
@@ -10658,11 +10677,15 @@ class PyTranslator:
         if isinstance(node, ast.Subscript):
             if isinstance(node.slice, ast.Slice):
                 base_code, base_type = self.expr(node.value)
-                if base_type != "str" or node.slice.step is not None:
+                if node.slice.step is not None:
                     raise UnsupportedDraft("list slicing is unsupported")
                 lower = "0u64" if node.slice.lower is None else self.slice_bound(node.slice.lower)
                 upper = f"{base_code}.len()" if node.slice.upper is None else self.slice_bound(node.slice.upper)
-                return f"({base_code}[{lower}..{upper}].clone())", "str"
+                if base_type == "str":
+                    return f"({base_code}[{lower}..{upper}].clone())", "str"
+                if isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">"):
+                    return f"({base_code}[{lower}..{upper}].to_vec())", base_type
+                raise UnsupportedDraft("list slicing is unsupported")
             base_code, base_type = self.expr(node.value)
             if base_type == "str":
                 index_code, index_type = self.expr(node.slice)
@@ -10802,6 +10825,34 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name in ("__go_trim_right", "__go_trim_left") and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                cut_code, cut_type = self.expr(node.args[1])
+                if s_type != "str" or cut_type != "str":
+                    raise UnsupportedDraft("strings.Trim needs str arguments")
+                method = "ends_with" if name == "__go_trim_right" else "starts_with"
+                strip = "strip_suffix" if name == "__go_trim_right" else "strip_prefix"
+                return (
+                    f"({{ let go_trim: str = {s_code}.clone(); while go_trim.{method}({cut_code}) "
+                    f"{{ go_trim = std.text.{strip}(go_trim, {cut_code}) ?? go_trim }}; go_trim }})",
+                    "str",
+                )
+            if name == "__go_make_vec_len" and len(node.args) == 2 and not node.keywords and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                btype = node.args[0].value
+                if not (btype.startswith("list<") and btype.endswith(">")):
+                    raise UnsupportedDraft("unsupported Go make type")
+                inner = btype[5:-1]
+                zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
+                if zero is None:
+                    raise UnsupportedDraft("unsupported Go make element type")
+                n_code, n_type = self.expr(node.args[1])
+                if n_type != "i64":
+                    raise UnsupportedDraft("Go make length must be i64")
+                return (
+                    f"({{ let go_v = Vec.new<{blood_type(inner)}>(); let go_i: i64 = 0; let go_n: i64 = {n_code}; "
+                    f"while go_i < go_n {{ go_v.push({zero}); go_i = go_i + 1 }}; go_v }})",
+                    btype,
+                )
             if name in ("__go_cut", "__go_cutprefix", "__go_cutsuffix") and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 p_code, p_type = self.expr(node.args[1])
@@ -11773,6 +11824,14 @@ class PyTranslator:
             if isinstance(stmt, ast.Return):
                 if index != len(stmts) - 1 or stmt.value is None:
                     raise UnsupportedDraft("unsupported return placement")
+                if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
+                    if isinstance(self.ret, str) and self.ret.startswith("list<") and self.ret.endswith(">"):
+                        lines.append(("expr", f"Vec.new<{blood_type(self.ret[5:-1])}>()"))
+                        return lines
+                    if isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">"):
+                        lines.append(("expr", f"Map.new<str, {blood_type(self.ret[9:-1])}>()"))
+                        return lines
+                    raise UnsupportedDraft("unsupported nil return")
                 if isinstance(stmt.value, ast.ListComp):
                     lines.extend(self.listcomp_return(stmt.value))
                     return lines
@@ -12272,7 +12331,7 @@ def unescape_js_string(raw):
     body = raw[1:-1]
     out = []
     i = 0
-    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"', "0": "\0"}
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", '"': '"', "0": "\0", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
     while i < len(body):
         ch = body[i]
         if ch == "\\":
@@ -12283,6 +12342,13 @@ def unescape_js_string(raw):
                 out.append(escapes[nxt])
                 i += 2
                 continue
+            if nxt in ("x", "u"):
+                width = 2 if nxt == "x" else 4
+                digits = body[i + 2:i + 2 + width]
+                if len(digits) == width and all(c in "0123456789abcdefABCDEF" for c in digits):
+                    out.append(chr(int(digits, 16)))
+                    i += 2 + width
+                    continue
             raise UnsupportedDraft("unsupported string escape")
         out.append(ch)
         i += 1
@@ -13372,15 +13438,15 @@ class GoParser:
             raise UnsupportedDraft("unsupported Go make type")
         self.expect(",")
         length = self.expression()
-        if not (isinstance(length, ast.Constant) and isinstance(length.value, int) and not isinstance(length.value, bool) and length.value == 0):
-            raise UnsupportedDraft("unsupported Go make length")
         if self.accept(","):
             self.expression()
         self.expect(")")
         btype = go_blood_type(go_type)
         if not btype:
             raise UnsupportedDraft("unsupported Go make type")
-        return ast.Call(func=ast.Name(id="__go_make_vec", ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+        if isinstance(length, ast.Constant) and isinstance(length.value, int) and not isinstance(length.value, bool) and length.value == 0:
+            return ast.Call(func=ast.Name(id="__go_make_vec", ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+        return ast.Call(func=ast.Name(id="__go_make_vec_len", ctx=ast.Load()), args=[ast.Constant(value=btype), length], keywords=[])
 
     def primary(self):
         kind, tok = self.next()
@@ -13400,6 +13466,8 @@ class GoParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
+            if tok == "nil":
+                return ast.Constant(value=None)
             if tok == "map" and self.peek()[1] == "[":
                 depth = 1
                 self.next()
@@ -13550,6 +13618,9 @@ class GoParser:
                 if name in ("TrimRight", "TrimLeft") and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, str) and set(args[1].value) <= set(" \t\r\n\v\f"):
                     method = "rstrip" if name == "TrimRight" else "lstrip"
                     return ast.Call(func=ast.Attribute(value=args[0], attr=method, ctx=ast.Load()), args=[], keywords=[])
+                if name in ("TrimRight", "TrimLeft") and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, str) and len(args[1].value) == 1:
+                    synthetic = "__go_trim_right" if name == "TrimRight" else "__go_trim_left"
+                    return ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=args, keywords=[])
                 if name == "EqualFold" and len(args) == 2:
                     left = ast.Call(func=ast.Attribute(value=args[0], attr="lower", ctx=ast.Load()), args=[], keywords=[])
                     right = ast.Call(func=ast.Attribute(value=args[1], attr="lower", ctx=ast.Load()), args=[], keywords=[])
