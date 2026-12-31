@@ -3201,8 +3201,8 @@ class FeatureTests(unittest.TestCase):
             import ast
             tree = ast.parse("def relabel(s: str) -> str:\n    s = s.strip()\n    return s\n")
             translator = ba.PyTranslator({"s": "str", "__fn_name__": "relabel"}, "str")
-            with self.assertRaises(ba.UnsupportedDraft):
-                translator.translate(tree.body[0])
+            code = translator.translate(tree.body[0])
+            self.assertIn("let s = s.clone()", code)
 
     def test_draft_only_filters_units(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -7344,6 +7344,33 @@ else:
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
             report = json.loads(buf.getvalue())
             self.assertEqual(sorted(report["drafted"]), ["app:collect", "app:head3", "app:header", "app:tail"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_go_draft_map_reads_str_index_param_shadow_and_const_concat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "const prefix = \"tag:\"\n\n"
+                "func Expand(s string) string {\n\treturn prefix + s\n}\n\n"
+                "func Has(m map[string]bool, k string) bool {\n\tif m[k] {\n\t\treturn true\n\t}\n\treturn false\n}\n\n"
+                "func Count(m map[string]int64, k string) int64 {\n\treturn m[k] + 1\n}\n\n"
+                "func Lookup(m map[string]string, k string) string {\n\treturn m[k]\n}\n\n"
+                "func FirstByte(s string) int64 {\n\tif len(s) == 0 {\n\t\treturn 0\n\t}\n\treturn int64(s[0])\n}\n\n"
+                "func Clean(s string) string {\n\ts = strings.TrimSpace(s)\n\tif strings.HasPrefix(s, \"#\") {\n\t\ts = strings.TrimPrefix(s, \"#\")\n\t}\n\treturn s\n}\n\n"
+                "func Dedup(xs []string) []string {\n\tout := []string{}\n\tfor _, x := range xs {\n\t\tif !contains(out, x) {\n\t\t\tout = append(out, x)\n\t\t}\n\t}\n\treturn out\n}\n\n"
+                "func contains(xs []string, x string) bool {\n\tfor _, v := range xs {\n\t\tif v == x {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:clean", "app:contains", "app:count", "app:dedup", "app:expand", "app:first_byte", "app:has", "app:lookup"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:clean", "app:contains", "app:count", "app:dedup", "app:expand", "app:first_byte", "app:has", "app:lookup"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
