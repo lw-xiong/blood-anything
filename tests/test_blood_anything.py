@@ -53,6 +53,28 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(sorted(infos), ["good:add"])
             self.assertIn("recorder exited with code 2", reasons.get("cli:", ""))
 
+    def test_js_draft_skips_reexported_function(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "impl.js").write_text("export function add(a, b) {\n  return a + b;\n}\n")
+            (project / "index.js").write_text("export { add } from \"./impl.js\";\n")
+            state = ba.new_state("transfuse")
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertIn("index:add", infos, reasons)
+            port = project / "blood/port.blood"
+            port.parent.mkdir(parents=True, exist_ok=True)
+            port.write_text("namespace blood_port\n")
+            for key, info in infos.items():
+                unit = {"key": key, "func": info["func"], "module": info.get("module", "app"), "file": info["file"], "line": info["line"]}
+                ba.prepare(project, state, unit, info)
+            ba.save_state(project, state)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["drafted"], ["impl:add"])
+            self.assertEqual(payload["skipped"]["index:add"], "JS function not found")
+
     def test_record_js_units_skips_empty_object_with_scalar_return(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
