@@ -17,6 +17,7 @@ import random
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -6476,6 +6477,8 @@ def record_unit(project, unit, extra, samples=True):
     try:
         module = load_module(project, unit)
     except BaseException as error:
+        if isinstance(error, _RecorderTimeout):
+            raise
         if isinstance(error, (KeyboardInterrupt, SystemExit)) and isinstance(error, KeyboardInterrupt):
             raise
         return None, f"import failed: {type(error).__name__}"
@@ -6857,16 +6860,35 @@ def _apply_determinism(pin_clock=False, seed=None, env=None, clock=1704067200.0)
         os.environ[str(key)] = str(value)
 
 
+class _RecorderTimeout(BaseException):
+    pass
+
+
+def _recorder_timeout_handler(signum, frame):
+    raise _RecorderTimeout()
+
+
 def python_worker_main(config_path):
     config = json.loads(Path(config_path).read_text())
     _apply_determinism(bool(config.get("pin_clock")), config.get("seed"), config.get("env"))
     project = Path(config["project"])
+    unit_timeout = config.get("unit_timeout")
+    timed = bool(unit_timeout) and hasattr(signal, "SIGALRM")
+    if timed:
+        signal.signal(signal.SIGALRM, _recorder_timeout_handler)
     out = {"infos": {}, "reasons": {}}
     for unit in config.get("units", []):
         try:
+            if timed:
+                signal.alarm(max(1, int(round(unit_timeout))))
             info, reason = record_unit(project, unit, config.get("extra") or {}, samples=config.get("samples", True))
+        except _RecorderTimeout:
+            info, reason = None, f"recorder timed out after {unit_timeout}s"
         except BaseException as error:
             info, reason = None, f"recorder error: {type(error).__name__}"
+        finally:
+            if timed:
+                signal.alarm(0)
         if info is None:
             out["reasons"][unit["key"]] = reason or "unknown"
         else:
@@ -6891,6 +6913,7 @@ def record_python_units(project, units, extra, timeout=60, samples=True, pin_clo
             "pin_clock": bool(pin_clock),
             "seed": seed,
             "env": env or {},
+            "unit_timeout": timeout,
             "result": str(result_path),
         }))
         file_dir = str(Path(__file__).resolve().parent)
@@ -6899,7 +6922,7 @@ def record_python_units(project, units, extra, timeout=60, samples=True, pin_clo
             + repr(file_dir)
             + "); import blood_anything as ba; ba.python_worker_main(sys.argv[1])"
         )
-        completed = run_command([sys.executable, "-c", script, str(config_path)], project, timeout)
+        completed = run_command([sys.executable, "-c", script, str(config_path)], project, timeout * (len(units) + 1))
         if completed.returncode != 0 or not result_path.exists():
             detail = (completed.stdout + completed.stderr).strip()[-2000:]
             raise SystemExit(f"python recorder failed: {detail or completed.returncode}")
