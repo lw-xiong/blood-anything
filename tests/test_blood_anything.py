@@ -7720,6 +7720,61 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:contains_x", "app:heading_index", "app:kilo_bytes", "app:payload_size", "app:plan_rank", "app:ratio", "app:replace_first"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_multi_name_var_and_parse_int_base10(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"strconv\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func Luhn(s string) bool {\n"
+                "\tvar sum, digits int\n"
+                "\tdouble := false\n"
+                "\tfor i := len(s) - 1; i >= 0; i-- {\n"
+                "\t\tc := s[i]\n"
+                "\t\tif c < '0' || c > '9' {\n"
+                "\t\t\treturn false\n"
+                "\t\t}\n"
+                "\t\td := int(c - '0')\n"
+                "\t\tif double {\n"
+                "\t\t\td *= 2\n"
+                "\t\t\tif d > 9 {\n"
+                "\t\t\t\td -= 9\n"
+                "\t\t\t}\n"
+                "\t\t\tdigits++\n"
+                "\t\t}\n"
+                "\t\tdouble = !double\n"
+                "\t\tsum += d\n"
+                "\t}\n"
+                "\treturn digits > 0 && sum%10 == 0\n"
+                "}\n"
+                "\n"
+                "func ParseThreshold(raw string, fallback int64) int64 {\n"
+                "\tif raw == \"\" {\n"
+                "\t\treturn fallback\n"
+                "\t}\n"
+                "\tms, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)\n"
+                "\tif err != nil || ms < 0 {\n"
+                "\t\treturn fallback\n"
+                "\t}\n"
+                "\treturn ms\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:luhn", "app:parse_threshold"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:luhn", "app:parse_threshold"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
