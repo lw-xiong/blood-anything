@@ -53,6 +53,14 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(sorted(infos), ["good:add"])
             self.assertIn("recorder exited with code 2", reasons.get("cli:", ""))
 
+    def test_record_js_units_skips_empty_object_with_scalar_return(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.js").write_text("export function maybe(x) {\n  return x === 1 ? {} : x;\n}\n")
+            infos, reasons = ba.record_js_units(project, {})
+            self.assertEqual(infos, {})
+            self.assertEqual(reasons.get("app:maybe"), "mixed return types")
+
     def test_js_draft_translates_template_literals(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
