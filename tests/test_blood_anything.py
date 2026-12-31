@@ -7373,6 +7373,29 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:clean", "app:contains", "app:count", "app:dedup", "app:expand", "app:first_byte", "app:has", "app:lookup"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_bitwise_make_var_rune_and_descending_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func Bits(x int64) int64 {\n\ta := x & 0xff\n\tb := a << 2\n\tc := b >> 1\n\treturn c | 1\n}\n\n"
+                "func Build(xs []string) []string {\n\tout := make([]string, 0, len(xs))\n\tseen := make(map[string]bool)\n\tfor _, x := range xs {\n\t\tif !seen[x] {\n\t\t\tseen[x] = true\n\t\t\tout = append(out, x)\n\t\t}\n\t}\n\treturn out\n}\n\n"
+                "func Countdown(s string) int64 {\n\tfor i := len(s) - 1; i >= 0; i-- {\n\t\tif s[i] == '<' {\n\t\t\treturn int64(i)\n\t\t}\n\t}\n\treturn -1\n}\n\n"
+                "func First(q string) int64 {\n\ti := 0\n\tfor {\n\t\tif i >= len(q) {\n\t\t\treturn -1\n\t\t}\n\t\tif q[i] == '/' {\n\t\t\treturn int64(i)\n\t\t}\n\t\ti++\n\t}\n}\n\n"
+                "func Digits(s string) bool {\n\tfor _, r := range s {\n\t\tif r < '0' || r > '9' {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn s != \"\"\n}\n\n"
+                "func VarZero(s string) int64 {\n\tvar total int64\n\tvar tag string\n\tvar flags []string\n\tif s == \"\" {\n\t\treturn total + int64(len(tag)) + int64(len(flags))\n\t}\n\treturn total + 1\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:bits", "app:build", "app:countdown", "app:digits", "app:first", "app:var_zero"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:bits", "app:build", "app:countdown", "app:digits", "app:first", "app:var_zero"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
