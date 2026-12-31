@@ -10872,6 +10872,28 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_byte" and len(node.args) == 1 and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                if btype == "i64":
+                    return f"(({code}) & 255i64)", "i64"
+                if btype == "f64":
+                    return f"(({code}.to_i64()) & 255i64)", "i64"
+                raise UnsupportedDraft("byte conversion needs integer")
+            if name == "__go_rune" and len(node.args) == 1 and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                if btype == "i64":
+                    base = "(" + code + ")"
+                elif btype == "f64":
+                    base = "(" + code + ".to_i64())"
+                else:
+                    raise UnsupportedDraft("rune conversion needs integer")
+                return (
+                    "{\n"
+                    "    let go_rune_t: i64 = " + base + " & 4294967295i64\n"
+                    "    (if go_rune_t >= 2147483648i64 { go_rune_t - 4294967296i64 } else { go_rune_t })\n"
+                    "}",
+                    "i64",
+                )
             if name == "__go_runes" and len(node.args) == 1 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
@@ -12235,6 +12257,34 @@ class PyTranslator:
                         f"    let {key_name} = {entry_var}.0\n"
                         f"    let {value_name} = {entry_var}.1\n"
                         f"{body}\n}}"
+                    )
+                if map_type == "str":
+                    index_name = stmt.target.elts[0].id
+                    rune_name = stmt.target.elts[1].id
+                    saved_types = dict(self.types)
+                    saved_declared = set(self.declared)
+                    try:
+                        if index_name != "_":
+                            self.types[index_name] = "i64"
+                            self.declared.add(index_name)
+                        if rune_name != "_":
+                            self.types[rune_name] = "i64"
+                            self.declared.add(rune_name)
+                        body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                    finally:
+                        self.types = saved_types
+                        self.declared = saved_declared
+                    pair_var = "go_str_pair"
+                    while pair_var in self.types or pair_var in self.params:
+                        pair_var += "_"
+                    index_decl = "" if index_name == "_" else f"    let {index_name}: i64 = {pair_var}_ix.to_i64()\n"
+                    rune_decl = "" if rune_name == "_" else f"    let {rune_name}: i64 = {pair_var}_ch.to_i64()\n"
+                    return (
+                        f"for {pair_var} in {map_code}.char_indices() {{\n"
+                        f"    let {pair_var}_ix: u64 = {pair_var}.0\n"
+                        f"    let {pair_var}_ch: u32 = {pair_var}.1\n"
+                        f"{index_decl}{rune_decl}"
+                        f"{body}\n}}\n"
                     )
             return self.enumerate_for(stmt)
         if (
@@ -14297,7 +14347,7 @@ class GoParser:
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             if tok in ("len", "cap") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id="__go_len", ctx=ast.Load()), args=self.args(), keywords=[])
-            conversions = {"int": "int", "int8": "int", "int16": "int", "int32": "int", "int64": "int", "uint": "int", "uint8": "int", "uint16": "int", "uint32": "int", "uint64": "int", "uintptr": "int", "float32": "float", "float64": "float", "string": "str", "bool": "bool"}
+            conversions = {"int": "int", "int8": "int", "int16": "int", "int32": "int", "int64": "int", "uint": "int", "uint8": "int", "uint16": "int", "uint32": "int", "uint64": "int", "uintptr": "int", "float32": "float", "float64": "float", "string": "str", "bool": "bool", "byte": "__go_byte", "rune": "__go_rune"}
             if tok in conversions and self.peek()[1] == "(":
                 args = self.args()
                 if len(args) != 1:
@@ -14494,6 +14544,15 @@ class GoParser:
                         attr = "sort" if name == "Sort" else "copy"
                         return ast.Call(func=ast.Attribute(value=args[0], attr=attr, ctx=ast.Load()), args=[], keywords=[])
                 raise UnsupportedDraft(f"unsupported slices.{name}")
+            if tok == "sort" and self.peek()[1] == ".":
+                self.next()
+                _, method = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported sort.{method}")
+                sort_args = self.args()
+                if method in ("Strings", "Ints") and len(sort_args) == 1:
+                    return ast.Call(func=ast.Attribute(value=sort_args[0], attr="sort", ctx=ast.Load()), args=[], keywords=[])
+                raise UnsupportedDraft(f"unsupported sort.{method}")
             mapped_name = self.param_map.get(tok, tok)
             if mapped_name in self.replacers and self.peek()[1] == ".":
                 self.next()
