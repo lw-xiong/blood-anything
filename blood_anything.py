@@ -10553,6 +10553,11 @@ class PyTranslator:
                 return blood_interp(chunks), "str"
             op = self.OPS.get(type(node.op))
             if not op:
+                bitwise = {ast.LShift: "<<", ast.RShift: ">>", ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^"}
+                if type(node.op) in bitwise:
+                    if lt != "i64" or rt != "i64":
+                        raise UnsupportedDraft("bitwise operands must be i64")
+                    return f"({left} {bitwise[type(node.op)]} {right})", "i64"
                 raise UnsupportedDraft("unsupported binary op")
             if lt == rt and lt in ("i64", "f64"):
                 return f"({left} {op} {right})", lt
@@ -10797,6 +10802,12 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name in ("__go_make_vec", "__go_make_map") and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                btype = node.args[0].value
+                if name == "__go_make_vec" and btype.startswith("list<") and btype.endswith(">"):
+                    return f"Vec.new<{blood_type(btype[5:-1])}>()", btype
+                if name == "__go_make_map" and btype.startswith("map<str, ") and btype.endswith(">"):
+                    return f"Map.new<str, {blood_type(btype[9:-1])}>()", btype
             args = [self.expr(arg) for arg in node.args]
             if name in ("__lua_len", "__rust_len", "__cpp_len", "__go_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
@@ -11377,10 +11388,12 @@ class PyTranslator:
         saved_types = dict(self.types)
         saved_declared = set(self.declared)
         try:
+            body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+            if isinstance(stmt.test, ast.Constant) and stmt.test.value is True:
+                return f"loop {{\n{body}\n}}"
             cond_code, cond_type = self.expr(stmt.test)
             if cond_type != "bool":
                 raise UnsupportedDraft("while condition is not bool")
-            body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
             return f"while {cond_code} {{\n{body}\n}}"
         finally:
             self.types = saved_types
@@ -11599,6 +11612,40 @@ class PyTranslator:
                 return self.for_text(synthetic)
             synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[source], keywords=[])], keywords=[]), body=stmt.body)
             return self.for_text(synthetic)
+        if (
+            isinstance(stmt.target, ast.Name)
+            and isinstance(stmt.iter, ast.Call)
+            and isinstance(stmt.iter.func, ast.Name)
+            and stmt.iter.func.id == "__go_values"
+            and len(stmt.iter.args) == 1
+            and not stmt.iter.keywords
+        ):
+            source = stmt.iter.args[0]
+            source_code, source_type = self.expr(source)
+            if source_type == "str":
+                target = stmt.target.id
+                ch_var = "go_char"
+                u_var = "go_u32"
+                while ch_var in self.types or ch_var in self.params:
+                    ch_var += "_"
+                while u_var in self.types or u_var in self.params or u_var == ch_var:
+                    u_var += "_"
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                try:
+                    self.types[target] = "i64"
+                    self.declared.add(target)
+                    body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                return (
+                    f"for {ch_var} in {source_code}.chars() {{\n"
+                    f"    let {u_var}: u32 = {ch_var}\n"
+                    f"    let {target}: i64 = {u_var}.to_i64()\n"
+                    f"{body}\n"
+                    f"}}"
+                )
         if not isinstance(stmt.target, ast.Name):
             raise UnsupportedDraft("unsupported for target")
         target = stmt.target.id
@@ -12023,6 +12070,7 @@ class PyTranslator:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 raise UnsupportedDraft("unsupported call statement")
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
+        return lines
 
     def raise_text(self, stmt):
         exc = stmt.exc
@@ -12710,7 +12758,7 @@ def find_go_function(project, info):
 
 
 GO_TOKEN_RE = re.compile(
-    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>0[xX][0-9a-fA-F_]+|\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+|\d[\d_]*)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}]))"
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>0[xX][0-9a-fA-F_]+|\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+|\d[\d_]*)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}&|^]))"
 )
 
 
@@ -12878,6 +12926,9 @@ class GoParser:
                 self.i = save
             else:
                 self.i = save
+        if first == "{":
+            body = self.block()
+            return ast.While(test=ast.Constant(value=True), body=body, orelse=[])
         kind, name = self.next()
         if kind != "id":
             raise UnsupportedDraft("unsupported Go for loop")
@@ -12891,16 +12942,31 @@ class GoParser:
         cond = self.expression()
         self.expect(";")
         pkind, post = self.next()
-        if pkind != "id" or post != name or not self.accept("++"):
+        if pkind != "id" or post != name:
+            raise UnsupportedDraft("unsupported Go for post statement")
+        if self.accept("++"):
+            step = 1
+        elif self.accept("--"):
+            step = -1
+        else:
             raise UnsupportedDraft("unsupported Go for post statement")
         expected_var = self.param_map.get(name, name)
-        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], (ast.Lt, ast.LtE)) and isinstance(cond.left, ast.Name) and cond.left.id == expected_var):
+        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.left, ast.Name) and cond.left.id == expected_var):
+            raise UnsupportedDraft("unsupported Go for condition")
+        body = self.block()
+        if step > 0:
+            if not isinstance(cond.ops[0], (ast.Lt, ast.LtE)):
+                raise UnsupportedDraft("unsupported Go for condition")
+            stop = cond.comparators[0]
+            if isinstance(cond.ops[0], ast.LtE):
+                stop = ast.BinOp(left=stop, op=ast.Add(), right=ast.Constant(value=1))
+            return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
+        if not isinstance(cond.ops[0], (ast.Gt, ast.GtE)):
             raise UnsupportedDraft("unsupported Go for condition")
         stop = cond.comparators[0]
-        if isinstance(cond.ops[0], ast.LtE):
-            stop = ast.BinOp(left=stop, op=ast.Add(), right=ast.Constant(value=1))
-        body = self.block()
-        return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
+        if isinstance(cond.ops[0], ast.GtE):
+            stop = ast.BinOp(left=stop, op=ast.Sub(), right=ast.Constant(value=1))
+        return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop, ast.Constant(value=-1)], keywords=[]), body=body)
 
     def assignment_targets(self):
         targets = []
@@ -13011,11 +13077,25 @@ class GoParser:
             kind, name = self.next()
             if kind != "id":
                 raise UnsupportedDraft("bad Go var declaration")
-            if not self.accept("="):
-                while self.peek()[1] not in ("=", ";", None):
-                    self.next()
-                self.expect("=")
-            expr = self.expression()
+            type_text = self.type_string_until({"=", ";", "}"})
+            if self.accept("="):
+                expr = self.expression()
+            elif type_text == "string":
+                expr = ast.Constant(value="")
+            elif type_text == "bool":
+                expr = ast.Constant(value=False)
+            elif type_text in ("int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune"):
+                expr = ast.Constant(value=0)
+            elif type_text in ("float32", "float64"):
+                expr = ast.Constant(value=0.0)
+            elif type_text.startswith("[]") or type_text.startswith("map["):
+                btype = go_blood_type(type_text)
+                if not btype:
+                    raise UnsupportedDraft("unsupported Go var type")
+                synthetic = "__go_make_map" if btype.startswith("map<str, ") else "__go_make_vec"
+                expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+            else:
+                raise UnsupportedDraft("unsupported Go var type")
             self.accept(";")
             target = self.param_map.get(name, name)
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
@@ -13105,6 +13185,10 @@ class GoParser:
                 left = ast.BinOp(left=left, op=ast.Add(), right=self.multiplicative())
             elif self.accept("-"):
                 left = ast.BinOp(left=left, op=ast.Sub(), right=self.multiplicative())
+            elif self.accept("|"):
+                left = ast.BinOp(left=left, op=ast.BitOr(), right=self.multiplicative())
+            elif self.accept("^"):
+                left = ast.BinOp(left=left, op=ast.BitXor(), right=self.multiplicative())
             else:
                 return left
 
@@ -13117,6 +13201,12 @@ class GoParser:
                 left = ast.BinOp(left=left, op=ast.Div(), right=self.unary())
             elif self.accept("%"):
                 left = ast.BinOp(left=left, op=ast.Mod(), right=self.unary())
+            elif self.accept("<<"):
+                left = ast.BinOp(left=left, op=ast.LShift(), right=self.unary())
+            elif self.accept(">>"):
+                left = ast.BinOp(left=left, op=ast.RShift(), right=self.unary())
+            elif self.accept("&"):
+                left = ast.BinOp(left=left, op=ast.BitAnd(), right=self.unary())
             else:
                 return left
 
@@ -13207,6 +13297,52 @@ class GoParser:
             self.expect("}")
             return ast.List(elts=elts, ctx=ast.Load())
 
+    def type_string_until(self, stops):
+        parts = []
+        depth = 0
+        while True:
+            kind, token = self.peek()
+            if token is None:
+                raise UnsupportedDraft("unsupported Go type")
+            if depth == 0 and token in stops:
+                return "".join(parts)
+            if token in ("[", "("):
+                depth += 1
+            elif token in ("]", ")"):
+                depth -= 1
+            parts.append(self.next()[1])
+
+    def make_call(self):
+        self.expect("(")
+        if self.accept("map"):
+            self.expect("[")
+            key_type = self.type_string_until({"]"})
+            self.expect("]")
+            value_type = self.type_string_until({",", ")"})
+            if key_type != "string":
+                raise UnsupportedDraft("unsupported Go map key type")
+            if self.accept(","):
+                self.expression()
+            self.expect(")")
+            btype = go_blood_type(f"map[{key_type}]{value_type}")
+            if not btype:
+                raise UnsupportedDraft("unsupported Go make type")
+            return ast.Call(func=ast.Name(id="__go_make_map", ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+        go_type = self.type_string_until({",", ")"})
+        if not go_type.startswith("[]"):
+            raise UnsupportedDraft("unsupported Go make type")
+        self.expect(",")
+        length = self.expression()
+        if not (isinstance(length, ast.Constant) and isinstance(length.value, int) and not isinstance(length.value, bool) and length.value == 0):
+            raise UnsupportedDraft("unsupported Go make length")
+        if self.accept(","):
+            self.expression()
+        self.expect(")")
+        btype = go_blood_type(go_type)
+        if not btype:
+            raise UnsupportedDraft("unsupported Go make type")
+        return ast.Call(func=ast.Name(id="__go_make_vec", ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+
     def primary(self):
         kind, tok = self.next()
         if kind == "num":
@@ -13260,6 +13396,8 @@ class GoParser:
                         self.skip_seps()
                         self.expect("}")
                         return ast.Dict(keys=keys, values=values)
+            if tok == "make" and self.peek()[1] == "(":
+                return self.make_call()
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             if tok in ("len", "cap") and self.peek()[1] == "(":
