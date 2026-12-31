@@ -7324,6 +7324,28 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:count", "app:has", "app:label", "app:names", "app:pick", "app:swap", "app:trim"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_string_slices_map_literals_and_append(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "func Head3(s string) string {\n\tt := strings.TrimSpace(s)\n\tif len(t) > 3 {\n\t\treturn t[:3]\n\t}\n\treturn t\n}\n\n"
+                "func Tail(s string) string {\n\tif len(s) < 2 {\n\t\treturn \"\"\n\t}\n\treturn s[1:]\n}\n\n"
+                "func Collect(xs []string, x string) []string {\n\tout := []string{}\n\tout = append(out, x)\n\tfor _, v := range xs {\n\t\tout = append(out, v)\n\t}\n\treturn out\n}\n\n"
+                "func Header(token string) map[string]string {\n\theaders := map[string]string{\n\t\t\"Authorization\": \"Bearer \" + token,\n\t\t\"Accept\":        \"application/json\",\n\t}\n\treturn headers\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:collect", "app:head3", "app:header", "app:tail"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:collect", "app:head3", "app:header", "app:tail"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
