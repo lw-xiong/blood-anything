@@ -7641,6 +7641,85 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:is_finite", "app:is_na_n_value", "app:round_half", "app:saturate"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_integer_division_grouped_const_replace_split_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"slices\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func PayloadSize(rawLen int) int {\n"
+                "\tif rawLen <= 0 {\n"
+                "\t\treturn 0\n"
+                "\t}\n"
+                "\treturn ((rawLen + 2) / 3) * 4\n"
+                "}\n"
+                "\n"
+                "func Ratio(used int, limit int) float64 {\n"
+                "\tif limit <= 0 {\n"
+                "\t\treturn -1\n"
+                "\t}\n"
+                "\treturn float64(used) / float64(limit)\n"
+                "}\n"
+                "\n"
+                "func ReplaceFirst(text string, obj string) string {\n"
+                "\treturn strings.TrimSpace(strings.Replace(text, obj, \"\", 1))\n"
+                "}\n"
+                "\n"
+                "func HeadingIndex(changelog string, heading string) int {\n"
+                "\toffset := 0\n"
+                "\tfor _, line := range strings.SplitAfter(changelog, \"\\n\") {\n"
+                "\t\tif strings.TrimRight(line, \"\\r\\n \\t\") == heading {\n"
+                "\t\t\treturn offset\n"
+                "\t\t}\n"
+                "\t\toffset += len(line)\n"
+                "\t}\n"
+                "\treturn -1\n"
+                "}\n"
+                "\n"
+                "func PlanRank(plan string) int {\n"
+                "\ttiers := []string{\"free\", \"pro\", \"enterprise\"}\n"
+                "\tplan = strings.ToLower(strings.TrimSpace(plan))\n"
+                "\tif plan == \"\" {\n"
+                "\t\treturn len(tiers)\n"
+                "\t}\n"
+                "\tif i := slices.Index(tiers, plan); i >= 0 {\n"
+                "\t\treturn i\n"
+                "\t}\n"
+                "\treturn len(tiers)\n"
+                "}\n"
+                "\n"
+                "func ContainsX(s string) bool {\n"
+                "\tfor i := 0; i < len(s); i++ {\n"
+                "\t\tif strings.IndexByte(\"xyz\", s[i]) >= 0 {\n"
+                "\t\t\treturn true\n"
+                "\t\t}\n"
+                "\t}\n"
+                "\treturn false\n"
+                "}\n"
+                "\n"
+                "func KiloBytes(n int) int {\n"
+                "\tconst (\n"
+                "\t\tkb = 1024\n"
+                "\t)\n"
+                "\treturn n / kb\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:contains_x", "app:heading_index", "app:kilo_bytes", "app:payload_size", "app:plan_rank", "app:ratio", "app:replace_first"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:contains_x", "app:heading_index", "app:kilo_bytes", "app:payload_size", "app:plan_rank", "app:ratio", "app:replace_first"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
