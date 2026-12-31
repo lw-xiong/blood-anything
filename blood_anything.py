@@ -6928,7 +6928,37 @@ class _RecorderTimeout(BaseException):
     pass
 
 
+def _descendant_pids(root):
+    children = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{entry}/stat").read_text()
+        except OSError:
+            continue
+        parts = stat.rsplit(")", 1)[-1].split()
+        if len(parts) > 1:
+            children.setdefault(int(parts[1]), []).append(int(entry))
+    pids = []
+    stack = list(children.get(root, []))
+    while stack:
+        pid = stack.pop()
+        pids.append(pid)
+        stack.extend(children.get(pid, []))
+    return pids
+
+
 def _recorder_timeout_handler(signum, frame):
+    for pid in _descendant_pids(os.getpid()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
     raise _RecorderTimeout()
 
 
