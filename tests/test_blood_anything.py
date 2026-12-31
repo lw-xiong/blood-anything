@@ -7075,6 +7075,16 @@ else:
             self.assertGreaterEqual(unit["cases"], 2)
             self.assertIn("hello a", [record["result"] for record in unit["records"]])
 
+    def test_bash_recorder_timeout_kills_child_processes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.sh").write_text("spawn() {\n  sleep 30 &\n  sleep 30\n}\n")
+            started = time.monotonic()
+            infos, reasons = ba.record_bash_units(project, {}, timeout=1)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertEqual(infos, {})
+            self.assertEqual(reasons.get("app:spawn"), "no string results")
+
     @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
     def test_rust_builtin_vec_record_draft_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
