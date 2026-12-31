@@ -7871,6 +7871,54 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:decoded_len", "app:digits_only", "app:sanitized_file_name"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_rune_slice_conversions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"strings\"\n"
+                "\n"
+                "func MaskKey(key string) string {\n"
+                "\tif key == \"\" {\n"
+                "\t\treturn \"\"\n"
+                "\t}\n"
+                "\tr := []rune(key)\n"
+                "\tif len(r) <= 12 {\n"
+                "\t\treturn \"****\"\n"
+                "\t}\n"
+                "\treturn string(r[:6]) + \"\u2026\" + string(r[len(r)-4:])\n"
+                "}\n"
+                "\n"
+                "func FirstRunes(value string) string {\n"
+                "\tconst maxRunes = 4\n"
+                "\trunes := []rune(value)\n"
+                "\tif len(runes) <= maxRunes {\n"
+                "\t\treturn \"\"\n"
+                "\t}\n"
+                "\treturn string(runes[:maxRunes]) + \"\u2026\"\n"
+                "}\n"
+                "\n"
+                "func DedupKey(s string) string {\n"
+                "\ts = strings.TrimSpace(s)\n"
+                "\trunes := []rune(s)\n"
+                "\tif len(runes) > 10 {\n"
+                "\t\treturn string(runes[:10])\n"
+                "\t}\n"
+                "\treturn s\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:dedup_key", "app:first_runes", "app:mask_key"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:dedup_key", "app:first_runes", "app:mask_key"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
