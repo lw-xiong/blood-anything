@@ -10816,9 +10816,13 @@ class PyTranslator:
             return
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str" and len(node.args) == 1 and not node.keywords:
             code, btype = self.expr(node.args[0])
-            if btype != "i64":
+            if btype == "i64":
+                chunks.append(("expr", code))
+                return
+            full_code, full_type = self.expr(node)
+            if full_type != "str":
                 raise UnsupportedDraft("str() conversion supports i64 only")
-            chunks.append(("expr", code))
+            chunks.append(("expr", full_code))
             return
         code, btype = self.expr(node)
         if btype != "str":
@@ -10868,6 +10872,22 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_runes" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("[]rune conversion needs str input")
+                return (
+                    "({\n"
+                    f"    let go_ru_s: str = ({s_code}).clone()\n"
+                    "    let go_ru_out = Vec.new<i64>()\n"
+                    "    for go_ru_ch in go_ru_s.chars() {\n"
+                    "        let go_ru_u: u32 = go_ru_ch\n"
+                    "        go_ru_out.push(go_ru_u.to_i64())\n"
+                    "    }\n"
+                    "    go_ru_out\n"
+                    "})",
+                    "list<i64>",
+                )
             if name == "__go_strings_map" and len(node.args) == 1 and not node.keywords and hasattr(node, "go_map_cases"):
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
@@ -11373,6 +11393,24 @@ class PyTranslator:
                 for code, _btype in args[1:]:
                     expr = f"(if {code} {op} {expr} {{ {code} }} else {{ {expr} }})"
                 return expr, args[0][1]
+            if name == "str" and len(args) == 1 and args[0][1] == "list<i64>":
+                lines = [
+                    "{",
+                    f"    let go_rs_items = ({args[0][0]}).clone()",
+                    "    let go_rs_out = std.bytes.Bytes.new()",
+                    "    for go_rs_ch in go_rs_items {",
+                    '        let go_rs_buf = ""',
+                    "        if go_rs_ch >= 0i64 && go_rs_ch <= 1114111i64 && !(go_rs_ch >= 55296i64 && go_rs_ch <= 57343i64) {",
+                    "            std.text.push_char(mut go_rs_buf, std.text.Char(go_rs_ch.to_u32()))",
+                    "        } else {",
+                    '            go_rs_buf = "�"',
+                    "        }",
+                    "        go_rs_out.push_str(go_rs_buf)",
+                    "    }",
+                    '    go_rs_out.to_str() ?? ""',
+                    "}",
+                ]
+                return "(" + "\n".join(lines) + ")", "str"
             if name == "str" and len(args) == 1 and args[0][1] == "i64":
                 return blood_interp([("expr", args[0][0])]), "str"
             if name == "str" and len(args) == 1 and args[0][1] == "str":
@@ -14453,6 +14491,15 @@ class GoParser:
                 raise UnsupportedDraft("unsupported Go replacer method")
             return self.postfix(ast.Name(id=mapped_name, ctx=ast.Load()))
         if tok == "[":
+            if (self.peek() == ("op", "]") and self.i + 2 < len(self.tokens)
+                    and self.tokens[self.i + 1] == ("id", "rune")
+                    and self.tokens[self.i + 2] == ("op", "(")):
+                self.next()
+                self.next()
+                self.next()
+                value = self.expression()
+                self.expect(")")
+                return ast.Call(func=ast.Name(id="__go_runes", ctx=ast.Load()), args=[value], keywords=[])
             return self.slice_literal()
         if tok == "(":
             expr = self.expression()
