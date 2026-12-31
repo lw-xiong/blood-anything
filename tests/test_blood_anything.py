@@ -7601,6 +7601,8 @@ else:
                 "var aliasMap = map[string]string{\"claude\": \"anthropic\", \"gpt\": \"openai\"}\n\n"
                 "const baseName = \"work\"\n"
                 "const flagName = baseName + \"Flag\"\n\n"
+                "var maxBytes = 256 << 10\n\n"
+                "func MaxBytes() int {\n\treturn maxBytes\n}\n\n"
                 "func IsTier(name string) bool {\n\tfor _, tier := range tierNames {\n\t\tif tier == name {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n\n"
                 "func SeatCount(suffix string) int {\n\tfor i, s := range seatSuffixes {\n\t\tif s == suffix {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n\n"
                 "func RegionOn(region string) bool {\n\tif v, ok := regionEnabled[region]; ok {\n\t\treturn v\n\t}\n\treturn false\n}\n\n"
@@ -7610,12 +7612,33 @@ else:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
-            self.assertEqual(sorted(state["units"]), ["app:alias", "app:flag", "app:is_tier", "app:region_on", "app:seat_count"])
+            self.assertEqual(sorted(state["units"]), ["app:alias", "app:flag", "app:is_tier", "app:max_bytes", "app:region_on", "app:seat_count"])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
             report = json.loads(buf.getvalue())
-            self.assertEqual(sorted(report["drafted"]), ["app:alias", "app:flag", "app:is_tier", "app:region_on", "app:seat_count"], report["skipped"])
+            self.assertEqual(sorted(report["drafted"]), ["app:alias", "app:flag", "app:is_tier", "app:max_bytes", "app:region_on", "app:seat_count"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_go_draft_math_round_nan_inf_and_max_int64(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport \"math\"\n\n"
+                "func RoundHalf(x float64) float64 {\n\treturn math.Round(x)\n}\n\n"
+                "func IsNaNValue(x float64) bool {\n\treturn math.IsNaN(x)\n}\n\n"
+                "func IsFinite(x float64) bool {\n\treturn !math.IsNaN(x) && !math.IsInf(x, 0)\n}\n\n"
+                "func Saturate(v float64) int64 {\n\tif v >= float64(math.MaxInt64) {\n\t\treturn math.MaxInt64\n\t}\n\treturn int64(math.Round(v))\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:is_finite", "app:is_na_n_value", "app:round_half", "app:saturate"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:is_finite", "app:is_na_n_value", "app:round_half", "app:saturate"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
