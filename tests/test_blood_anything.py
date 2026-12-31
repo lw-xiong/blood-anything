@@ -341,6 +341,66 @@ class HelperTests(unittest.TestCase):
             units = ba.discover_units(project)
             self.assertEqual([u["key"] for u in units], ["app:add"])
 
+    def test_discover_units_honors_python_source_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "bom.py").write_bytes(
+                b"\xef\xbb\xbfdef add(x):\n    return x + 1\n"
+            )
+            (project / "latin.py").write_bytes(
+                b"# coding: latin-1\ndef caf\xe9():\n    return 1\n"
+            )
+            (project / "broken.py").write_bytes(b"# coding: does-not-exist\ndef bad(): pass\n")
+            units = ba.discover_units(project)
+            self.assertEqual([u["key"] for u in units], ["bom:add", "latin:caf\u00e9"])
+
+    def test_find_py_function_preserves_declared_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_bytes(
+                b"# coding: cp1251\ndef label():\n    return '\xcf\xf0\xe8\xe2\xe5\xf2'\n"
+            )
+            node = ba.find_py_function(project, {"file": "app.py", "func": "label"})
+            self.assertEqual(node.body[0].value.value, "\u041f\u0440\u0438\u0432\u0435\u0442")
+
+    def test_find_py_function_accepts_utf8_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_bytes(
+                b"\xef\xbb\xbfdef add(x):\n    return x + 1\n"
+            )
+            node = ba.find_py_function(project, {"file": "app.py", "func": "add"})
+            self.assertEqual(node.name, "add")
+
+    def test_draft_unit_preserves_encoded_module_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_bytes(
+                b"# coding: cp1251\nGREETING = '\xcf\xf0\xe8\xe2\xe5\xf2'\ndef label() -> str:\n    return GREETING\n"
+            )
+            unit = ba.discover_units(project)[0]
+            recorded, reason = ba.record_unit(project, unit, {})
+            self.assertIsNone(reason)
+            info = {**unit, **recorded, "blood_fn": "app_label"}
+            code, reason = ba.draft_unit(project, info)
+            self.assertIsNone(reason)
+            self.assertEqual(code, 'pub fn app_label() -> str {\n    "\u041f\u0440\u0438\u0432\u0435\u0442"\n}')
+
+    def test_record_python_units_honors_source_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "bom.py").write_bytes(
+                b"\xef\xbb\xbfdef add(x: int) -> int:\n    return x + 1\n"
+            )
+            (project / "encoded.py").write_bytes(
+                b"# coding: cp1251\ndef label() -> str:\n    return '\xcf\xf0\xe8\xe2\xe5\xf2'\n"
+            )
+            units = ba.discover_units(project)
+            recorded, reasons = ba.record_python_units(project, units, {}, 30)
+            self.assertEqual(reasons, {})
+            self.assertEqual(sorted(recorded), ["bom:add", "encoded:label"])
+            self.assertEqual(recorded["encoded:label"]["records"][0]["result"], "\u041f\u0440\u0438\u0432\u0435\u0442")
+
     def test_record_unit_infers_unannotated_types(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
