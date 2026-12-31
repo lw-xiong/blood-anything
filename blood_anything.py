@@ -11148,6 +11148,19 @@ class PyTranslator:
             if name in ("sin", "cos", "tan", "exp", "ln", "log2") and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
                 return f"({code}.{name}())", "f64"
+            if name == "round" and len(args) == 1 and args[0][1] in ("i64", "f64"):
+                code = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
+                return f"({code}.round())", "f64"
+            if name == "is_nan" and len(args) == 1 and args[0][1] == "f64":
+                return f"({{ let go_nan: f64 = {args[0][0]}; go_nan != go_nan }})", "bool"
+            if name == "is_inf" and len(args) == 2 and args[0][1] == "f64" and args[1][1] == "i64":
+                return (
+                    f"({{ let go_inf_x: f64 = {args[0][0]}; let go_inf_s: i64 = {args[1][0]}; "
+                    "let go_inf_pos: bool = go_inf_x > 1.7976931348623157e308; "
+                    "let go_inf_neg: bool = go_inf_x < -1.7976931348623157e308; "
+                    "(if go_inf_s > 0 { go_inf_pos } else if go_inf_s < 0 { go_inf_neg } else { go_inf_pos || go_inf_neg }) })",
+                    "bool",
+                )
             if name == "atan2" and len(args) == 2 and all(arg[1] in ("i64", "f64") for arg in args):
                 code0 = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
                 code1 = args[1][0] if args[1][1] == "f64" else f"{args[1][0]}.to_f64()"
@@ -11173,8 +11186,12 @@ class PyTranslator:
             if name == "bool" and len(args) == 1 and args[0][1] == "bool":
                 return args[0]
             if name == "float" and len(args) == 1 and args[0][1] in ("i64", "f64"):
-                code = args[0][0] if args[0][1] == "f64" else f"({args[0][0]}.to_f64())"
-                return code, "f64"
+                if args[0][1] == "f64":
+                    return args[0][0], "f64"
+                arg_node = node.args[0]
+                if isinstance(arg_node, ast.Constant) and isinstance(arg_node.value, int) and not isinstance(arg_node.value, bool):
+                    return f"(({arg_node.value}i64).to_f64())", "f64"
+                return f"({args[0][0]}.to_f64())", "f64"
             if name == "trunc" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "i64" else f"({args[0][0]}.to_i64())"
                 return code, "i64"
@@ -13923,6 +13940,15 @@ class GoParser:
             if tok == "math" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
+                math_constants = {
+                    "MaxInt64": 9223372036854775807,
+                    "MinInt64": -9223372036854775807 - 1,
+                    "MaxInt32": 2147483647,
+                    "MinInt32": -2147483648,
+                    "MaxUint32": 4294967295,
+                }
+                if name in math_constants and self.peek()[1] != "(":
+                    return ast.Constant(value=math_constants[name])
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported math.{name}")
                 if name == "Pow":
@@ -13932,7 +13958,7 @@ class GoParser:
                     lhs = ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[args[0]], keywords=[])
                     rhs = ast.Call(func=ast.Name(id="float", ctx=ast.Load()), args=[args[1]], keywords=[])
                     return ast.BinOp(left=lhs, op=ast.Pow(), right=rhs)
-                mapping = {"Abs": "abs", "Max": "max", "Min": "min", "Floor": "floor", "Ceil": "ceil", "Trunc": "trunc", "Exp": "exp", "Log": "ln", "Log2": "log2"}
+                mapping = {"Abs": "abs", "Max": "max", "Min": "min", "Floor": "floor", "Ceil": "ceil", "Trunc": "trunc", "Exp": "exp", "Log": "ln", "Log2": "log2", "Round": "round", "IsNaN": "is_nan", "IsInf": "is_inf"}
                 if name not in mapping:
                     raise UnsupportedDraft(f"unsupported math.{name}")
                 args = self.args()
@@ -14792,16 +14818,62 @@ class GoConstEval:
             raise ValueError("expected " + text)
 
     def add(self):
+        left = self.term()
+        while True:
+            token = self.peek()
+            if token not in (("op", "+"), ("op", "-"), ("op", "|"), ("op", "^")):
+                return left
+            self.i += 1
+            right = self.term()
+            if token[1] == "+" and isinstance(left, str) and isinstance(right, str):
+                left = left + right
+                continue
+            if (isinstance(left, (int, float)) and isinstance(right, (int, float))
+                    and not isinstance(left, bool) and not isinstance(right, bool)):
+                if token[1] == "+":
+                    left = left + right
+                elif token[1] == "-":
+                    left = left - right
+                else:
+                    if not (isinstance(left, int) and isinstance(right, int)):
+                        raise ValueError("bitwise needs ints")
+                    left = (left | right) if token[1] == "|" else (left ^ right)
+                continue
+            raise ValueError("bad concat")
+
+    def term(self):
         left = self.unary()
-        while self.accept("op", "+"):
+        while True:
+            token = self.peek()
+            if token not in (("op", "*"), ("op", "/"), ("op", "%"), ("op", "<<"), ("op", ">>"), ("op", "&")):
+                return left
+            self.i += 1
             right = self.unary()
-            if isinstance(left, str) and isinstance(right, str):
-                left = left + right
-            elif isinstance(left, (int, float)) and isinstance(right, (int, float)) and not isinstance(left, bool) and not isinstance(right, bool):
-                left = left + right
+            if not (isinstance(left, (int, float)) and isinstance(right, (int, float))
+                    and not isinstance(left, bool) and not isinstance(right, bool)):
+                raise ValueError("bad arithmetic")
+            if token[1] == "*":
+                left = left * right
+            elif token[1] == "/":
+                if right == 0:
+                    raise ValueError("divide by zero")
+                if isinstance(left, int) and isinstance(right, int):
+                    left = (abs(left) // abs(right)) * (1 if (left >= 0) == (right >= 0) else -1)
+                else:
+                    left = left / right
+            elif token[1] == "%":
+                if not (isinstance(left, int) and isinstance(right, int)) or right == 0:
+                    raise ValueError("bad modulo")
+                left = left - (abs(left) // abs(right)) * abs(right) * (1 if (left >= 0) == (right >= 0) else -1)
             else:
-                raise ValueError("bad concat")
-        return left
+                if not (isinstance(left, int) and isinstance(right, int)) or right < 0:
+                    raise ValueError("bad shift/bitand")
+                if token[1] == "<<":
+                    left = left << right
+                elif token[1] == ">>":
+                    left = left >> right
+                else:
+                    left = left & right
 
     def unary(self):
         if self.accept("op", "-"):
