@@ -44,6 +44,15 @@ class JavaScriptTests(unittest.TestCase):
             (project / "blood/port.blood").write_text("namespace blood_port\n\npub fn app_add(a0: i64, a1: i64) -> i64 {\n    a0 + a1\n}\n\npub fn app_slow(a0: i64) -> i64 {\n    a0 * 2\n}\n")
             self.assertEqual(ba.run_gate(project, state), 0)
 
+    def test_record_js_units_isolates_exiting_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "good.js").write_text("export function add(a, b) {\n  return a + b;\n}\n")
+            (project / "cli.js").write_text("if (process.argv.length < 4) process.exit(2);\nexport function id(x) {\n  return x;\n}\n")
+            infos, reasons = ba.record_js_units(project, {}, 20)
+            self.assertEqual(sorted(infos), ["good:add"])
+            self.assertIn("recorder exited with code 2", reasons.get("cli:", ""))
+
     def test_js_draft_translates_template_literals(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
