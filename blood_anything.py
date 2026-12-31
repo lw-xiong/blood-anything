@@ -10802,6 +10802,29 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name in ("__go_cut", "__go_cutprefix", "__go_cutsuffix") and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                p_code, p_type = self.expr(node.args[1])
+                if s_type != "str" or p_type != "str":
+                    raise UnsupportedDraft("strings.Cut needs str arguments")
+                if name == "__go_cut":
+                    return (
+                        f"(if std.text.contains({s_code}, {p_code}) {{ let go_cut: u64 = std.text.find({s_code}, {p_code}) ?? 0u64; "
+                        f"({s_code}[0u64..go_cut].clone(), {s_code}[(go_cut + {p_code}.len())..{s_code}.len()].clone(), true) }} "
+                        f"else {{ ({s_code}.clone(), \"\", false) }})",
+                        "tuple<str, str, bool>",
+                    )
+                if name == "__go_cutprefix":
+                    return (
+                        f"(if std.text.starts_with({s_code}, {p_code}) {{ (std.text.strip_prefix({s_code}, {p_code}) ?? {s_code}.clone(), true) }} "
+                        f"else {{ ({s_code}.clone(), false) }})",
+                        "tuple<str, bool>",
+                    )
+                return (
+                    f"(if std.text.ends_with({s_code}, {p_code}) {{ (std.text.strip_suffix({s_code}, {p_code}) ?? {s_code}.clone(), true) }} "
+                    f"else {{ ({s_code}.clone(), false) }})",
+                    "tuple<str, bool>",
+                )
             if name in ("__go_make_vec", "__go_make_map") and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 btype = node.args[0].value
                 if name == "__go_make_vec" and btype.startswith("list<") and btype.endswith(">"):
@@ -12013,21 +12036,24 @@ class PyTranslator:
             ):
                 value_code, value_type = self.expr(stmt.value)
                 parts = tuple_parts(value_type)
-                if parts is not None and len(parts) == len(stmt.targets[0].elts) and all(part in ("i64", "f64", "bool") for part in parts):
+                if parts is not None and len(parts) == len(stmt.targets[0].elts) and all(part in ("i64", "f64", "bool", "str") for part in parts):
                     tmp = "tuple_tmp"
                     while tmp in self.types or tmp in self.params:
                         tmp += "_"
                     lines.append(("stmt", f"let {tmp} = {value_code}"))
                     for index, (target, part) in enumerate(zip(stmt.targets[0].elts, parts)):
                         name = target.id
+                        if name == "_":
+                            continue
+                        field = f"{tmp}.{index}.clone()" if part == "str" else f"{tmp}.{index}"
                         if name in self.declared or name in self.types:
                             if self.types.get(name) != part:
                                 raise UnsupportedDraft("multiple assignment type mismatch")
-                            lines.append(("stmt", f"{name} = {tmp}.{index}"))
+                            lines.append(("stmt", f"{name} = {field}"))
                         else:
                             self.declared.add(name)
                             self.types[name] = part
-                            lines.append(("stmt", f"let {name}: {blood_type(part)} = {tmp}.{index}"))
+                            lines.append(("stmt", f"let {name}: {blood_type(part)} = {field}"))
                     continue
             assign = self.assign_text(stmt)
             if assign is not None:
@@ -12762,6 +12788,13 @@ GO_TOKEN_RE = re.compile(
 )
 
 
+GO_KEYWORDS = {
+    "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
+    "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
+    "return", "select", "struct", "switch", "type", "var",
+}
+
+
 def tokenize_go(source):
     tokens = []
     index = 0
@@ -12776,7 +12809,13 @@ def tokenize_go(source):
             pass
         elif kind == "nl":
             if depth == 0 and tokens and tokens[-1][1] != ";":
-                tokens.append(("op", ";"))
+                prev_kind, prev_text = tokens[-1]
+                if (
+                    prev_kind in ("num", "str")
+                    or (prev_kind == "id" and prev_text not in GO_KEYWORDS)
+                    or prev_text in (")", "]", "}", "++", "--", "break", "continue", "fallthrough", "return")
+                ):
+                    tokens.append(("op", ";"))
         elif kind == "rune":
             inner = text[1:-1]
             if inner.startswith("\\") and len(inner) == 2 and inner[1] in "nrt\\'":
@@ -13520,6 +13559,10 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "ReplaceAll" and len(args) == 3:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="replace", ctx=ast.Load()), args=[args[1], args[2]], keywords=[])
+                if name == "IndexByte" and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, int) and not isinstance(args[1].value, bool) and 0 <= args[1].value < 128:
+                    return ast.Call(func=ast.Attribute(value=args[0], attr="find", ctx=ast.Load()), args=[ast.Constant(value=chr(args[1].value))], keywords=[])
+                if name in ("Cut", "CutPrefix", "CutSuffix") and len(args) == 2:
+                    return ast.Call(func=ast.Name(id="__go_" + name.lower(), ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported strings.{name}")
             if tok == "slices" and self.peek()[1] == ".":
                 self.next()
