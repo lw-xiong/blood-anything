@@ -7464,6 +7464,28 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:normalize", "app:pairs", "app:quote_basic"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_last_index_quoted_interpolation_and_local_const(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "func LastSlash(s string) int64 {\n\treturn int64(strings.LastIndex(s, \"/\"))\n}\n\n"
+                "func LastDot(s string) int64 {\n\treturn int64(strings.LastIndexByte(s, '.'))\n}\n\n"
+                "func Wrap(s string) string {\n\treturn \"[\" + strings.TrimSuffix(s, \"/\") + \"]\"\n}\n\n"
+                "func Suffix(s string) string {\n\tconst sep = \"-\"\n\tif i := strings.LastIndex(s, sep); i >= 0 {\n\t\treturn s[i+1:]\n\t}\n\treturn s\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:last_dot", "app:last_slash", "app:suffix", "app:wrap"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:last_dot", "app:last_slash", "app:suffix", "app:wrap"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
