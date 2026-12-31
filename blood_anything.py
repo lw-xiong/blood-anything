@@ -12047,6 +12047,13 @@ class PyTranslator:
                 lines.append(append)
                 continue
             if isinstance(stmt, ast.Return) and stmt.value is not None:
+                if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
+                    if isinstance(self.ret, str) and self.ret.startswith("list<") and self.ret.endswith(">"):
+                        lines.append(f"return Vec.new<{blood_type(self.ret[5:-1])}>()")
+                        continue
+                    if isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">"):
+                        lines.append(f"return Map.new<str, {blood_type(self.ret[9:-1])}>()")
+                        continue
                 code, btype = self.expr(stmt.value)
                 code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
@@ -13609,6 +13616,14 @@ class GoParser:
         self.expect(";")
         cond = self.expression()
         self.expect(";")
+        expected_var = self.param_map.get(name, name)
+        if self.peek() == ("op", "{"):
+            body = self.block()
+            init = ast.Assign(targets=[ast.Name(id=expected_var, ctx=ast.Store())], value=start)
+            node = ast.Call(func=ast.Name(id="__go_for_init_while", ctx=ast.Load()), args=[], keywords=[])
+            node.go_init = init
+            node.go_while = ast.While(test=cond, body=body, orelse=[])
+            return ast.Expr(value=node)
         pkind, post = self.next()
         if pkind != "id" or post != name:
             raise UnsupportedDraft("unsupported Go for post statement")
@@ -13618,7 +13633,6 @@ class GoParser:
             step = -1
         else:
             raise UnsupportedDraft("unsupported Go for post statement")
-        expected_var = self.param_map.get(name, name)
         body = self.block()
         simple = (
             isinstance(cond, ast.Compare)
