@@ -7443,6 +7443,27 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:key", "app:maybe", "app:middle", "app:strip_lead", "app:strip_slash", "app:zeros"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_strings_builder_and_tuple_assign_in_loops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "func QuoteBasic(s string) string {\n\tvar b strings.Builder\n\tb.Grow(len(s) + 2)\n\tb.WriteByte('\"')\n\tfor i := 0; i < len(s); i++ {\n\t\tc := s[i]\n\t\tswitch {\n\t\tcase c == '\"':\n\t\t\tb.WriteString(`\\\"`)\n\t\tcase c == '\\\\':\n\t\t\tb.WriteString(`\\\\`)\n\t\tdefault:\n\t\t\tb.WriteByte(c)\n\t\t}\n\t}\n\tb.WriteByte('\"')\n\treturn b.String()\n}\n\n"
+                "func Normalize(s string) string {\n\tvar b strings.Builder\n\tfor _, r := range s {\n\t\tif r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {\n\t\t\tb.WriteRune(r)\n\t\t}\n\t}\n\treturn b.String()\n}\n\n"
+                "func Pairs(s string) string {\n\tvar b strings.Builder\n\tfor _, pair := range strings.Split(s, \",\") {\n\t\tk, v, ok := strings.Cut(pair, \"=\")\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tb.WriteString(k)\n\t\tb.WriteByte(':')\n\t\tb.WriteString(v)\n\t\tb.WriteByte(';')\n\t}\n\treturn b.String()\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:normalize", "app:pairs", "app:quote_basic"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:normalize", "app:pairs", "app:quote_basic"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
