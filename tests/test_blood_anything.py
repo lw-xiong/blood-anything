@@ -7775,6 +7775,51 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:luhn", "app:parse_threshold"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_strings_new_replacer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"strings\"\n"
+                "\n"
+                "func EscapeLike(s string) string {\n"
+                "\treplacer := strings.NewReplacer(`\\`, `\\\\`, `%`, `\\%`, `_`, `\\_`)\n"
+                "\treturn replacer.Replace(s)\n"
+                "}\n"
+                "\n"
+                "func NormaliseKind(entity string) string {\n"
+                "\tk := strings.ToUpper(strings.NewReplacer(\" \", \"_\", \"-\", \"_\").Replace(entity))\n"
+                "\tif k == \"\" {\n"
+                "\t\treturn \"SECRET\"\n"
+                "\t}\n"
+                "\treturn k\n"
+                "}\n"
+                "\n"
+                "func AutoFamily(family string) string {\n"
+                "\tsafe := strings.NewReplacer(\"/\", \"-\", \":\", \"-\", \" \", \"-\").Replace(family)\n"
+                "\treturn \"combo-\" + safe\n"
+                "}\n"
+                "\n"
+                "func HtmlUnescape(s string) string {\n"
+                "\trepl := strings.NewReplacer(\n"
+                "\t\t\"&amp;\", \"&\", \"&lt;\", \"<\", \"&gt;\", \">\", \"&quot;\", `\"`, \"&#39;\", \"'\",\n"
+                "\t\t\"&apos;\", \"'\", \"&nbsp;\", \" \", \"&#x2F;\", \"/\", \"&#47;\", \"/\",\n"
+                "\t)\n"
+                "\treturn repl.Replace(s)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:auto_family", "app:escape_like", "app:html_unescape", "app:normalise_kind"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:auto_family", "app:escape_like", "app:html_unescape", "app:normalise_kind"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
