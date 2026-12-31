@@ -10853,6 +10853,52 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_replacer" and len(node.args) >= 3 and len(node.args) % 2 == 1 and not node.keywords:
+                x_code, x_type = self.expr(node.args[0])
+                if x_type != "str":
+                    raise UnsupportedDraft("strings.NewReplacer needs str input")
+                pairs = []
+                for index in range(1, len(node.args), 2):
+                    o_code, o_type = self.expr(node.args[index])
+                    n_code, n_type = self.expr(node.args[index + 1])
+                    if o_type != "str" or n_type != "str":
+                        raise UnsupportedDraft("strings.NewReplacer needs str pairs")
+                    old_node = node.args[index]
+                    if isinstance(old_node, ast.Constant) and old_node.value == "":
+                        raise UnsupportedDraft("unsupported empty NewReplacer old")
+                    pairs.append((o_code, n_code))
+                lines = [
+                    "{",
+                    "    let go_rp_s: str = (" + x_code + ").clone()",
+                    "    let go_rp_out = std.bytes.Bytes.new()",
+                    "    let go_rp_pos: i64 = 0",
+                    "    let go_rp_len: i64 = go_rp_s.len().to_i64()",
+                ]
+                for index, (o_code, n_code) in enumerate(pairs):
+                    lines.append(f"    let go_rp_o{index}: str = ({o_code}).clone()")
+                    lines.append(f"    let go_rp_n{index}: str = ({n_code}).clone()")
+                lines.append("    while go_rp_pos < go_rp_len {")
+                lines.append("        let go_rp_next: i64 = -1")
+                lines.append('        let go_rp_new: str = ""')
+                for index in range(len(pairs)):
+                    lines.append(
+                        f"        if go_rp_next < 0 && go_rp_pos + go_rp_o{index}.len().to_i64() <= go_rp_len && go_rp_s.is_char_boundary(go_rp_pos.to_u64() + go_rp_o{index}.len()) && go_rp_s[go_rp_pos.to_u64()..(go_rp_pos.to_u64() + go_rp_o{index}.len())].clone() == go_rp_o{index} {{ go_rp_next = go_rp_pos + go_rp_o{index}.len().to_i64(); go_rp_new = go_rp_n{index}.clone() }}"
+                    )
+                lines.extend([
+                    "        if go_rp_next >= 0 {",
+                    "            if go_rp_new.len() > 0u64 { go_rp_out.push_str(go_rp_new) }",
+                    "            go_rp_pos = go_rp_next",
+                    "        } else {",
+                    "            let go_rp_j: i64 = go_rp_pos + 1",
+                    "            while go_rp_j < go_rp_len && !go_rp_s.is_char_boundary(go_rp_j.to_u64()) { go_rp_j = go_rp_j + 1 }",
+                    "            go_rp_out.push_str(go_rp_s[go_rp_pos.to_u64()..go_rp_j.to_u64()].clone())",
+                    "            go_rp_pos = go_rp_j",
+                    "        }",
+                    "    }",
+                    '    go_rp_out.to_str() ?? ""',
+                    "}",
+                ])
+                return "(" + "\n".join(lines) + ")", "str"
             if name == "__go_div" and len(node.args) == 2 and not node.keywords:
                 left, lt = self.expr(node.args[0])
                 right, rt = self.expr(node.args[1])
@@ -13326,6 +13372,7 @@ class GoParser:
         self.i = 0
         self.param_map = param_map
         self.builder_vars = set()
+        self.replacers = {}
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -13706,6 +13753,12 @@ class GoParser:
                     values.append(self.expression())
                 expr = ast.Tuple(elts=values, ctx=ast.Load())
             if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "__go_new_replacer"
+                    and len(expr.args) >= 2 and len(expr.args) % 2 == 0):
+                self.replacers[targets[0].id] = list(expr.args)
+                self.accept(";")
+                return ast.Pass()
+            if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
                     and isinstance(expr.func, ast.Name) and expr.func.id == "append"
                     and len(expr.args) == 2 and isinstance(expr.args[0], ast.Name)
                     and expr.args[0].id == targets[0].id and not expr.keywords):
@@ -13827,6 +13880,8 @@ class GoParser:
                 if self.accept(")"):
                     break
                 self.expect(",")
+                if self.accept(")"):
+                    break
         return values
 
     def postfix(self, node):
@@ -14189,6 +14244,15 @@ class GoParser:
                             raise UnsupportedDraft("unsupported strings.LastIndexByte value")
                         needle = ast.Constant(value=chr(needle.value))
                     return ast.Call(func=ast.Name(id="__go_last_index", ctx=ast.Load()), args=[args[0], needle], keywords=[])
+                if name == "NewReplacer" and len(args) >= 2 and len(args) % 2 == 0:
+                    if self.peek()[1] == ".":
+                        self.next()
+                        mk, method = self.next()
+                        if mk == "id" and method == "Replace" and self.peek()[1] == "(":
+                            xargs = self.args()
+                            if len(xargs) == 1:
+                                return ast.Call(func=ast.Name(id="__go_replacer", ctx=ast.Load()), args=[xargs[0]] + args, keywords=[])
+                    return ast.Call(func=ast.Name(id="__go_new_replacer", ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported strings.{name}")
             if tok == "slices" and self.peek()[1] == ".":
                 self.next()
@@ -14207,7 +14271,16 @@ class GoParser:
                         attr = "sort" if name == "Sort" else "copy"
                         return ast.Call(func=ast.Attribute(value=args[0], attr=attr, ctx=ast.Load()), args=[], keywords=[])
                 raise UnsupportedDraft(f"unsupported slices.{name}")
-            return self.postfix(ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load()))
+            mapped_name = self.param_map.get(tok, tok)
+            if mapped_name in self.replacers and self.peek()[1] == ".":
+                self.next()
+                mk, method = self.next()
+                if mk == "id" and method == "Replace" and self.peek()[1] == "(":
+                    xargs = self.args()
+                    if len(xargs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_replacer", ctx=ast.Load()), args=[xargs[0]] + self.replacers[mapped_name], keywords=[])
+                raise UnsupportedDraft("unsupported Go replacer method")
+            return self.postfix(ast.Name(id=mapped_name, ctx=ast.Load()))
         if tok == "[":
             return self.slice_literal()
         if tok == "(":
