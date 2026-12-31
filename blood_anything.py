@@ -10761,7 +10761,7 @@ class PyTranslator:
                     chunks.append(("text", value.value))
                 elif isinstance(value, ast.FormattedValue) and value.format_spec is None and value.conversion in (-1, 115):
                     code, btype = self.expr(value.value)
-                    if btype not in ("i64", "f64", "str", "bool") or any(ch in code for ch in '{}"'):
+                    if btype not in ("i64", "f64", "str", "bool"):
                         raise UnsupportedDraft("unsupported f-string value")
                     chunks.append(("expr", code))
                 else:
@@ -10780,8 +10780,6 @@ class PyTranslator:
         code, btype = self.expr(node)
         if btype != "str":
             raise UnsupportedDraft("string concatenation needs str operands")
-        if any(ch in code for ch in '{}"'):
-            raise UnsupportedDraft("unsupported interpolated expression")
         chunks.append(("expr", code))
 
     def call(self, node):
@@ -10827,6 +10825,18 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_last_index" and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                p_code, p_type = self.expr(node.args[1])
+                if s_type != "str" or p_type != "str":
+                    raise UnsupportedDraft("strings.LastIndex needs str arguments")
+                return (
+                    f"({{ let go_s: str = ({s_code}).clone(); let go_p: str = ({p_code}).clone(); "
+                    f"let go_i: i64 = go_s.len().to_i64() - go_p.len().to_i64(); let go_res: i64 = -1; "
+                    f"while go_i >= 0 {{ if go_s.is_char_boundary(go_i.to_u64()) && go_s.is_char_boundary(go_i.to_u64() + go_p.len()) && go_s[go_i.to_u64()..(go_i.to_u64() + go_p.len())].clone() == go_p {{ go_res = go_i; break }}; "
+                    f"go_i = go_i - 1 }}; go_res }})",
+                    "i64",
+                )
             if name == "__go_builder_init" and not node.args and not node.keywords:
                 return "std.bytes.Bytes.new()", "builder"
             if name == "__go_builder_str" and len(node.args) == 1 and not node.keywords:
@@ -13234,6 +13244,16 @@ class GoParser:
         if self.accept("continue"):
             self.accept(";")
             return ast.Continue()
+        if self.accept("const"):
+            kind, name = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad Go const declaration")
+            self.type_string_until({"=", ";", "}"})
+            if not self.accept("="):
+                raise UnsupportedDraft("unsupported Go const declaration")
+            expr = self.expression()
+            self.accept(";")
+            return ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr)
         if self.accept("var"):
             kind, name = self.next()
             if kind != "id":
@@ -13724,6 +13744,13 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="find", ctx=ast.Load()), args=[ast.Constant(value=chr(args[1].value))], keywords=[])
                 if name in ("Cut", "CutPrefix", "CutSuffix") and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_" + name.lower(), ctx=ast.Load()), args=args, keywords=[])
+                if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
+                    needle = args[1]
+                    if name == "LastIndexByte":
+                        if not (isinstance(needle, ast.Constant) and isinstance(needle.value, int) and not isinstance(needle.value, bool) and 0 <= needle.value < 128):
+                            raise UnsupportedDraft("unsupported strings.LastIndexByte value")
+                        needle = ast.Constant(value=chr(needle.value))
+                    return ast.Call(func=ast.Name(id="__go_last_index", ctx=ast.Load()), args=[args[0], needle], keywords=[])
                 raise UnsupportedDraft(f"unsupported strings.{name}")
             if tok == "slices" and self.peek()[1] == ".":
                 self.next()
