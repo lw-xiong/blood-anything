@@ -6967,6 +6967,33 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:clamp", "app:sum"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_recorder_uses_module_imports_embeds_and_toolchain_version(self):
+        version = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True).stdout.strip().removeprefix("go").split(".")
+        if len(version) < 2 or not version[0].isdigit():
+            self.skipTest("unknown Go version")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text(f"module example.com/demo\n\ngo {version[0]}.{version[1]}\n")
+            (project / "internal" / "util").mkdir(parents=True)
+            (project / "internal" / "util" / "util.go").write_text("package util\n\nfunc Double(x int64) int64 {\n\treturn x * 2\n}\n")
+            (project / "data.txt").write_text("hello")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t_ \"embed\"\n\t\"encoding/json\"\n\t\"example.com/demo/internal/util\"\n)\n\n"
+                "//go:embed data.txt\nvar data string\n\n"
+                "func Total(x int64) int64 {\n\treturn util.Double(x) + int64(len(data))\n}\n\n"
+                "func Encode(x int64) string {\n\tb, _ := json.Marshal([]int64{x})\n\treturn string(b)\n}\n"
+            )
+            infos, reasons = ba.record_go_units(project, {}, timeout=120)
+            self.assertIn("internal.util.util:double", infos, reasons)
+            self.assertIn("app:total", infos, reasons)
+            self.assertIn("app:encode", infos, reasons)
+            totals = {tuple(r["args"]): r["result"] for r in infos["app:total"]["records"]}
+            self.assertEqual(totals.get((1,)), 7)
+            encodes = {tuple(r["args"]): r["result"] for r in infos["app:encode"]["records"]}
+            self.assertEqual(encodes.get((1,)), "[1]")
+
     @unittest.skipUnless(shutil.which("cc") or shutil.which("gcc"), "C compiler not installed")
     def test_c_builtin_transfuse_draft_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
