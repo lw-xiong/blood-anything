@@ -7419,6 +7419,30 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:drop_exe", "app:key_value", "app:kind", "app:slash_pos", "app:trim_hash"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_make_len_trim_cutsets_list_slices_nil_and_hex_escapes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "func Zeros(n int64) []int64 {\n\tif n <= 0 {\n\t\treturn nil\n\t}\n\treturn make([]int64, n)\n}\n\n"
+                "func StripSlash(s string) string {\n\treturn strings.TrimRight(s, \"/\")\n}\n\n"
+                "func StripLead(s string) string {\n\treturn strings.TrimLeft(s, \"/\")\n}\n\n"
+                "func Middle(xs []int64) []int64 {\n\tif len(xs) < 3 {\n\t\treturn xs\n\t}\n\treturn xs[1:3]\n}\n\n"
+                "func Maybe(xs []string) []string {\n\tif len(xs) == 0 {\n\t\treturn nil\n\t}\n\treturn xs\n}\n\n"
+                "func Key(s string) string {\n\treturn \"k\\x1f\" + s\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:key", "app:maybe", "app:middle", "app:strip_lead", "app:strip_slash", "app:zeros"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:key", "app:maybe", "app:middle", "app:strip_lead", "app:strip_slash", "app:zeros"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
