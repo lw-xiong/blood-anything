@@ -10830,6 +10830,27 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_index2" and len(node.args) == 2 and not node.keywords:
+                base_code, base_type = self.expr(node.args[0])
+                if not (isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">")):
+                    raise UnsupportedDraft("unsupported multiple assignment target")
+                key_code, key_type = self.expr(node.args[1])
+                if key_type != "str":
+                    raise UnsupportedDraft("map key must be str")
+                inner = base_type[9:-1]
+                zero = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
+                if zero is None:
+                    raise UnsupportedDraft("unsupported map subscript type")
+                absent = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}[inner]
+                if inner == "str":
+                    return (
+                        f"(if {base_code}.contains({key_code}) {{ (({base_code}.get({key_code}) ?? {zero}).clone(), true) }} else {{ ({absent}, false) }})",
+                        "tuple<str, bool>",
+                    )
+                return (
+                    f"(if {base_code}.contains({key_code}) {{ ({base_code}.get({key_code}) ?? {zero}, true) }} else {{ ({absent}, false) }})",
+                    f"tuple<{inner}, bool>",
+                )
             if name == "__go_cutlast" and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 p_code, p_type = self.expr(node.args[1])
@@ -13531,6 +13552,8 @@ class GoParser:
                     and expr.args[0].id == targets[0].id and not expr.keywords):
                 self.accept(";")
                 return ast.Expr(value=ast.Call(func=ast.Attribute(value=targets[0], attr="append", ctx=ast.Load()), args=[expr.args[1]], keywords=[]))
+            if len(targets) == 2 and isinstance(expr, ast.Subscript) and not isinstance(expr.slice, ast.Slice) and all(isinstance(target, ast.Name) for target in targets):
+                expr = ast.Call(func=ast.Name(id="__go_index2", ctx=ast.Load()), args=[expr.value, expr.slice], keywords=[])
             self.accept(";")
             if len(targets) == 1:
                 return ast.Assign(targets=[targets[0]], value=expr)
