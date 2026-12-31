@@ -2497,6 +2497,39 @@ def scan_bash_units(project):
     return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_bash_units(project)]
 
 
+def bash_function_definition(source, name):
+    for match in BASH_FUNC_RE.finditer(source):
+        if match.group(1) != name:
+            continue
+        brace = source.find("{", match.start())
+        depth = 0
+        quote = None
+        i = brace
+        while i < len(source):
+            ch = source[i]
+            if quote:
+                if ch == "\\" and quote == '"':
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            elif ch in ("'", '"'):
+                quote = ch
+            elif ch == "#" and (i == brace or source[i - 1] in "\n \t"):
+                newline = source.find("\n", i)
+                i = len(source) if newline < 0 else newline
+                continue
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[match.start():i + 1]
+            i += 1
+        return None
+    return None
+
+
 def record_bash_units(project, extra, timeout=60, only=None, samples=True):
     bash = shutil.which("bash")
     if not bash:
@@ -2516,6 +2549,13 @@ def record_bash_units(project, extra, timeout=60, only=None, samples=True):
             combos = list(itertools.product(*lists)) if lists else [()]
         extra_cases = extra.get(key) or extra.get(unit["func"]) or []
         cases = [tuple(case) for case in extra_cases if isinstance(case, list)] + combos
+        try:
+            definition = bash_function_definition((project / unit["file"]).read_text(errors="replace"), unit["func"])
+        except OSError:
+            definition = None
+        if not definition:
+            reasons[key] = "function definition not found"
+            continue
         seen = set()
         records, errors, skipped = [], [], 0
         for args in cases:
@@ -2526,7 +2566,7 @@ def record_bash_units(project, extra, timeout=60, only=None, samples=True):
             if marker in seen:
                 continue
             seen.add(marker)
-            script = f"source {shlex.quote(str((project / unit['file']).resolve()))}\n{shlex.quote(unit['func'])}" + "".join(" " + shlex.quote(arg) for arg in args) + "\n"
+            script = definition + "\n" + shlex.quote(unit["func"]) + "".join(" " + shlex.quote(arg) for arg in args) + "\n"
             proc = subprocess.Popen([bash, "-c", script], cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
