@@ -453,6 +453,7 @@ def go_blood_type(gotype):
 
 def discover_go_units(project):
     units = []
+    seen = set()
     for path in sorted(project.rglob("*.go")):
         rel = path.relative_to(project)
         if any(part in SKIP_DIRS for part in rel.parts) or rel.name.endswith("_test.go"):
@@ -472,8 +473,12 @@ def discover_go_units(project):
                 continue
             returns = match.group(3).strip()
             ret_type = None if not returns or returns.startswith("(") else go_blood_type(returns)
+            key = f"{module}:{go_snake(raw_name)}"
+            if key in seen:
+                continue
+            seen.add(key)
             units.append({
-                "key": f"{module}:{go_snake(raw_name)}",
+                "key": key,
                 "module": module,
                 "func": go_snake(raw_name),
                 "go_name": raw_name,
@@ -482,6 +487,7 @@ def discover_go_units(project):
                 "language": "go",
                 "params": [name for name, _ in params],
                 "arg_types": [go_blood_type(gotype) for _, gotype in params],
+                "go_types": [gotype for _, gotype in params],
                 "return_type": ret_type,
             })
     return units
@@ -566,6 +572,15 @@ def normalize_go_result(btype, value):
     return None
 
 
+def go_toolchain_version(go):
+    try:
+        out = subprocess.run([go, "env", "GOVERSION"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "1.20"
+    match = re.match(r"go(\d+\.\d+)", out)
+    return match.group(1) if match else "1.20"
+
+
 def record_go_units(project, extra, timeout=60, only=None, samples=True):
     go = shutil.which("go")
     if not go:
@@ -583,6 +598,9 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
             reasons[key] = "unsupported Go parameter shape"
             continue
         if any(t is None or not generic_type_supported(t) for t in unit["arg_types"]) or not unit["return_type"] or not generic_type_supported(unit["return_type"]):
+            reasons[key] = "unsupported Go signature"
+            continue
+        if any(gotype.strip() in ("uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte") for gotype in unit.get("go_types") or []):
             reasons[key] = "unsupported Go signature"
             continue
         if samples:
@@ -610,40 +628,58 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
         if not valid:
             reasons[key] = "no valid argument cases"
             continue
-        files.setdefault(unit["file"], []).append((unit, valid))
-    for rel_file, entries in files.items():
-        source_path = project / rel_file
-        source = source_path.read_text(errors="replace")
-        package_match = re.search(r"(?m)^\s*package\s+([A-Za-z_]\w*)", source)
-        if not package_match:
-            for unit, _ in entries:
-                reasons[unit["key"]] = "missing Go package declaration"
-            continue
-        package = package_match.group(1)
-        args_map = {}
-        for unit, cases_list in entries:
-            for match in GO_FUNC_RE.finditer(source):
-                if match.group(1) == unit["go_name"]:
-                    try:
-                        args_map[unit["key"]] = parse_go_params(match.group(2))
-                    except ValueError:
-                        args_map[unit["key"]] = []
-                    break
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            for sibling in sorted(source_path.parent.glob("*.go")):
-                if sibling.is_file() and not sibling.name.endswith("_test.go"):
-                    shutil.copy2(sibling, tmp_path / sibling.name)
-            go_version = "1.20"
-            try:
-                goversion = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True, timeout=10).stdout.strip()
-                match = re.match(r"go(\d+)\.(\d+)", goversion)
-                if match and (int(match.group(1)), int(match.group(2))) >= (1, 22):
-                    go_version = "1.22"
-            except (OSError, subprocess.SubprocessError):
-                pass
-            write_text(tmp_path / "go.mod", f"module bloodrec\n\ngo {go_version}\n")
-            out_path = tmp_path / "records.json"
+        files.setdefault(str(Path(unit["file"]).parent), []).append((unit, valid))
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "module"
+        shutil.copytree(project, workspace, ignore=shutil.ignore_patterns(".git", "node_modules", ".venv", "venv", "__pycache__", ".blood-anything", "*.c", "*.cc", "*.cpp", "*.cxx", "*.m", "*.mm", "*.s", "*.swig", "*_test.go"), ignore_dangling_symlinks=True)
+        for existing_test in workspace.rglob("*_test.go"):
+            existing_test.unlink()
+        if not (workspace / "go.mod").exists():
+            write_text(workspace / "go.mod", f"module bloodrec\n\ngo {go_toolchain_version(go)}\n")
+        go_files_cache = {}
+        for rel_dir, entries in files.items():
+            package = None
+            args_map = {}
+            readable = []
+            for unit, cases_list in entries:
+                try:
+                    source = (project / unit["file"]).read_text(errors="replace")
+                except OSError:
+                    reasons[unit["key"]] = "source file unreadable"
+                    continue
+                if package is None:
+                    package_match = re.search(r"(?m)^\s*package\s+([A-Za-z_]\w*)", source)
+                    if package_match:
+                        package = package_match.group(1)
+                readable.append((unit, cases_list))
+                for match in GO_FUNC_RE.finditer(source):
+                    if match.group(1) == unit["go_name"]:
+                        try:
+                            args_map[unit["key"]] = parse_go_params(match.group(2))
+                        except ValueError:
+                            args_map[unit["key"]] = []
+                        break
+            if not readable:
+                continue
+            if package is None:
+                for unit, _ in readable:
+                    reasons[unit["key"]] = "missing Go package declaration"
+                continue
+            pkg_dir = workspace / rel_dir
+            cached_dir = Path(rel_dir).as_posix()
+            if cached_dir not in go_files_cache:
+                listed = subprocess.run([go, "list", "-f", '{{join .GoFiles "\\n"}}', "."], cwd=pkg_dir, capture_output=True, text=True)
+                go_files_cache[cached_dir] = set(listed.stdout.split()) if listed.returncode == 0 else None
+            built_files = go_files_cache[cached_dir]
+            entries = []
+            for unit, cases_list in readable:
+                if built_files is not None and Path(unit["file"]).name not in built_files:
+                    reasons[unit["key"]] = "file not built on this platform"
+                    continue
+                entries.append((unit, cases_list))
+            if not entries:
+                continue
+            out_path = Path(tmp) / "records.json"
             test_lines = ["package " + package, "", "import (", '\t"encoding/json"', '\t"fmt"', '\t"os"', '\t"testing"', ")", "",
                           'type bloodRec struct {', '\tKey string `json:"key"`', '\tArgs []interface{} `json:"args"`', '\tResult interface{} `json:"result,omitempty"`', '\tError string `json:"error,omitempty"`', '\tOK bool `json:"ok"`', '}', 'var bloodRecs []bloodRec',
                           'func bloodCall(key string, args []interface{}, fn func() interface{}) {',
@@ -673,70 +709,84 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
                         continue
                     test_lines.append(f'\tbloodCall({json.dumps(unit["key"])}, []interface{{}}{{{", ".join(arg_lits)}}}, func() interface{{}} {{ return {unit["go_name"]}({", ".join(lits)}) }})')
             test_lines.extend(['\tb, err := json.Marshal(bloodRecs)', '\tif err != nil { t.Fatal(err) }', '\tif err := os.WriteFile(os.Getenv("BLOOD_RECORD_OUT"), b, 0644); err != nil { t.Fatal(err) }', '}', ''])
-            write_text(tmp_path / "zz_blood_recorder_test.go", "\n".join(test_lines))
+            recorder_path = pkg_dir / "zz_blood_recorder_test.go"
+            write_text(recorder_path, "\n".join(test_lines))
             env = os.environ.copy()
             env["BLOOD_RECORD_OUT"] = str(out_path)
             try:
-                completed = subprocess.run([go, "test", "-run", "^TestBloodRecorder$", "."], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                raise SystemExit(f"go recorder timed out after {timeout}s")
-            if completed.returncode != 0:
-                detail = (completed.stdout + completed.stderr).strip().splitlines()
-                reason = "go test failed" + (": " + detail[-1][:160] if detail else "")
-                for unit, _ in entries:
-                    reasons[unit["key"]] = reason
-                continue
-            try:
-                rows = json.loads(out_path.read_text())
-            except (OSError, json.JSONDecodeError) as error:
-                for unit, _ in entries:
-                    reasons[unit["key"]] = f"go recorder output unreadable: {error}"
-                continue
-        per_key = {}
-        for row in rows if isinstance(rows, list) else []:
-            if not isinstance(row, dict) or not isinstance(row.get("key"), str):
-                continue
-            per_key.setdefault(row["key"], []).append(row)
-        for unit, cases_list in entries:
-            key = unit["key"]
-            records, errors = [], []
-            skipped = 0
-            for row in per_key.get(key, []):
-                args = row.get("args")
-                if not isinstance(args, list) or len(args) != len(unit["arg_types"]):
-                    skipped += 1
+                proc = subprocess.Popen([go, "test", "-run", "^TestBloodRecorder$", "."], cwd=pkg_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+                try:
+                    stdout, stderr = proc.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.communicate()
+                    for unit, _ in entries:
+                        reasons[unit["key"]] = f"go test timed out after {timeout}s"
                     continue
-                if not all(go_value_matches(t, arg) for t, arg in zip(unit["arg_types"], args)):
-                    skipped += 1
+                if proc.returncode != 0:
+                    lines = [line.strip() for line in (stdout + stderr).strip().splitlines() if line.strip()]
+                    errors = [line for line in lines if ".go:" in line][:2] or lines[-2:]
+                    reason = "go test failed" + (": " + " | ".join(errors)[:240] if errors else "")
+                    for unit, _ in entries:
+                        reasons[unit["key"]] = reason
                     continue
-                args = [float(arg) if t == "f64" and isinstance(arg, int) else arg for t, arg in zip(unit["arg_types"], args)]
-                if row.get("ok"):
-                    result = normalize_go_result(unit["return_type"], row.get("result"))
-                    if result is None:
+                try:
+                    rows = json.loads(out_path.read_text())
+                except (OSError, json.JSONDecodeError) as error:
+                    for unit, _ in entries:
+                        reasons[unit["key"]] = f"go recorder output unreadable: {error}"
+                    continue
+            finally:
+                recorder_path.unlink(missing_ok=True)
+                out_path.unlink(missing_ok=True)
+            per_key = {}
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict) or not isinstance(row.get("key"), str):
+                    continue
+                per_key.setdefault(row["key"], []).append(row)
+            for unit, cases_list in entries:
+                key = unit["key"]
+                records, errors = [], []
+                skipped = 0
+                for row in per_key.get(key, []):
+                    args = row.get("args")
+                    if not isinstance(args, list) or len(args) != len(unit["arg_types"]):
                         skipped += 1
                         continue
-                    records.append({"args": args, "result": result, "result_type": unit["return_type"]})
-                elif isinstance(row.get("error"), str) and row["error"]:
-                    errors.append({"args": args, "error": row["error"]})
-                else:
-                    skipped += 1
-            if not records:
-                reasons[key] = "no scalar results"
-                continue
-            infos[key] = {
-                "key": key,
-                "module": unit["module"],
-                "func": unit["func"],
-                "file": unit["file"],
-                "line": unit["line"],
-                "params": [f"a{i}" for i in range(len(unit["params"]))],
-                "arg_types": unit["arg_types"],
-                "return_type": unit["return_type"],
-                "records": records,
-                "errors": errors,
-                "skipped": skipped,
-                "backend": "go",
-            }
+                    if not all(go_value_matches(t, arg) for t, arg in zip(unit["arg_types"], args)):
+                        skipped += 1
+                        continue
+                    args = [float(arg) if t == "f64" and isinstance(arg, int) else arg for t, arg in zip(unit["arg_types"], args)]
+                    if row.get("ok"):
+                        result = normalize_go_result(unit["return_type"], row.get("result"))
+                        if result is None:
+                            skipped += 1
+                            continue
+                        records.append({"args": args, "result": result, "result_type": unit["return_type"]})
+                    elif isinstance(row.get("error"), str) and row["error"]:
+                        errors.append({"args": args, "error": row["error"]})
+                    else:
+                        skipped += 1
+                if not records:
+                    reasons[key] = "no scalar results"
+                    continue
+                infos[key] = {
+                    "key": key,
+                    "module": unit["module"],
+                    "func": unit["func"],
+                    "file": unit["file"],
+                    "line": unit["line"],
+                    "params": [f"a{i}" for i in range(len(unit["params"]))],
+                    "arg_types": unit["arg_types"],
+                    "return_type": unit["return_type"],
+                    "records": records,
+                    "errors": errors,
+                    "skipped": skipped,
+                    "backend": "go",
+                }
     return infos, reasons
 
 C_FUNC_RE = re.compile(r"(?m)^[ \t]*(?!if\b|for\b|while\b|switch\b|return\b)([A-Za-z_][\w \t\*]*?)\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{")
