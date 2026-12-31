@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -400,6 +401,19 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(reasons, {})
             self.assertEqual(sorted(recorded), ["bom:add", "encoded:label"])
             self.assertEqual(recorded["encoded:label"]["records"][0]["result"], "\u041f\u0440\u0438\u0432\u0435\u0442")
+
+    def test_record_python_units_skips_hanging_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "def quick(x: int) -> int:\n    return x + 1\n\ndef spin(x: int) -> int:\n    while True:\n        x += 1\n"
+            )
+            units = ba.discover_units(project)
+            started = time.monotonic()
+            recorded, reasons = ba.record_python_units(project, units, {}, 2)
+            self.assertLess(time.monotonic() - started, 20)
+            self.assertEqual(sorted(recorded), ["app:quick"])
+            self.assertIn("recorder timed out", reasons.get("app:spin", ""))
 
     def test_record_unit_infers_unannotated_types(self):
         with tempfile.TemporaryDirectory() as tmp:
