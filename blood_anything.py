@@ -6374,6 +6374,8 @@ def coerce_map_key(raw, key_type):
 
 
 def blood_type(btype):
+    if btype == "builder":
+        return "std.bytes.Bytes"
     if btype.startswith("list<") and btype.endswith(">"):
         return f"Vec<{blood_type(btype[5:-1])}>"
     if btype.startswith("option<") and btype.endswith(">"):
@@ -10825,6 +10827,18 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_builder_init" and not node.args and not node.keywords:
+                return "std.bytes.Bytes.new()", "builder"
+            if name == "__go_builder_str" and len(node.args) == 1 and not node.keywords:
+                b_code, b_type = self.expr(node.args[0])
+                if b_type != "builder":
+                    raise UnsupportedDraft("unsupported Builder value")
+                return f"({b_code}.to_str() ?? \"\")", "str"
+            if name == "__go_builder_len" and len(node.args) == 1 and not node.keywords:
+                b_code, b_type = self.expr(node.args[0])
+                if b_type != "builder":
+                    raise UnsupportedDraft("unsupported Builder value")
+                return f"({b_code}.len().to_i64())", "i64"
             if name in ("__go_trim_right", "__go_trim_left") and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 cut_code, cut_type = self.expr(node.args[1])
@@ -11012,6 +11026,8 @@ class PyTranslator:
             if recv_type == "str":
                 method = node.func.attr
                 args = [self.expr(arg) for arg in node.args]
+                if method == "clone" and not args:
+                    return f"({recv_code}.clone())", "str"
                 simple = {"strip": "trim", "lstrip": "trim_start", "rstrip": "trim_end", "upper": "upper", "lower": "lower"}
                 if method in simple and not args:
                     return f"({recv_code}.{simple[method]}())", "str"
@@ -11065,10 +11081,46 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported call")
 
     def append_text(self, stmt):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id in ("__go_builder_str_push", "__go_builder_byte", "__go_builder_rune"):
+            call = stmt.value
+            if len(call.args) != 2 or call.keywords:
+                raise UnsupportedDraft("bad Builder call")
+            b_code, b_type = self.expr(call.args[0])
+            if b_type != "builder":
+                raise UnsupportedDraft("unsupported Builder value")
+            if call.func.id == "__go_builder_str_push":
+                s_code, s_type = self.expr(call.args[1])
+                if s_type != "str":
+                    raise UnsupportedDraft("Builder WriteString needs str")
+                return f"{b_code}.push_str({s_code})"
+            if call.func.id == "__go_builder_byte":
+                node = call.args[1]
+                if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool) and 0 <= node.value < 256:
+                    return f"{b_code}.push_byte({node.value}u8)"
+                c_code, c_type = self.expr(node)
+                if c_type != "i64":
+                    raise UnsupportedDraft("Builder WriteByte needs i64")
+                return f"{b_code}.push_byte(({c_code}).to_u8())"
+            node = call.args[1]
+            if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool) and 0 <= node.value < 128:
+                r_code = f"{node.value}u32"
+            else:
+                r_code_value, r_type = self.expr(node)
+                if r_type != "i64":
+                    raise UnsupportedDraft("Builder WriteRune needs i64")
+                r_code = f"({r_code_value}).to_u32()"
+            return f"let go_rune_buf = \"\"\nstd.text.push_char(mut go_rune_buf, std.text.Char({r_code}))\n{b_code}.push_str(go_rune_buf)"
         if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute)):
             return None
         call = stmt.value
         method = call.func.attr
+        if isinstance(call.func.value, ast.Name) and method == "push" and self.types.get(call.func.value.id) == "str" and len(call.args) == 1 and not call.keywords:
+            arg_code, arg_type = self.expr(call.args[0])
+            if arg_type != "str":
+                raise UnsupportedDraft("string push needs str argument")
+            if not isinstance(call.args[0], ast.Constant):
+                arg_code = f"{arg_code}.clone()"
+            return f"{call.func.value.id}.push({arg_code})"
         if isinstance(call.func.value, ast.Name) and method == "clear" and not call.args:
             target_type = self.types.get(call.func.value.id)
             if isinstance(target_type, str) and target_type.startswith("map<") and target_type.endswith(">"):
@@ -11406,12 +11458,67 @@ class PyTranslator:
             raise UnsupportedDraft("augmented assignment type mismatch")
         return None
 
+    def tuple_assign_lines(self, stmt):
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], (ast.Tuple, ast.List))):
+            return None
+        targets = stmt.targets[0].elts
+        if len(targets) < 2:
+            return None
+        if isinstance(stmt.value, (ast.Tuple, ast.List)) and len(targets) == len(stmt.value.elts):
+            if not all(isinstance(target, ast.Name) and target.id in self.types and self.types[target.id] in ("i64", "f64", "bool") for target in targets):
+                raise UnsupportedDraft("unsupported multiple assignment target")
+            lines = []
+            evaluated = []
+            for target, value in zip(targets, stmt.value.elts):
+                value_code, value_type = self.expr(value)
+                if value_type != self.types[target.id]:
+                    raise UnsupportedDraft("multiple assignment type mismatch")
+                evaluated.append(value_code)
+            temps = []
+            for index, value_code in enumerate(evaluated):
+                tmp = f"tmp_{index}"
+                while tmp in self.types or tmp in self.params or tmp in temps:
+                    tmp += "_"
+                temps.append(tmp)
+                lines.append(f"let {tmp} = {value_code}")
+            for target, tmp in zip(targets, temps):
+                lines.append(f"{target.id} = {tmp}")
+            return lines
+        if all(isinstance(target, ast.Name) for target in targets):
+            value_code, value_type = self.expr(stmt.value)
+            parts = tuple_parts(value_type)
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str") for part in parts):
+                lines = []
+                tmp = "tuple_tmp"
+                while tmp in self.types or tmp in self.params:
+                    tmp += "_"
+                lines.append(f"let {tmp} = {value_code}")
+                for index, (target, part) in enumerate(zip(targets, parts)):
+                    name = target.id
+                    if name == "_":
+                        continue
+                    field = f"{tmp}.{index}.clone()" if part == "str" else f"{tmp}.{index}"
+                    if name in self.declared or name in self.types:
+                        if self.types.get(name) != part:
+                            raise UnsupportedDraft("multiple assignment type mismatch")
+                        lines.append(f"{name} = {field}")
+                    else:
+                        self.declared.add(name)
+                        self.types[name] = part
+                        lines.append(f"let {name}: {blood_type(part)} = {field}")
+                return lines
+        return None
+
     def stmt_lines(self, stmts):
         lines = []
         for stmt in stmts:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
                 continue
             if isinstance(stmt, ast.Pass):
+                continue
+            tuple_lines = self.tuple_assign_lines(stmt)
+            if tuple_lines is not None:
+                lines.extend(tuple_lines)
                 continue
             assign = self.assign_text(stmt)
             if assign is not None:
@@ -12058,62 +12165,10 @@ class PyTranslator:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(("expr", self.return_value(stmt.value, code, btype)))
                 return lines
-            if (
-                isinstance(stmt, ast.Assign)
-                and len(stmt.targets) == 1
-                and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
-                and isinstance(stmt.value, (ast.Tuple, ast.List))
-                and len(stmt.targets[0].elts) == len(stmt.value.elts)
-                and len(stmt.targets[0].elts) >= 2
-            ):
-                targets = stmt.targets[0].elts
-                values = stmt.value.elts
-                if not all(isinstance(target, ast.Name) and target.id in self.types and self.types[target.id] in ("i64", "f64", "bool") for target in targets):
-                    raise UnsupportedDraft("unsupported multiple assignment target")
-                evaluated = []
-                for target, value in zip(targets, values):
-                    value_code, value_type = self.expr(value)
-                    if value_type != self.types[target.id]:
-                        raise UnsupportedDraft("multiple assignment type mismatch")
-                    evaluated.append(value_code)
-                temps = []
-                for index, value_code in enumerate(evaluated):
-                    tmp = f"tmp_{index}"
-                    while tmp in self.types or tmp in self.params or tmp in temps:
-                        tmp += "_"
-                    temps.append(tmp)
-                    lines.append(("stmt", f"let {tmp} = {value_code}"))
-                for target, tmp in zip(targets, temps):
-                    lines.append(("stmt", f"{target.id} = {tmp}"))
+            tuple_lines = self.tuple_assign_lines(stmt)
+            if tuple_lines is not None:
+                lines.extend(("stmt", text) for text in tuple_lines)
                 continue
-            if (
-                isinstance(stmt, ast.Assign)
-                and len(stmt.targets) == 1
-                and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
-                and len(stmt.targets[0].elts) >= 2
-                and all(isinstance(target, ast.Name) for target in stmt.targets[0].elts)
-            ):
-                value_code, value_type = self.expr(stmt.value)
-                parts = tuple_parts(value_type)
-                if parts is not None and len(parts) == len(stmt.targets[0].elts) and all(part in ("i64", "f64", "bool", "str") for part in parts):
-                    tmp = "tuple_tmp"
-                    while tmp in self.types or tmp in self.params:
-                        tmp += "_"
-                    lines.append(("stmt", f"let {tmp} = {value_code}"))
-                    for index, (target, part) in enumerate(zip(stmt.targets[0].elts, parts)):
-                        name = target.id
-                        if name == "_":
-                            continue
-                        field = f"{tmp}.{index}.clone()" if part == "str" else f"{tmp}.{index}"
-                        if name in self.declared or name in self.types:
-                            if self.types.get(name) != part:
-                                raise UnsupportedDraft("multiple assignment type mismatch")
-                            lines.append(("stmt", f"{name} = {field}"))
-                        else:
-                            self.declared.add(name)
-                            self.types[name] = part
-                            lines.append(("stmt", f"let {name}: {blood_type(part)} = {field}"))
-                    continue
             assign = self.assign_text(stmt)
             if assign is not None:
                 lines.append(("stmt", assign))
@@ -12904,6 +12959,7 @@ class GoParser:
         self.tokens = tokenize_go(source)
         self.i = 0
         self.param_map = param_map
+        self.builder_vars = set()
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -13193,6 +13249,9 @@ class GoParser:
                 expr = ast.Constant(value=0)
             elif type_text in ("float32", "float64"):
                 expr = ast.Constant(value=0.0)
+            elif type_text == "strings.Builder":
+                self.builder_vars.add(name)
+                expr = ast.Call(func=ast.Name(id="__go_builder_init", ctx=ast.Load()), args=[], keywords=[])
             elif type_text.startswith("[]") or type_text.startswith("map["):
                 btype = go_blood_type(type_text)
                 if not btype:
@@ -13204,6 +13263,19 @@ class GoParser:
             self.accept(";")
             target = self.param_map.get(name, name)
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+        kind, peeked = self.peek()
+        if kind == "id" and peeked in self.builder_vars:
+            save = self.i
+            self.next()
+            if self.accept("."):
+                k, method = self.next()
+                if k == "id" and method in ("Grow", "Reset") and self.peek()[1] == "(":
+                    self.args()
+                    self.accept(";")
+                    if method == "Grow":
+                        return ast.Pass()
+                    return ast.Assign(targets=[ast.Name(id=self.param_map.get(peeked, peeked), ctx=ast.Store())], value=ast.Call(func=ast.Name(id="__go_builder_init", ctx=ast.Load()), args=[], keywords=[]))
+            self.i = save
         save = self.i
         targets = self.assignment_targets()
         if targets is not None:
@@ -13468,6 +13540,24 @@ class GoParser:
                 return ast.Constant(value=False)
             if tok == "nil":
                 return ast.Constant(value=None)
+            if tok in self.builder_vars and self.peek()[1] == ".":
+                self.next()
+                k, method = self.next()
+                if k != "id" or self.peek()[1] != "(":
+                    raise UnsupportedDraft("unsupported Builder field")
+                args = self.args()
+                builder = ast.Name(id=tok, ctx=ast.Load())
+                if method == "String" and len(args) == 0:
+                    return ast.Call(func=ast.Name(id="__go_builder_str", ctx=ast.Load()), args=[builder], keywords=[])
+                if method == "Len" and len(args) == 0:
+                    return ast.Call(func=ast.Name(id="__go_builder_len", ctx=ast.Load()), args=[builder], keywords=[])
+                if method == "WriteString" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_builder_str_push", ctx=ast.Load()), args=[builder, args[0]], keywords=[])
+                if method == "WriteByte" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_builder_byte", ctx=ast.Load()), args=[builder, args[0]], keywords=[])
+                if method == "WriteRune" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_builder_rune", ctx=ast.Load()), args=[builder, args[0]], keywords=[])
+                raise UnsupportedDraft(f"unsupported Builder method {method}")
             if tok == "map" and self.peek()[1] == "[":
                 depth = 1
                 self.next()
