@@ -10483,6 +10483,18 @@ class PyTranslator:
             return f"{code}.clone()"
         return code
 
+    def slice_bound(self, node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+            if node.value < 0:
+                raise UnsupportedDraft("negative slice bound")
+            return f"{node.value}u64"
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, int) and not isinstance(node.operand.value, bool):
+            raise UnsupportedDraft("negative slice bound")
+        code, btype = self.expr(node)
+        if btype != "i64":
+            raise UnsupportedDraft("slice bound must be i64")
+        return f"{code}.to_u64()"
+
     def expr(self, node):
         if isinstance(node, ast.Constant):
             value = node.value
@@ -10640,7 +10652,12 @@ class PyTranslator:
             return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
             if isinstance(node.slice, ast.Slice):
-                raise UnsupportedDraft("list slicing is unsupported")
+                base_code, base_type = self.expr(node.value)
+                if base_type != "str" or node.slice.step is not None:
+                    raise UnsupportedDraft("list slicing is unsupported")
+                lower = "0u64" if node.slice.lower is None else self.slice_bound(node.slice.lower)
+                upper = f"{base_code}.len()" if node.slice.upper is None else self.slice_bound(node.slice.upper)
+                return f"({base_code}[{lower}..{upper}].clone())", "str"
             base_code, base_type = self.expr(node.value)
             parts = tuple_parts(base_type)
             if parts is not None:
@@ -12985,6 +13002,12 @@ class GoParser:
                 while self.accept(","):
                     values.append(self.expression())
                 expr = ast.Tuple(elts=values, ctx=ast.Load())
+            if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "append"
+                    and len(expr.args) == 2 and isinstance(expr.args[0], ast.Name)
+                    and expr.args[0].id == targets[0].id and not expr.keywords):
+                self.accept(";")
+                return ast.Expr(value=ast.Call(func=ast.Attribute(value=targets[0], attr="append", ctx=ast.Load()), args=[expr.args[1]], keywords=[]))
             self.accept(";")
             if len(targets) == 1:
                 return ast.Assign(targets=[targets[0]], value=expr)
@@ -13099,9 +13122,19 @@ class GoParser:
                     raise UnsupportedDraft("bad Go selector")
                 node = ast.Attribute(value=node, attr=attr, ctx=ast.Load())
             elif self.accept("["):
-                index = self.expression()
-                self.expect("]")
-                node = ast.Subscript(value=node, slice=index, ctx=ast.Load())
+                if self.accept(":"):
+                    upper = None if self.peek()[1] == "]" else self.expression()
+                    self.expect("]")
+                    node = ast.Subscript(value=node, slice=ast.Slice(lower=None, upper=upper, step=None), ctx=ast.Load())
+                    continue
+                lower = self.expression()
+                if self.accept(":"):
+                    upper = None if self.peek()[1] == "]" else self.expression()
+                    self.expect("]")
+                    node = ast.Subscript(value=node, slice=ast.Slice(lower=lower, upper=upper, step=None), ctx=ast.Load())
+                else:
+                    self.expect("]")
+                    node = ast.Subscript(value=node, slice=lower, ctx=ast.Load())
             elif self.peek()[1] == "(":
                 node = ast.Call(func=node, args=self.args(), keywords=[])
             else:
@@ -13160,6 +13193,35 @@ class GoParser:
                 return ast.Constant(value=True)
             if tok == "false":
                 return ast.Constant(value=False)
+            if tok == "map" and self.peek()[1] == "[":
+                depth = 1
+                self.next()
+                while self.peek()[1] is not None:
+                    _, token = self.next()
+                    if token == "[":
+                        depth += 1
+                    elif token == "]":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                while self.peek()[1] not in ("{", None):
+                    self.next()
+                if self.peek()[1] != "{":
+                    raise UnsupportedDraft("unsupported Go map type")
+                self.expect("{")
+                keys, values = [], []
+                while True:
+                    self.skip_seps()
+                    if self.accept("}"):
+                        return ast.Dict(keys=keys, values=values)
+                    keys.append(self.expression())
+                    self.expect(":")
+                    values.append(self.expression())
+                    self.skip_seps()
+                    if not self.accept(","):
+                        self.skip_seps()
+                        self.expect("}")
+                        return ast.Dict(keys=keys, values=values)
             if tok in ("min", "max") and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id=tok, ctx=ast.Load()), args=self.args(), keywords=[])
             if tok in ("len", "cap") and self.peek()[1] == "(":
