@@ -7107,6 +7107,14 @@ else:
             self.assertEqual(infos, {})
             self.assertEqual(reasons.get("app:spawn"), "no string results")
 
+    def test_bash_recorder_ignores_top_level_script_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.sh").write_text("greet() {\n  echo \"hello $1\"\n}\n\necho ran > top_level_marker\n")
+            infos, reasons = ba.record_bash_units(project, {}, timeout=20)
+            self.assertEqual(list(infos), ["app:greet"], reasons)
+            self.assertFalse((project / "top_level_marker").exists())
+
     @unittest.skipUnless(shutil.which("rustc"), "rustc not installed")
     def test_rust_builtin_vec_record_draft_and_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
