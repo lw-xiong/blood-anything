@@ -7298,6 +7298,32 @@ else:
             self.assertEqual(sorted(json.loads(buf.getvalue())["drafted"]), ["app:count_pos", "app:echo"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_switch_literals_calls_and_if_init(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"slices\"\n\t\"strings\"\n)\n\n"
+                "const Greeting = \"hi\"\n\n"
+                "func trim(s string) string {\n\treturn strings.TrimSpace(s)\n}\n\n"
+                "func Label(s string) string {\n\tif t := trim(s); t == \"\" {\n\t\treturn \"empty\"\n\t}\n\treturn \"ok\"\n}\n\n"
+                "func Pick(mode string) string {\n\tswitch mode {\n\tcase \"a\", \"b\":\n\t\treturn Greeting\n\tdefault:\n\t\treturn \"other\"\n\t}\n}\n\n"
+                "func Names() []string {\n\treturn []string{\n\t\t\"alice\",\n\t\t\"bob\",\n\t}\n}\n\n"
+                "func Swap(a, b int64) int64 {\n\ta, b = b, a\n\treturn a*10 + b\n}\n\n"
+                "func Count(n int64) int64 {\n\ttotal := int64(0)\n\tfor range n {\n\t\ttotal += 1\n\t}\n\treturn total\n}\n\n"
+                "func Has(xs []string, want string) bool {\n\treturn slices.Contains(xs, want)\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:count", "app:has", "app:label", "app:names", "app:pick", "app:swap", "app:trim"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:count", "app:has", "app:label", "app:names", "app:pick", "app:swap", "app:trim"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
