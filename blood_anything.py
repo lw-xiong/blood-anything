@@ -10659,6 +10659,25 @@ class PyTranslator:
                 upper = f"{base_code}.len()" if node.slice.upper is None else self.slice_bound(node.slice.upper)
                 return f"({base_code}[{lower}..{upper}].clone())", "str"
             base_code, base_type = self.expr(node.value)
+            if base_type == "str":
+                index_code, index_type = self.expr(node.slice)
+                if index_type != "i64":
+                    raise UnsupportedDraft("str index must be i64")
+                if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool) and node.slice.value < 0:
+                    raise UnsupportedDraft("negative str index")
+                index_code = f"{node.slice.value}u64" if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool) else f"{index_code}.to_u64()"
+                return f"({base_code}.byte({index_code}).to_i64())", "i64"
+            if isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">"):
+                key_code, key_type = self.expr(node.slice)
+                if key_type != "str":
+                    raise UnsupportedDraft("map key must be str")
+                inner = base_type[9:-1]
+                zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
+                if zero is None:
+                    raise UnsupportedDraft("unsupported map subscript type")
+                if inner == "str":
+                    return f"({base_code}.get({key_code}) ?? {zero}).clone()", inner
+                return f"({base_code}.get({key_code}) ?? {zero})", inner
             parts = tuple_parts(base_type)
             if parts is not None:
                 if not isinstance(node.value, ast.Name) or not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool)):
@@ -10702,6 +10721,9 @@ class PyTranslator:
     def string_chunks(self, node, chunks):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and safe_str(node.value):
             chunks.append(("text", node.value))
+            return
+        if isinstance(node, ast.Name) and node.id in self.constants and isinstance(self.constants[node.id], str) and safe_str(self.constants[node.id]):
+            chunks.append(("text", self.constants[node.id]))
             return
         if isinstance(node, ast.JoinedStr):
             for value in node.values:
@@ -12066,9 +12088,13 @@ class PyTranslator:
             name = param.arg
             if name not in assigned:
                 continue
-            if self.types[name] not in ("i64", "f64", "bool"):
+            btype = self.types[name]
+            if btype in ("i64", "f64", "bool"):
+                shadows.append(f"    let {name} = {name}")
+            elif btype == "str" or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
+                shadows.append(f"    let {name} = {name}.clone()")
+            else:
                 raise UnsupportedDraft("reassigns a parameter")
-            shadows.append(f"    let {name} = {name}")
         body = self.block(node.body)
         lines = list(shadows)
         for kind, text in body:
@@ -13158,9 +13184,15 @@ class GoParser:
 
     def slice_literal(self):
         self.expect("]")
-        while self.peek()[1] not in ("{", None):
-            self.next()
-        if self.peek()[1] != "{":
+        while True:
+            kind, token = self.peek()
+            if token == "{":
+                break
+            if kind is None:
+                raise UnsupportedDraft("unsupported Go slice type")
+            if kind == "id" or token in ("*", ".", "[", "]"):
+                self.next()
+                continue
             raise UnsupportedDraft("unsupported Go slice type")
         self.expect("{")
         elts = []
@@ -13204,9 +13236,15 @@ class GoParser:
                         depth -= 1
                         if depth == 0:
                             break
-                while self.peek()[1] not in ("{", None):
-                    self.next()
-                if self.peek()[1] != "{":
+                while True:
+                    kind, token = self.peek()
+                    if token == "{":
+                        break
+                    if kind is None:
+                        raise UnsupportedDraft("unsupported Go map type")
+                    if kind == "id" or token in ("*", ".", "[", "]"):
+                        self.next()
+                        continue
                     raise UnsupportedDraft("unsupported Go map type")
                 self.expect("{")
                 keys, values = [], []
