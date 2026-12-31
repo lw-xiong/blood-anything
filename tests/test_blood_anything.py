@@ -7590,6 +7590,34 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:has_attr", "app:lookup", "app:score"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_package_params_slice_and_map_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport \"strings\"\n\n"
+                "var tierNames = []string{\"free\", \"plus\", \"pro\"}\n\n"
+                "var seatSuffixes = [...]string{\"/search\", \"/fetch\"}\n\n"
+                "var regionEnabled = map[string]bool{\"us-east-1\": true, \"eu-central-1\": false}\n\n"
+                "var aliasMap = map[string]string{\"claude\": \"anthropic\", \"gpt\": \"openai\"}\n\n"
+                "const baseName = \"work\"\n"
+                "const flagName = baseName + \"Flag\"\n\n"
+                "func IsTier(name string) bool {\n\tfor _, tier := range tierNames {\n\t\tif tier == name {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n\n"
+                "func SeatCount(suffix string) int {\n\tfor i, s := range seatSuffixes {\n\t\tif s == suffix {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n\n"
+                "func RegionOn(region string) bool {\n\tif v, ok := regionEnabled[region]; ok {\n\t\treturn v\n\t}\n\treturn false\n}\n\n"
+                "func Alias(name string) string {\n\tif v, ok := aliasMap[strings.ToLower(name)]; ok {\n\t\treturn v\n\t}\n\treturn name\n}\n\n"
+                "func Flag() string {\n\treturn flagName\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:alias", "app:flag", "app:is_tier", "app:region_on", "app:seat_count"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:alias", "app:flag", "app:is_tier", "app:region_on", "app:seat_count"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
