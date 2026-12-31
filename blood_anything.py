@@ -10532,8 +10532,18 @@ class PyTranslator:
             if node.id in self.types:
                 return node.id, self.types[node.id]
             if node.id in self.constants:
-                value = self.constants[node.id]
-                btype = type_name(normalize_structured(value))
+                value = normalize_structured(self.constants[node.id])
+                btype = type_name(value)
+                if isinstance(value, dict) and isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
+                    inner = btype[9:-1]
+                    if inner in ("i64", "f64", "bool", "str") and all(isinstance(key, str) for key in value) and all(type_name(item) == inner for item in value.values()):
+                        lines = [f"let go_cm = Map.new<str, {blood_type(inner)}>()"]
+                        for key, item in value.items():
+                            item_code = blood_literal(item)
+                            if inner == "str":
+                                item_code += ".clone()"
+                            lines.append(f"go_cm.insert({blood_literal(key)}, {item_code})")
+                        return "({ " + "; ".join(lines) + "; go_cm })", btype
                 if btype in ("i64", "f64", "str", "bool") or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
                     return blood_literal(value), btype
             raise UnsupportedDraft(f"unknown name {node.id}")
@@ -14648,30 +14658,274 @@ def go_const_literal(raw):
         return None
 
 
-def go_source_constants(text):
-    out = {}
-    in_block = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if in_block:
-            if stripped.startswith(")"):
-                in_block = False
+def go_balance_delta(text):
+    depth = 0
+    quote = None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if quote == "`":
+                if ch == "`":
+                    quote = None
+            elif ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        else:
+            if ch in ('"', "`"):
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+        i += 1
+    return depth
+
+
+def strip_go_line_comment(line):
+    out = []
+    quote = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            out.append(ch)
+            if quote == "`":
+                if ch == "`":
+                    quote = None
+            elif ch == "\\" and i + 1 < len(line):
+                out.append(line[i + 1])
+                i += 2
                 continue
-            match = re.match(r"^([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.+)$", stripped)
-            if match:
-                value = go_const_literal(match.group(2))
-                if value is not None:
-                    out[match.group(1)] = value
+            elif ch == quote:
+                quote = None
+        else:
+            if ch in ('"', "`"):
+                quote = ch
+                out.append(ch)
+            elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+                break
+            else:
+                out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def go_gather_expr(lines, index, first):
+    parts = [first]
+    depth = go_balance_delta(first)
+    while True:
+        joined = " ".join(part.strip() for part in parts).strip()
+        if depth <= 0 and not joined.endswith(("+", "-", "*", "/")):
+            return joined, index + 1
+        index += 1
+        if index >= len(lines):
+            return joined, index
+        nxt = strip_go_line_comment(lines[index]).strip()
+        if not nxt:
             continue
-        if re.match(r"^(?:const|var)\s*\($", stripped):
-            in_block = True
+        depth += go_balance_delta(nxt)
+        parts.append(nxt)
+
+
+def go_decl_candidates(text):
+    lines = text.splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        raw = strip_go_line_comment(lines[i]).strip()
+        if not raw:
+            i += 1
             continue
-        match = re.match(r"^(?:const|var)\s+([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.+)$", stripped)
+        if re.match(r"^(?:const|var)\s*\($", raw):
+            i += 1
+            while i < len(lines):
+                s = strip_go_line_comment(lines[i]).strip()
+                if not s:
+                    i += 1
+                    continue
+                if s.startswith(")"):
+                    i += 1
+                    break
+                match = re.match(r"^([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", s)
+                if match:
+                    expr, i = go_gather_expr(lines, i, match.group(2))
+                    out.append((match.group(1), expr))
+                else:
+                    i += 1
+            continue
+        match = re.match(r"^(?:const|var)\s+([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", raw)
         if match:
-            value = go_const_literal(match.group(2))
-            if value is not None:
-                out[match.group(1)] = value
+            expr, i = go_gather_expr(lines, i, match.group(2))
+            out.append((match.group(1), expr))
+            continue
+        i += 1
     return out
+
+
+class GoConstEval:
+    def __init__(self, tokens, env):
+        self.tokens = tokens
+        self.i = 0
+        self.env = env
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def next(self):
+        token = self.peek()
+        if token[0] is None:
+            raise ValueError("unexpected end")
+        self.i += 1
+        return token
+
+    def accept(self, kind, text):
+        token = self.peek()
+        if token == (kind, text):
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, kind, text):
+        if not self.accept(kind, text):
+            raise ValueError("expected " + text)
+
+    def add(self):
+        left = self.unary()
+        while self.accept("op", "+"):
+            right = self.unary()
+            if isinstance(left, str) and isinstance(right, str):
+                left = left + right
+            elif isinstance(left, (int, float)) and isinstance(right, (int, float)) and not isinstance(left, bool) and not isinstance(right, bool):
+                left = left + right
+            else:
+                raise ValueError("bad concat")
+        return left
+
+    def unary(self):
+        if self.accept("op", "-"):
+            value = self.unary()
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return -value
+            raise ValueError("bad negation")
+        if self.accept("op", "+"):
+            return self.unary()
+        return self.atom()
+
+    def atom(self):
+        kind, text = self.next()
+        if kind == "str":
+            if text.startswith("`"):
+                return text[1:-1]
+            return ast.literal_eval(text)
+        if kind == "num":
+            cleaned = text.replace("_", "")
+            try:
+                if re.search(r"[.eEpP]", cleaned):
+                    return float(cleaned)
+                return int(cleaned, 0)
+            except ValueError:
+                return float(cleaned)
+        if kind == "id" and text != "map":
+            if text == "true":
+                return True
+            if text == "false":
+                return False
+            if text in self.env:
+                return self.env[text]
+            raise ValueError("unknown " + text)
+        if kind == "op" and text == "[":
+            if self.accept("op", "]"):
+                pass
+            elif self.accept("op", "."):
+                self.expect("op", ".")
+                self.expect("op", ".")
+                self.expect("op", "]")
+            else:
+                while self.peek()[0] == "num":
+                    self.next()
+                self.expect("op", "]")
+            tkind, tname = self.next()
+            if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64"):
+                raise ValueError("bad slice type")
+            self.expect("op", "{")
+            items = []
+            while not self.accept("op", "}"):
+                item = self.add()
+                if isinstance(item, (list, dict)) or isinstance(item, bool) and tname not in ("bool",):
+                    if not (tname == "bool" and isinstance(item, bool)):
+                        raise ValueError("nested slice element")
+                items.append(item)
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return items
+        if kind == "id" and text == "map":
+            self.expect("op", "[")
+            kkind, kname = self.next()
+            if kkind != "id" or kname != "string":
+                raise ValueError("map key type")
+            self.expect("op", "]")
+            vkind, vname = self.next()
+            if vkind != "id" or vname not in ("string", "bool", "int", "int64", "float64"):
+                raise ValueError("map value type")
+            self.expect("op", "{")
+            out = {}
+            while not self.accept("op", "}"):
+                key = self.atom()
+                if not isinstance(key, str):
+                    raise ValueError("map key")
+                self.expect("op", ":")
+                value = self.add()
+                if isinstance(value, (list, dict)):
+                    raise ValueError("nested map value")
+                out[key] = value
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return out
+        raise ValueError("bad atom")
+
+
+def go_const_eval(expr, env):
+    try:
+        tokens = tokenize_go(expr)
+    except Exception:
+        return None
+    if not tokens:
+        return None
+    parser = GoConstEval(tokens, env)
+    try:
+        value = parser.add()
+        if parser.i != len(tokens):
+            return None
+        if isinstance(value, list) and not value:
+            return None
+        if isinstance(value, dict) and not value:
+            return None
+        return value
+    except Exception:
+        return None
+
+
+def go_source_constants(text, base=None):
+    env = dict(base or {})
+    decls = go_decl_candidates(text)
+    for _pass in range(4):
+        changed = False
+        for name, expr in decls:
+            if name in env:
+                continue
+            value = go_const_eval(expr, env)
+            if value is not None:
+                env[name] = value
+                changed = True
+        if not changed:
+            break
+    return env
 
 
 GO_LOOKUP_CACHE = {}
@@ -14713,9 +14967,23 @@ def go_module_lookups(project, info):
         go_name = names_by_file.get(file_name, {}).get(normalized)
         if go_name:
             functions[go_name] = (unit.get("blood_fn"), unit.get("return_type"))
+    decls = []
     for text in texts.values():
-        for name, value in go_source_constants(text).items():
-            constants.setdefault(name, value)
+        decls.extend(go_decl_candidates(text))
+    known = {}
+    for _pass in range(4):
+        changed = False
+        for name, expr in decls:
+            if name in known:
+                continue
+            value = go_const_eval(expr, known)
+            if value is not None:
+                known[name] = value
+                changed = True
+        if not changed:
+            break
+    for name, value in known.items():
+        constants.setdefault(name, value)
     GO_LOOKUP_CACHE[key] = (functions, constants)
     return functions, constants
 
