@@ -10619,7 +10619,12 @@ class PyTranslator:
                 sym = self.CMP.get(type(op))
                 if not sym:
                     raise UnsupportedDraft("unsupported comparison")
-                right_code, right_type = self.expr(comparator)
+                if isinstance(comparator, ast.Constant) and comparator.value is None:
+                    if prev_type != "bool":
+                        raise UnsupportedDraft("unsupported nil value")
+                    right_code, right_type = "true", "bool"
+                else:
+                    right_code, right_type = self.expr(comparator)
                 if prev_type != right_type:
                     if not ({prev_type, right_type} <= {"i64", "f64"}):
                         raise UnsupportedDraft("comparison type mismatch")
@@ -10825,6 +10830,63 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_contains_any" and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                c_code, c_type = self.expr(node.args[1])
+                if s_type != "str" or c_type != "str":
+                    raise UnsupportedDraft("strings.ContainsAny needs str arguments")
+                return (
+                    "({\n"
+                    f"    let go_ca_s: str = ({s_code}).clone()\n"
+                    f"    let go_ca_chars: str = ({c_code}).clone()\n"
+                    "    let go_ca_found: bool = false\n"
+                    "    for go_ca_ch in go_ca_s.chars() {\n"
+                    "        let go_ca_u: u32 = go_ca_ch\n"
+                    "        for go_cb_ch in go_ca_chars.chars() {\n"
+                    "            let go_cb_u: u32 = go_cb_ch\n"
+                    "            if go_ca_u == go_cb_u { go_ca_found = true }\n"
+                    "        }\n"
+                    "    }\n"
+                    "    go_ca_found\n"
+                    "})",
+                    "bool",
+                )
+            if name == "__go_atoi" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("strconv.Atoi needs str argument")
+                return (
+                    "({ \n"
+                    f"    let go_atoi_s: str = ({s_code}).clone()\n"
+                    "    let go_atoi_neg: bool = false\n"
+                    "    let go_atoi_digits: i64 = 0\n"
+                    "    let go_atoi_value: i64 = 0\n"
+                    "    let go_atoi_ok: bool = go_atoi_s.len() > 0\n"
+                    "    let go_atoi_pos: i64 = 0\n"
+                    "    for go_atoi_ch in go_atoi_s.chars() {\n"
+                    "        let go_atoi_u: u32 = go_atoi_ch\n"
+                    "        let go_atoi_c: i64 = go_atoi_u.to_i64()\n"
+                    "        if go_atoi_ok {\n"
+                    "            if go_atoi_pos == 0 && (go_atoi_c == 43 || go_atoi_c == 45) {\n"
+                    "                go_atoi_neg = go_atoi_c == 45\n"
+                    "            } else if go_atoi_c >= 48 && go_atoi_c <= 57 {\n"
+                    "                let go_atoi_d: i64 = go_atoi_c - 48\n"
+                    "                if go_atoi_neg {\n"
+                    "                    if go_atoi_value < -922337203685477580 || (go_atoi_value == -922337203685477580 && go_atoi_d > 8) { go_atoi_ok = false } else { go_atoi_value = go_atoi_value * 10 - go_atoi_d; go_atoi_digits = go_atoi_digits + 1 }\n"
+                    "                } else {\n"
+                    "                    if go_atoi_value > 922337203685477580 || (go_atoi_value == 922337203685477580 && go_atoi_d > 7) { go_atoi_ok = false } else { go_atoi_value = go_atoi_value * 10 + go_atoi_d; go_atoi_digits = go_atoi_digits + 1 }\n"
+                    "                }\n"
+                    "            } else {\n"
+                    "                go_atoi_ok = false\n"
+                    "            }\n"
+                    "        }\n"
+                    "        go_atoi_pos = go_atoi_pos + 1\n"
+                    "    }\n"
+                    "    if go_atoi_digits == 0 { go_atoi_ok = false }\n"
+                    "    (go_atoi_value, go_atoi_ok)\n"
+                    "})",
+                    "tuple<i64, bool>",
+                )
             if name == "__go_last_index" and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 p_code, p_type = self.expr(node.args[1])
@@ -11426,6 +11488,18 @@ class PyTranslator:
                 if inner == "str" and not isinstance(stmt.value, ast.Constant):
                     value_code = f"{value_code}.clone()"
                 return f"{name}.insert({key_code}, {value_code})"
+            if isinstance(map_type, str) and map_type.startswith("list<") and map_type.endswith(">"):
+                inner = map_type[5:-1]
+                if inner in ("i64", "f64", "bool", "str"):
+                    index_code, index_type = self.expr(stmt.targets[0].slice)
+                    if index_type != "i64":
+                        raise UnsupportedDraft("list index must be i64")
+                    value_code, value_type = self.expr(stmt.value)
+                    if value_type != inner:
+                        raise UnsupportedDraft("list item type mismatch")
+                    if inner == "str" and not isinstance(stmt.value, ast.Constant):
+                        value_code = f"{value_code}.clone()"
+                    return f"{name}[{index_code}.to_u64()] = {value_code}"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
             if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
@@ -12253,6 +12327,9 @@ class PyTranslator:
         if len(stmts) == 1 and isinstance(stmts[0], ast.If):
             inner = self.block(stmts)
             return inner[0][1]
+        lines = self.block(stmts)
+        if lines and lines[-1][0] == "expr":
+            return "\n        ".join(text for _kind, text in lines)
         raise UnsupportedDraft("unsupported branch body")
 
     def translate(self, node):
@@ -13699,6 +13776,8 @@ class GoParser:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=args, keywords=[])
                 if name == "FormatInt" and len(args) == 2 and isinstance(args[1], ast.Constant) and args[1].value == 10:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "Atoi" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
@@ -13744,6 +13823,8 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="find", ctx=ast.Load()), args=[ast.Constant(value=chr(args[1].value))], keywords=[])
                 if name in ("Cut", "CutPrefix", "CutSuffix") and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_" + name.lower(), ctx=ast.Load()), args=args, keywords=[])
+                if name == "ContainsAny" and len(args) == 2:
+                    return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
                     needle = args[1]
                     if name == "LastIndexByte":
