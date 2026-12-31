@@ -10497,6 +10497,21 @@ class PyTranslator:
             return f"-{node.operand.value}.0"
         return f"({code}.to_f64())"
 
+    def strings_map_value(self, node):
+        if isinstance(node, ast.Name) and node.id == "go_map_r":
+            return "go_map_r"
+        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+            value = node.value
+            if value < 0:
+                return f"(-{abs(value)}i64)"
+            if 0 <= value <= 0x10FFFF and not (0xD800 <= value <= 0xDFFF):
+                return f"({value}i64)"
+        if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
+                and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, int)
+                and not isinstance(node.operand.value, bool)):
+            return f"(-{abs(node.operand.value)}i64)"
+        raise UnsupportedDraft("unsupported strings.Map result")
+
     def coerce_return_constant(self, node, code, btype):
         if btype == "i64" and self.ret == "f64":
             value = None
@@ -10853,6 +10868,47 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_strings_map" and len(node.args) == 1 and not node.keywords and hasattr(node, "go_map_cases"):
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("strings.Map needs str input")
+                if "go_map_r" in self.types:
+                    raise UnsupportedDraft("nested strings.Map")
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                self.types["go_map_r"] = "i64"
+                try:
+                    translated_cases = []
+                    for cond_node, val_node in node.go_map_cases:
+                        cond_code, cond_type = self.expr(cond_node)
+                        if cond_type != "bool":
+                            raise UnsupportedDraft("strings.Map condition must be bool")
+                        translated_cases.append((cond_code, self.strings_map_value(val_node)))
+                    default_code = self.strings_map_value(node.go_map_default)
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                result = default_code
+                for cond_code, val_code in reversed(translated_cases):
+                    result = f"(if {cond_code} {{ {val_code} }} else {{ {result} }})"
+                lines = [
+                    "{",
+                    "    let go_sm_s: str = (" + s_code + ").clone()",
+                    "    let go_sm_out = std.bytes.Bytes.new()",
+                    "    for go_sm_ch in go_sm_s.chars() {",
+                    "        let go_sm_u: u32 = go_sm_ch",
+                    "        let go_map_r: i64 = go_sm_u.to_i64()",
+                    "        let go_sm_res: i64 = " + result,
+                    "        if go_sm_res >= 0i64 {",
+                    '            let go_sm_buf = ""',
+                    "            std.text.push_char(mut go_sm_buf, std.text.Char(go_sm_res.to_u32()))",
+                    "            go_sm_out.push_str(go_sm_buf)",
+                    "        }",
+                    "    }",
+                    '    go_sm_out.to_str() ?? ""',
+                    "}",
+                ]
+                return "(" + "\n".join(lines) + ")", "str"
             if name == "__go_replacer" and len(node.args) >= 3 and len(node.args) % 2 == 1 and not node.keywords:
                 x_code, x_type = self.expr(node.args[0])
                 if x_type != "str":
@@ -13997,6 +14053,119 @@ class GoParser:
             return ast.Call(func=ast.Name(id="__go_make_vec", ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
         return ast.Call(func=ast.Name(id="__go_make_vec_len", ctx=ast.Load()), args=[ast.Constant(value=btype), length], keywords=[])
 
+    def strings_map_value_check(self, node):
+        if isinstance(node, ast.Name) and node.id == "go_map_r":
+            return True
+        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+            value = node.value
+            return value < 0 or (0 <= value <= 0x10FFFF and not (0xD800 <= value <= 0xDFFF))
+        if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
+                and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, int)
+                and not isinstance(node.operand.value, bool)):
+            return True
+        return False
+
+    def strings_map_block(self):
+        self.expect("{")
+        cases = []
+        default = None
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                break
+            if self.accept("if"):
+                cond = self.expression()
+                self.expect("{")
+                self.skip_seps()
+                if not self.accept("return"):
+                    raise UnsupportedDraft("unsupported strings.Map callback")
+                val = self.expression()
+                if not self.strings_map_value_check(val):
+                    raise UnsupportedDraft("unsupported strings.Map callback result")
+                self.accept(";")
+                self.skip_seps()
+                self.expect("}")
+                self.accept(";")
+                cases.append((cond, val))
+                continue
+            if self.accept("switch"):
+                self.expect("{")
+                while True:
+                    self.skip_seps()
+                    if self.accept("}"):
+                        break
+                    if self.accept("default"):
+                        self.expect(":")
+                        self.skip_seps()
+                        if not self.accept("return"):
+                            raise UnsupportedDraft("unsupported strings.Map callback")
+                        val = self.expression()
+                        if not self.strings_map_value_check(val) or default is not None:
+                            raise UnsupportedDraft("unsupported strings.Map callback result")
+                        default = val
+                        self.accept(";")
+                        continue
+                    if not self.accept("case"):
+                        raise UnsupportedDraft("unsupported strings.Map callback")
+                    conds = [self.expression()]
+                    while self.accept(","):
+                        conds.append(self.expression())
+                    self.expect(":")
+                    self.skip_seps()
+                    if not self.accept("return"):
+                        raise UnsupportedDraft("unsupported strings.Map callback")
+                    val = self.expression()
+                    if not self.strings_map_value_check(val):
+                        raise UnsupportedDraft("unsupported strings.Map callback result")
+                    self.accept(";")
+                    self.skip_seps()
+                    for cond in conds:
+                        cases.append((cond, val))
+                self.accept(";")
+                continue
+            if self.accept("return"):
+                val = self.expression()
+                if not self.strings_map_value_check(val) or default is not None:
+                    raise UnsupportedDraft("unsupported strings.Map callback result")
+                default = val
+                self.accept(";")
+                continue
+            raise UnsupportedDraft("unsupported strings.Map callback")
+        if default is None:
+            raise UnsupportedDraft("unsupported strings.Map callback")
+        return cases, default
+
+    def strings_map(self):
+        self.expect("(")
+        if not self.accept("func"):
+            raise UnsupportedDraft("unsupported strings.Map callback")
+        self.expect("(")
+        kind, param = self.next()
+        if kind != "id":
+            raise UnsupportedDraft("unsupported strings.Map callback")
+        ptype = self.type_string_until({")"})
+        self.expect(")")
+        rtype = self.type_string_until({"{"})
+        if ptype not in ("rune", "int32") or rtype not in ("rune", "int32"):
+            raise UnsupportedDraft("unsupported strings.Map callback type")
+        saved = self.param_map.get(param)
+        had = param in self.param_map
+        self.param_map[param] = "go_map_r"
+        try:
+            cases, default = self.strings_map_block()
+        finally:
+            if had:
+                self.param_map[param] = saved
+            else:
+                self.param_map.pop(param, None)
+        self.expect(",")
+        source = self.expression()
+        self.expect(")")
+        node = ast.Call(func=ast.Name(id="__go_strings_map", ctx=ast.Load()), args=[source], keywords=[])
+        node.go_map_cases = cases
+        node.go_map_default = default
+        return node
+
     def primary(self):
         kind, tok = self.next()
         if kind == "num":
@@ -14179,6 +14348,8 @@ class GoParser:
                 _, name = self.next()
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported strings.{name}")
+                if name == "Map":
+                    return self.strings_map()
                 args = self.args()
                 if name == "Join" and len(args) == 2:
                     return ast.Call(func=ast.Attribute(value=args[1], attr="join", ctx=ast.Load()), args=[args[0]], keywords=[])
