@@ -361,7 +361,7 @@ def discover_units(project):
         if any(part in SKIP_DIRS for part in rel.parts):
             continue
         try:
-            tree = ast.parse(path.read_text(errors="replace"))
+            tree = ast.parse(path.read_bytes())
         except SyntaxError:
             continue
         module = ".".join(rel.with_suffix("").parts)
@@ -6074,7 +6074,7 @@ def load_module(project, unit):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    source = path.read_text()
+    source = path.read_bytes()
     exec(compile(source, str(path), "exec"), module.__dict__)
     return module
 
@@ -11899,7 +11899,7 @@ class PyTranslator:
 
 def find_py_function(project, info):
     path = project / info["file"]
-    tree = ast.parse(path.read_text(errors="replace"))
+    tree = ast.parse(path.read_bytes())
     if info.get("class"):
         for node in tree.body:
             if not (isinstance(node, ast.ClassDef) and node.name == info["class"]):
@@ -13568,7 +13568,7 @@ def draft_unit(project, info):
         source_path = project / info["file"]
         module_funcs = {}
         try:
-            module_tree = ast.parse(source_path.read_text())
+            module_tree = ast.parse(source_path.read_bytes())
         except (OSError, SyntaxError):
             module_tree = None
         if module_tree is not None:
