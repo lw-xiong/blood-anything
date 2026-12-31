@@ -12667,13 +12667,14 @@ def find_go_function(project, info):
 
 
 GO_TOKEN_RE = re.compile(
-    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>\d+\.\d+|\d+)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}]))"
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>0[xX][0-9a-fA-F_]+|\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+|\d[\d_]*)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}]))"
 )
 
 
 def tokenize_go(source):
     tokens = []
     index = 0
+    depth = 0
     while index < len(source):
         match = GO_TOKEN_RE.match(source, index)
         if not match:
@@ -12683,7 +12684,7 @@ def tokenize_go(source):
         if kind == "skip":
             pass
         elif kind == "nl":
-            if tokens and tokens[-1][1] != ";":
+            if depth == 0 and tokens and tokens[-1][1] != ";":
                 tokens.append(("op", ";"))
         elif kind == "rune":
             inner = text[1:-1]
@@ -12694,6 +12695,10 @@ def tokenize_go(source):
             tokens.append(("num", str(ord(inner))))
         else:
             tokens.append((kind, text))
+            if kind == "op" and text in "([":
+                depth += 1
+            elif kind == "op" and text in ")]":
+                depth = max(0, depth - 1)
         index = match.end()
     return tokens
 
@@ -12733,7 +12738,11 @@ class GoParser:
             self.skip_seps()
             if self.i >= len(self.tokens):
                 return stmts
-            stmts.append(self.statement())
+            stmt = self.statement()
+            if isinstance(stmt, list):
+                stmts.extend(stmt)
+            else:
+                stmts.append(stmt)
 
     def block(self):
         self.expect("{")
@@ -12744,9 +12753,29 @@ class GoParser:
                 return stmts
             if self.i >= len(self.tokens):
                 raise UnsupportedDraft("unterminated Go block")
-            stmts.append(self.statement())
+            stmt = self.statement()
+            if isinstance(stmt, list):
+                stmts.extend(stmt)
+            else:
+                stmts.append(stmt)
+
+    def has_if_init(self):
+        depth = 0
+        for kind, text in self.tokens[self.i:]:
+            if text in ("(", "["):
+                depth += 1
+            elif text in (")", "]"):
+                depth -= 1
+            elif depth == 0 and text == "{":
+                return False
+            elif depth == 0 and text == ";":
+                return True
+        return False
 
     def if_statement(self):
+        init = None
+        if self.has_if_init():
+            init = self.statement()
         cond = self.expression()
         body = self.block()
         orelse = []
@@ -12754,13 +12783,23 @@ class GoParser:
         if self.accept("else"):
             self.skip_seps()
             if self.accept("if"):
-                orelse = [self.if_statement()]
+                nested = self.if_statement()
+                orelse = nested if isinstance(nested, list) else [nested]
             else:
                 orelse = self.block()
-        return ast.If(test=cond, body=body, orelse=orelse)
+        node = ast.If(test=cond, body=body, orelse=orelse)
+        if init is None:
+            return node
+        prelude = init if isinstance(init, list) else [init]
+        return prelude + [node]
 
     def for_statement(self):
         kind, first = self.peek()
+        if kind == "id" and first == "range" and self.tokens[self.i + 1][1] != ":=" and self.tokens[self.i + 1][1] != "=":
+            self.next()
+            iter_expr = self.expression()
+            body = self.block()
+            return ast.For(target=ast.Name(id="_", ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Constant(value=0), iter_expr], keywords=[]), body=body)
         if kind == "id" and first == "_":
             self.next()
             self.expect(",")
@@ -12820,11 +12859,98 @@ class GoParser:
         body = self.block()
         return ast.For(target=ast.Name(id=expected_var, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[start, stop], keywords=[]), body=body)
 
+    def assignment_targets(self):
+        targets = []
+        while True:
+            kind, name = self.peek()
+            if kind != "id":
+                return None
+            self.next()
+            node = ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())
+            while True:
+                if self.accept("."):
+                    k, attr = self.next()
+                    if k != "id":
+                        return None
+                    node = ast.Attribute(value=node, attr=attr, ctx=ast.Store())
+                elif self.accept("["):
+                    index = self.expression()
+                    self.expect("]")
+                    node = ast.Subscript(value=node, slice=index, ctx=ast.Store())
+                else:
+                    break
+            targets.append(node)
+            if self.accept(","):
+                continue
+            break
+        if self.accept(":=") or self.accept("="):
+            return targets
+        return None
+
+    def case_body(self):
+        stmts = []
+        while True:
+            self.skip_seps()
+            if self.peek()[1] in ("case", "default", "}", None):
+                return stmts
+            stmt = self.statement()
+            if isinstance(stmt, list):
+                stmts.extend(stmt)
+            else:
+                stmts.append(stmt)
+
+    def switch_statement(self):
+        init = None
+        if self.has_if_init():
+            init = self.statement()
+        if self.accept("{"):
+            tag = None
+        else:
+            tag = self.expression()
+            self.expect("{")
+        branches = []
+        default_body = None
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                break
+            if self.accept("case"):
+                cases = [self.expression()]
+                while self.accept(","):
+                    cases.append(self.expression())
+                self.expect(":")
+                branches.append((cases, self.case_body()))
+            elif self.accept("default"):
+                self.expect(":")
+                default_body = self.case_body()
+            else:
+                raise UnsupportedDraft("unsupported Go switch")
+        result = default_body
+        for cases, body in reversed(branches):
+            if tag is None:
+                test = cases[0]
+            else:
+                test = ast.Compare(left=tag, ops=[ast.Eq()], comparators=[cases[0]])
+            for case in cases[1:]:
+                op = ast.Compare(left=tag, ops=[ast.Eq()], comparators=[case]) if tag is not None else case
+                test = ast.BoolOp(op=ast.Or(), values=[test, op])
+            result = [ast.If(test=test, body=body, orelse=result or [])]
+        if result is None:
+            node = ast.Pass()
+        else:
+            node = result[0] if len(result) == 1 else ast.If(test=ast.Constant(value=True), body=result, orelse=[])
+        if init is None:
+            return node
+        prelude = init if isinstance(init, list) else [init]
+        return prelude + [node]
+
     def statement(self):
         if self.accept("if"):
             return self.if_statement()
         if self.accept("for"):
             return self.for_statement()
+        if self.accept("switch"):
+            return self.switch_statement()
         if self.accept("return"):
             if self.peek()[1] in (";", "}", None):
                 self.accept(";")
@@ -12850,14 +12976,23 @@ class GoParser:
             self.accept(";")
             target = self.param_map.get(name, name)
             return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+        save = self.i
+        targets = self.assignment_targets()
+        if targets is not None:
+            expr = self.expression()
+            if len(targets) > 1 and self.accept(","):
+                values = [expr, self.expression()]
+                while self.accept(","):
+                    values.append(self.expression())
+                expr = ast.Tuple(elts=values, ctx=ast.Load())
+            self.accept(";")
+            if len(targets) == 1:
+                return ast.Assign(targets=[targets[0]], value=expr)
+            return ast.Assign(targets=[ast.Tuple(elts=targets, ctx=ast.Store())], value=expr)
+        self.i = save
         kind, name = self.peek()
         if kind == "id":
             self.next()
-            if self.accept(":=") or self.accept("="):
-                target = self.param_map.get(name, name)
-                expr = self.expression()
-                self.accept(";")
-                return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
             aug = {"+=": ast.Add, "-=": ast.Sub, "*=": ast.Mult}
             for token, op in aug.items():
                 if self.accept(token):
@@ -12868,7 +13003,11 @@ class GoParser:
                 if self.accept(token):
                     self.accept(";")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=ast.Constant(value=1))
-            raise UnsupportedDraft("unsupported Go statement")
+            self.i = save
+        node = self.expression()
+        self.accept(";")
+        if isinstance(node, ast.Call):
+            return ast.Expr(value=node)
         raise UnsupportedDraft("unsupported Go statement")
 
     def expression(self):
@@ -12952,12 +13091,66 @@ class GoParser:
                 self.expect(",")
         return values
 
+    def postfix(self, node):
+        while True:
+            if self.accept("."):
+                kind, attr = self.next()
+                if kind != "id":
+                    raise UnsupportedDraft("bad Go selector")
+                node = ast.Attribute(value=node, attr=attr, ctx=ast.Load())
+            elif self.accept("["):
+                index = self.expression()
+                self.expect("]")
+                node = ast.Subscript(value=node, slice=index, ctx=ast.Load())
+            elif self.peek()[1] == "(":
+                node = ast.Call(func=node, args=self.args(), keywords=[])
+            else:
+                return node
+
+    def slice_element(self):
+        if self.peek()[1] == "{":
+            self.next()
+            elts = []
+            while True:
+                self.skip_seps()
+                if self.accept("}"):
+                    return ast.List(elts=elts, ctx=ast.Load())
+                elts.append(self.slice_element())
+                self.skip_seps()
+                if self.accept(","):
+                    continue
+                self.expect("}")
+                return ast.List(elts=elts, ctx=ast.Load())
+        return self.expression()
+
+    def slice_literal(self):
+        self.expect("]")
+        while self.peek()[1] not in ("{", None):
+            self.next()
+        if self.peek()[1] != "{":
+            raise UnsupportedDraft("unsupported Go slice type")
+        self.expect("{")
+        elts = []
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                return ast.List(elts=elts, ctx=ast.Load())
+            elts.append(self.slice_element())
+            self.skip_seps()
+            if self.accept(","):
+                continue
+            self.expect("}")
+            return ast.List(elts=elts, ctx=ast.Load())
+
     def primary(self):
         kind, tok = self.next()
         if kind == "num":
-            if "." in tok:
-                return ast.Constant(value=float(tok))
-            return ast.Constant(value=int(tok))
+            number = tok.replace("_", "")
+            if number[:2].lower() == "0x":
+                return ast.Constant(value=int(number, 16))
+            if "." in number or "e" in number or "E" in number:
+                return ast.Constant(value=float(number))
+            return ast.Constant(value=int(number))
         if kind == "str":
             if tok.startswith("`"):
                 return ast.Constant(value=tok[1:-1])
@@ -13077,6 +13270,9 @@ class GoParser:
                 unary = {"TrimSpace": "strip", "ToUpper": "upper", "ToLower": "lower", "ToTitle": "upper"}
                 if name in unary and len(args) == 1:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=unary[name], ctx=ast.Load()), args=[], keywords=[])
+                if name in ("TrimRight", "TrimLeft") and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, str) and set(args[1].value) <= set(" \t\r\n\v\f"):
+                    method = "rstrip" if name == "TrimRight" else "lstrip"
+                    return ast.Call(func=ast.Attribute(value=args[0], attr=method, ctx=ast.Load()), args=[], keywords=[])
                 if name == "EqualFold" and len(args) == 2:
                     left = ast.Call(func=ast.Attribute(value=args[0], attr="lower", ctx=ast.Load()), args=[], keywords=[])
                     right = ast.Call(func=ast.Attribute(value=args[1], attr="lower", ctx=ast.Load()), args=[], keywords=[])
@@ -13087,11 +13283,26 @@ class GoParser:
                 if name == "ReplaceAll" and len(args) == 3:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="replace", ctx=ast.Load()), args=[args[1], args[2]], keywords=[])
                 raise UnsupportedDraft(f"unsupported strings.{name}")
-            return ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load())
+            if tok == "slices" and self.peek()[1] == ".":
+                self.next()
+                _, name = self.next()
+                if name == "Contains" and self.peek()[1] == "(":
+                    args = self.args()
+                    if len(args) == 2:
+                        return ast.Call(func=ast.Attribute(value=args[0], attr="contains", ctx=ast.Load()), args=[args[1]], keywords=[])
+                if name in ("Sort", "Clone") and self.peek()[1] == "(":
+                    args = self.args()
+                    if len(args) == 1:
+                        attr = "sort" if name == "Sort" else "copy"
+                        return ast.Call(func=ast.Attribute(value=args[0], attr=attr, ctx=ast.Load()), args=[], keywords=[])
+                raise UnsupportedDraft(f"unsupported slices.{name}")
+            return self.postfix(ast.Name(id=self.param_map.get(tok, tok), ctx=ast.Load()))
+        if tok == "[":
+            return self.slice_literal()
         if tok == "(":
             expr = self.expression()
             self.expect(")")
-            return expr
+            return self.postfix(expr)
         raise UnsupportedDraft("unsupported Go expression")
 
 
@@ -13688,6 +13899,99 @@ def c_like_body_to_js(body, byte_length=False):
     )
     return body
 
+def go_const_literal(raw):
+    raw = raw.strip().rstrip(",")
+    if raw in ("true", "false"):
+        return raw == "true"
+    if raw.startswith("`") and raw.endswith("`") and len(raw) >= 2:
+        return raw[1:-1]
+    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
+        try:
+            return ast.literal_eval(raw)
+        except (SyntaxError, ValueError):
+            return None
+    try:
+        return int(raw, 0)
+    except ValueError:
+        pass
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def go_source_constants(text):
+    out = {}
+    in_block = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_block:
+            if stripped.startswith(")"):
+                in_block = False
+                continue
+            match = re.match(r"^([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.+)$", stripped)
+            if match:
+                value = go_const_literal(match.group(2))
+                if value is not None:
+                    out[match.group(1)] = value
+            continue
+        if re.match(r"^(?:const|var)\s*\($", stripped):
+            in_block = True
+            continue
+        match = re.match(r"^(?:const|var)\s+([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.+)$", stripped)
+        if match:
+            value = go_const_literal(match.group(2))
+            if value is not None:
+                out[match.group(1)] = value
+    return out
+
+
+GO_LOOKUP_CACHE = {}
+
+
+def go_module_lookups(project, info):
+    try:
+        stamp = os.path.getmtime(project / STATE_DIR / STATE_FILE)
+    except OSError:
+        stamp = None
+    key = (str(project), info.get("module"), stamp)
+    if key in GO_LOOKUP_CACHE:
+        return GO_LOOKUP_CACHE[key]
+    functions = {}
+    constants = {}
+    directory = (project / info["file"]).parent
+    texts = {}
+    for path in sorted(directory.glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        try:
+            texts[path.name] = path.read_text(errors="replace")
+        except OSError:
+            continue
+    names_by_file = {
+        name: {re.sub(r"[^a-z0-9]", "", m.group(1).lower()): m.group(1)
+               for m in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(", text)}
+        for name, text in texts.items()
+    }
+    try:
+        state_units = load_state(project).get("units", {})
+    except BaseException:
+        state_units = {}
+    for unit in state_units.values():
+        if unit.get("module") != info.get("module"):
+            continue
+        file_name = Path(str(unit.get("file", ""))).name
+        normalized = re.sub(r"[^a-z0-9]", "", str(unit.get("func", "")).lower())
+        go_name = names_by_file.get(file_name, {}).get(normalized)
+        if go_name:
+            functions[go_name] = (unit.get("blood_fn"), unit.get("return_type"))
+    for text in texts.values():
+        for name, value in go_source_constants(text).items():
+            constants.setdefault(name, value)
+    GO_LOOKUP_CACHE[key] = (functions, constants)
+    return functions, constants
+
+
 def draft_unit(project, info):
     backend = info.get("backend", "python")
     for btype in info.get("arg_types") or []:
@@ -13865,7 +14169,8 @@ def draft_unit(project, info):
             template.body = stmts
             type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
             type_map["__fn_name__"] = info["blood_fn"]
-            code = PyTranslator(type_map, info["return_type"]).translate(template)
+            functions, constants = go_module_lookups(project, info)
+            code = PyTranslator(type_map, info["return_type"], functions=functions, constants=constants).translate(template)
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
