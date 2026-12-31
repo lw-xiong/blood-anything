@@ -7526,6 +7526,50 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:has_any", "app:prefix_cols"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_cut_last_index_any_runes_trim_replace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport \"strings\"\n\n"
+                "func CutLastPair(s string, sep string) string {\n\ta, b, ok := strings.CutLast(s, sep)\n\tif !ok {\n\t\treturn s\n\t}\n\treturn a + \"|\" + b\n}\n\n"
+                "func FirstAny(s string, chars string) int64 {\n\treturn int64(strings.IndexAny(s, chars))\n}\n\n"
+                "func HasRune(s string) bool {\n\treturn strings.ContainsRune(s, 'x')\n}\n\n"
+                "func TrimCutsets(s string) string {\n\treturn strings.TrimRight(strings.TrimLeft(s, \" \\t-\"), \" -.\")\n}\n\n"
+                "func ReplaceAllDash(s string) string {\n\treturn strings.Replace(s, \"-\", \"_\", -1)\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:cut_last_pair", "app:first_any", "app:has_rune", "app:replace_all_dash", "app:trim_cutsets"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:cut_last_pair", "app:first_any", "app:has_rune", "app:replace_all_dash", "app:trim_cutsets"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_go_draft_parallel_new_locals_and_general_for_condition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport \"strings\"\n\n"
+                "func Swap(a int64, b int64) int64 {\n\tx, y := a, b\n\tx, y = y, x\n\treturn x*10 + y\n}\n\n"
+                "func Diff(a int64, b int64) int64 {\n\tsmall, large := a, b\n\tif small > large {\n\t\tsmall, large = large, small\n\t}\n\treturn large - small\n}\n\n"
+                "func Labels() string {\n\thost, path := \"\", \"\"\n\tif len(host) == 0 {\n\t\tpath = \"root\"\n\t}\n\treturn host + \"/\" + path\n}\n\n"
+                "func IndexFold(s string, sub string) int {\n\tfor i := 0; i+len(sub) <= len(s); i++ {\n\t\tif strings.EqualFold(s[i:i+len(sub)], sub) {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n\n"
+                "func CountDown(n int) int {\n\ttotal := 0\n\tfor i := n; i > 0; i-- {\n\t\ttotal = total + i\n\t}\n\treturn total\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:count_down", "app:diff", "app:index_fold", "app:labels", "app:swap"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:count_down", "app:diff", "app:index_fold", "app:labels", "app:swap"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
