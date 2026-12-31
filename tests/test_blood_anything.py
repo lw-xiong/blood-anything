@@ -454,6 +454,26 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(sorted(recorded), ["app:quick"])
             self.assertIn("recorder timed out", reasons.get("app:spin", ""))
 
+    def test_record_python_units_kills_child_processes_on_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.py").write_text(
+                "import subprocess, time\n\ndef spin() -> int:\n    child = subprocess.Popen(['sleep', '30'])\n    open('child.pid', 'w').write(str(child.pid))\n    time.sleep(30)\n    return 1\n"
+            )
+            units = ba.discover_units(project)
+            recorded, reasons = ba.record_python_units(project, units, {}, 1)
+            self.assertEqual(recorded, {})
+            self.assertIn("recorder timed out", reasons.get("app:spin", ""))
+            pid = int((project / "child.pid").read_text())
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            self.assertRaises(ProcessLookupError, os.kill, pid, 0)
+
     def test_record_unit_infers_unannotated_types(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
