@@ -7978,6 +7978,56 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:compact", "app:keep", "app:split_models"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_string_index_rune_range_sort_strings_byte_rune_conv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"sort\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func CommaGroup(s string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tfor i, r := range s {\n"
+                "\t\tif i > 0 && (len(s)-i)%3 == 0 {\n"
+                "\t\t\tb.WriteByte(',')\n"
+                "\t\t}\n"
+                "\t\tb.WriteRune(r)\n"
+                "\t}\n"
+                "\treturn b.String()\n"
+                "}\n"
+                "\n"
+                "func SortedKeys(adapterAliases map[string]bool) []string {\n"
+                "\tout := make([]string, 0, len(adapterAliases))\n"
+                "\tfor k := range adapterAliases {\n"
+                "\t\tout = append(out, k)\n"
+                "\t}\n"
+                "\tsort.Strings(out)\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func EncodeChecksum(ts int64) []int64 {\n"
+                "\treturn []int64{\n"
+                "\t\tint64(byte(ts >> 40)),\n"
+                "\t\tint64(byte(ts >> 32)),\n"
+                "\t\tint64(rune(ts % 256)),\n"
+                "\t}\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:comma_group", "app:encode_checksum", "app:sorted_keys"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:comma_group", "app:encode_checksum", "app:sorted_keys"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
