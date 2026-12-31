@@ -13639,34 +13639,50 @@ class GoParser:
             self.accept(";")
             return ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr)
         if self.accept("var"):
-            kind, name = self.next()
+            kind, first = self.next()
             if kind != "id":
                 raise UnsupportedDraft("bad Go var declaration")
+            names = [first]
+            while self.accept(","):
+                extra_kind, extra_name = self.next()
+                if extra_kind != "id":
+                    raise UnsupportedDraft("bad Go var declaration")
+                names.append(extra_name)
             type_text = self.type_string_until({"=", ";", "}"})
+            init_exprs = []
             if self.accept("="):
-                expr = self.expression()
-            elif type_text == "string":
-                expr = ast.Constant(value="")
-            elif type_text == "bool":
-                expr = ast.Constant(value=False)
-            elif type_text in ("int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune"):
-                expr = ast.Constant(value=0)
-            elif type_text in ("float32", "float64"):
-                expr = ast.Constant(value=0.0)
-            elif type_text == "strings.Builder":
-                self.builder_vars.add(name)
-                expr = ast.Call(func=ast.Name(id="__go_builder_init", ctx=ast.Load()), args=[], keywords=[])
-            elif type_text.startswith("[]") or type_text.startswith("map["):
-                btype = go_blood_type(type_text)
-                if not btype:
+                init_exprs.append(self.expression())
+                while self.accept(","):
+                    init_exprs.append(self.expression())
+            if len(names) > 1 and init_exprs and len(init_exprs) != len(names):
+                raise UnsupportedDraft("unsupported Go var declaration")
+            if len(init_exprs) == len(names) and len(names) > 1:
+                self.accept(";")
+                return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=val) for nm, val in zip(names, init_exprs)]
+            expr = init_exprs[0] if init_exprs else None
+            if expr is None:
+                if type_text == "string":
+                    expr = ast.Constant(value="")
+                elif type_text == "bool":
+                    expr = ast.Constant(value=False)
+                elif type_text in ("int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune"):
+                    expr = ast.Constant(value=0)
+                elif type_text in ("float32", "float64"):
+                    expr = ast.Constant(value=0.0)
+                elif type_text == "strings.Builder":
+                    for nm in names:
+                        self.builder_vars.add(nm)
+                    expr = ast.Call(func=ast.Name(id="__go_builder_init", ctx=ast.Load()), args=[], keywords=[])
+                elif type_text.startswith("[]") or type_text.startswith("map["):
+                    btype = go_blood_type(type_text)
+                    if not btype:
+                        raise UnsupportedDraft("unsupported Go var type")
+                    synthetic = "__go_make_map" if btype.startswith("map<str, ") else "__go_make_vec"
+                    expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+                else:
                     raise UnsupportedDraft("unsupported Go var type")
-                synthetic = "__go_make_map" if btype.startswith("map<str, ") else "__go_make_vec"
-                expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
-            else:
-                raise UnsupportedDraft("unsupported Go var type")
             self.accept(";")
-            target = self.param_map.get(name, name)
-            return ast.Assign(targets=[ast.Name(id=target, ctx=ast.Store())], value=expr)
+            return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=expr) for nm in names]
         kind, peeked = self.peek()
         if kind == "id" and peeked in self.builder_vars:
             save = self.i
@@ -14096,6 +14112,12 @@ class GoParser:
                     return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "Atoi" and len(args) == 1:
                     return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "ParseInt" and len(args) == 3:
+                    base, bits = args[1], args[2]
+                    base_ok = isinstance(base, ast.Constant) and isinstance(base.value, int) and not isinstance(base.value, bool) and base.value == 10
+                    bits_ok = isinstance(bits, ast.Constant) and isinstance(bits.value, int) and not isinstance(bits.value, bool) and bits.value in (0, 64)
+                    if base_ok and bits_ok:
+                        return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
