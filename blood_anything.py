@@ -10497,6 +10497,19 @@ class PyTranslator:
             return f"-{node.operand.value}.0"
         return f"({code}.to_f64())"
 
+    def coerce_return_constant(self, node, code, btype):
+        if btype == "i64" and self.ret == "f64":
+            value = None
+            if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+                value = node.value
+            elif (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
+                    and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, int)
+                    and not isinstance(node.operand.value, bool)):
+                value = -node.operand.value
+            if value is not None:
+                return blood_literal(float(value)), "f64"
+        return code, btype
+
     def return_value(self, node, code, btype):
         if isinstance(node, ast.Name) and node.id in self.params and (btype == "str" or btype.startswith(("list<", "map<"))):
             return f"{code}.clone()"
@@ -10840,6 +10853,93 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_div" and len(node.args) == 2 and not node.keywords:
+                left, lt = self.expr(node.args[0])
+                right, rt = self.expr(node.args[1])
+                if lt == "i64" and rt == "i64":
+                    return f"({left} / {right})", "i64"
+                if lt in ("i64", "f64") and rt in ("i64", "f64"):
+                    l = f"({left}.to_f64())" if lt == "i64" else left
+                    r = f"({right}.to_f64())" if rt == "i64" else right
+                    return f"({l} / {r})", "f64"
+                raise UnsupportedDraft("unsupported division")
+            if name == "__go_index_byte" and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                c_code, c_type = self.expr(node.args[1])
+                if s_type != "str" or c_type != "i64":
+                    raise UnsupportedDraft("strings.IndexByte needs str and integer arguments")
+                return (
+                    f"({{ let go_ib_s: str = ({s_code}).clone(); let go_ib_c: i64 = {c_code}; "
+                    "let go_ib_res: i64 = -1; let go_ib_i: u64 = 0u64; "
+                    "while go_ib_i < go_ib_s.len() { if go_ib_s.byte(go_ib_i).to_i64() == go_ib_c { go_ib_res = go_ib_i.to_i64(); break }; go_ib_i = go_ib_i + 1u64 }; go_ib_res })",
+                    "i64",
+                )
+            if name == "__go_slices_index" and len(node.args) == 2 and not node.keywords:
+                seq_code, seq_type = self.expr(node.args[0])
+                elem_code, elem_type = self.expr(node.args[1])
+                if not (isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">")):
+                    raise UnsupportedDraft("slices.Index needs a list")
+                inner = seq_type[5:-1]
+                if elem_type != inner or inner not in ("i64", "f64", "bool", "str"):
+                    raise UnsupportedDraft("slices.Index element type")
+                elem_suffix = ".clone()" if inner == "str" else ""
+                lines = [
+                    "{",
+                    f"    let go_si_xs: {blood_type(seq_type)} = ({seq_code}).clone()",
+                    f"    let go_si_v: {blood_type(inner)} = ({elem_code}){elem_suffix}",
+                    "    let go_si_res: i64 = -1",
+                    "    let go_si_i: i64 = 0",
+                    "    while go_si_i < go_si_xs.len().to_i64() {",
+                    f"        if go_si_xs[go_si_i.to_u64()]{elem_suffix} == go_si_v {{ go_si_res = go_si_i; break }}",
+                    "        go_si_i = go_si_i + 1",
+                    "    }",
+                    "    go_si_res",
+                    "}",
+                ]
+                return "(" + "\n".join(lines) + ")", "i64"
+            if name == "__go_replace_one" and len(node.args) == 3 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                o_code, o_type = self.expr(node.args[1])
+                n_code, n_type = self.expr(node.args[2])
+                if s_type != "str" or o_type != "str" or n_type != "str":
+                    raise UnsupportedDraft("strings.Replace needs str arguments")
+                lines = [
+                    "{",
+                    f"    let go_ro_s: str = ({s_code}).clone()",
+                    f"    let go_ro_old: str = ({o_code}).clone()",
+                    f"    let go_ro_new: str = ({n_code}).clone()",
+                    "    if go_ro_old.len() == 0u64 {",
+                    '        "${go_ro_new}${go_ro_s}"',
+                    "    } else if std.text.contains(go_ro_s, go_ro_old) {",
+                    "        let go_ro_i: u64 = std.text.find(go_ro_s, go_ro_old) ?? 0u64",
+                    '        "${go_ro_s[0u64..go_ro_i].clone()}${go_ro_new}${go_ro_s[(go_ro_i + go_ro_old.len())..go_ro_s.len()].clone()}"',
+                    "    } else { go_ro_s }",
+                    "}",
+                ]
+                return "(" + "\n".join(lines) + ")", "str"
+            if name == "__go_split_after" and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                sep_code, sep_type = self.expr(node.args[1])
+                if s_type != "str" or sep_type != "str":
+                    raise UnsupportedDraft("strings.SplitAfter needs str arguments")
+                lines = [
+                    "{",
+                    f"    let go_sa_s: str = ({s_code}).clone()",
+                    f"    let go_sa_sep: str = ({sep_code}).clone()",
+                    "    let go_sa_out = Vec.new<str>()",
+                    "    let go_sa_rest: str = go_sa_s.clone()",
+                    '    if go_sa_s.len() == 0u64 { go_sa_out.push("") }',
+                    "    while std.text.contains(go_sa_rest, go_sa_sep) {",
+                    "        let go_sa_i: u64 = std.text.find(go_sa_rest, go_sa_sep) ?? 0u64",
+                    "        let go_sa_cut: u64 = go_sa_i + go_sa_sep.len()",
+                    "        go_sa_out.push(go_sa_rest[0u64..go_sa_cut].clone())",
+                    "        go_sa_rest = go_sa_rest[go_sa_cut..go_sa_rest.len()].clone()",
+                    "    }",
+                    "    if go_sa_rest.len() > 0u64 { go_sa_out.push(go_sa_rest.clone()) }",
+                    "    go_sa_out",
+                    "}",
+                ]
+                return "(" + "\n".join(lines) + ")", "list<str>"
             if name == "__go_index2" and len(node.args) == 2 and not node.keywords:
                 base_code, base_type = self.expr(node.args[0])
                 if not (isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">")):
@@ -11808,6 +11908,7 @@ class PyTranslator:
                 continue
             if isinstance(stmt, ast.Return) and stmt.value is not None:
                 code, btype = self.expr(stmt.value)
+                code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(f"return {self.return_value(stmt.value, code, btype)}")
@@ -12422,6 +12523,7 @@ class PyTranslator:
                             lines.append(("expr", total_var))
                             return lines
                 code, btype = self.expr(stmt.value)
+                code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(("expr", self.return_value(stmt.value, code, btype)))
@@ -13513,6 +13615,20 @@ class GoParser:
             self.accept(";")
             return ast.Continue()
         if self.accept("const"):
+            if self.accept("("):
+                consts = []
+                while not self.accept(")"):
+                    kind, name = self.next()
+                    if kind != "id":
+                        raise UnsupportedDraft("bad Go const declaration")
+                    self.type_string_until({"=", ";", "}"})
+                    if not self.accept("="):
+                        raise UnsupportedDraft("unsupported Go const declaration")
+                    expr = self.expression()
+                    self.accept(";")
+                    consts.append(ast.Assign(targets=[ast.Name(id=self.param_map.get(name, name), ctx=ast.Store())], value=expr))
+                self.accept(";")
+                return consts
             kind, name = self.next()
             if kind != "id":
                 raise UnsupportedDraft("bad Go const declaration")
@@ -13665,7 +13781,7 @@ class GoParser:
             if self.accept("*"):
                 left = ast.BinOp(left=left, op=ast.Mult(), right=self.unary())
             elif self.accept("/"):
-                left = ast.BinOp(left=left, op=ast.Div(), right=self.unary())
+                left = ast.Call(func=ast.Name(id="__go_div", ctx=ast.Load()), args=[left, self.unary()], keywords=[])
             elif self.accept("%"):
                 left = ast.BinOp(left=left, op=ast.Mod(), right=self.unary())
             elif self.accept("<<"):
@@ -14021,8 +14137,10 @@ class GoParser:
                     return ast.Call(func=ast.Attribute(value=args[0], attr=binary[name], ctx=ast.Load()), args=[args[1]], keywords=[])
                 if name == "ReplaceAll" and len(args) == 3:
                     return ast.Call(func=ast.Attribute(value=args[0], attr="replace", ctx=ast.Load()), args=[args[1], args[2]], keywords=[])
-                if name == "IndexByte" and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, int) and not isinstance(args[1].value, bool) and 0 <= args[1].value < 128:
-                    return ast.Call(func=ast.Attribute(value=args[0], attr="find", ctx=ast.Load()), args=[ast.Constant(value=chr(args[1].value))], keywords=[])
+                if name == "IndexByte" and len(args) == 2:
+                    return ast.Call(func=ast.Name(id="__go_index_byte", ctx=ast.Load()), args=args, keywords=[])
+                if name == "SplitAfter" and len(args) == 2 and isinstance(args[1], ast.Constant) and isinstance(args[1].value, str) and len(args[1].value) > 0:
+                    return ast.Call(func=ast.Name(id="__go_split_after", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("Cut", "CutPrefix", "CutSuffix", "CutLast") and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_" + name.lower(), ctx=ast.Load()), args=args, keywords=[])
                 if name == "IndexAny" and len(args) == 2:
@@ -14037,6 +14155,9 @@ class GoParser:
                     )
                     if negative_one:
                         return ast.Call(func=ast.Attribute(value=args[0], attr="replace", ctx=ast.Load()), args=[args[1], args[2]], keywords=[])
+                    positive_one = isinstance(count, ast.Constant) and isinstance(count.value, int) and not isinstance(count.value, bool) and count.value == 1
+                    if positive_one:
+                        return ast.Call(func=ast.Name(id="__go_replace_one", ctx=ast.Load()), args=[args[0], args[1], args[2]], keywords=[])
                 if name == "ContainsAny" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
@@ -14054,6 +14175,10 @@ class GoParser:
                     args = self.args()
                     if len(args) == 2:
                         return ast.Call(func=ast.Attribute(value=args[0], attr="contains", ctx=ast.Load()), args=[args[1]], keywords=[])
+                if name == "Index" and self.peek()[1] == "(":
+                    args = self.args()
+                    if len(args) == 2:
+                        return ast.Call(func=ast.Name(id="__go_slices_index", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("Sort", "Clone") and self.peek()[1] == "(":
                     args = self.args()
                     if len(args) == 1:
