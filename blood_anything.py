@@ -5940,16 +5940,28 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_typ
         entries.append({"key": file_unit["key"], "path": str((project / file_unit["file"]).resolve()), "extra": extra, "only": only_names, "typeHints": ts_type_hints(project, file_unit), "argTypes": types_map})
     if not entries:
         return {}, {}
+    results = {}
     with tempfile.TemporaryDirectory() as tmp:
         harness = Path(tmp) / "record.mjs"
         write_text(harness, js_record_script())
-        config_path = Path(tmp) / "config.json"
-        write_text(config_path, json.dumps({"entries": entries, "samples": samples}))
-        completed = run_command([node, str(harness), str(config_path)], project, timeout)
-    if completed.returncode != 0:
-        sys.stderr.write(completed.stdout + completed.stderr)
-        raise SystemExit(f"node recorder failed with exit code {completed.returncode}")
-    results = json.loads(completed.stdout)
+        for entry in entries:
+            config_path = Path(tmp) / "config.json"
+            write_text(config_path, json.dumps({"entries": [entry], "samples": samples}))
+            try:
+                completed = subprocess.run([node, str(harness), str(config_path)], cwd=project, capture_output=True, text=True, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                results[entry["key"]] = {"error": f"recorder timed out after {timeout}s"}
+                continue
+            if completed.returncode != 0:
+                results[entry["key"]] = {"error": f"recorder exited with code {completed.returncode}"}
+                continue
+            try:
+                data = json.loads(completed.stdout)
+            except json.JSONDecodeError:
+                results[entry["key"]] = {"error": "recorder output unreadable"}
+                continue
+            if isinstance(data, dict):
+                results.update(data)
     reasons = {}
     infos = {}
     for file_unit in files:
