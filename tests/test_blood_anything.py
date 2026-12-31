@@ -7820,6 +7820,57 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:auto_family", "app:escape_like", "app:html_unescape", "app:normalise_kind"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_strings_map_simple_callbacks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"strings\"\n"
+                "\n"
+                "func SanitizedFileName(name string) string {\n"
+                "\treturn strings.Map(func(r rune) rune {\n"
+                "\t\tif r == '\"' || r == '\\r' || r == '\\n' {\n"
+                "\t\t\treturn '_'\n"
+                "\t\t}\n"
+                "\t\treturn r\n"
+                "\t}, name)\n"
+                "}\n"
+                "\n"
+                "func DecodedLen(b64 string) int {\n"
+                "\tif b64 == \"\" {\n"
+                "\t\treturn 0\n"
+                "\t}\n"
+                "\tcompact := strings.Map(func(r rune) rune {\n"
+                "\t\tif r == ' ' || r == '\\t' || r == '\\n' || r == '\\r' {\n"
+                "\t\t\treturn -1\n"
+                "\t\t}\n"
+                "\t\treturn r\n"
+                "\t}, b64)\n"
+                "\treturn len(compact) * 3 / 4\n"
+                "}\n"
+                "\n"
+                "func DigitsOnly(s string) string {\n"
+                "\treturn strings.Map(func(r rune) rune {\n"
+                "\t\tswitch {\n"
+                "\t\tcase r >= '0' && r <= '9':\n"
+                "\t\t\treturn r\n"
+                "\t\t}\n"
+                "\t\treturn -1\n"
+                "\t}, s)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:decoded_len", "app:digits_only", "app:sanitized_file_name"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:decoded_len", "app:digits_only", "app:sanitized_file_name"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
