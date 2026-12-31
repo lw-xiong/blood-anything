@@ -7396,6 +7396,29 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:bits", "app:build", "app:countdown", "app:digits", "app:first", "app:var_zero"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_strings_cut_index_byte_and_multiline_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"strings\"\n\n"
+                "func KeyValue(s string) string {\n\t_, v, ok := strings.Cut(s, \"=\")\n\tif !ok {\n\t\treturn s\n\t}\n\treturn v\n}\n\n"
+                "func TrimHash(s string) string {\n\tif rest, ok := strings.CutPrefix(s, \"#\"); ok {\n\t\treturn rest\n\t}\n\treturn s\n}\n\n"
+                "func DropExe(s string) string {\n\tif base, ok := strings.CutSuffix(s, \".exe\"); ok {\n\t\treturn base\n\t}\n\treturn s\n}\n\n"
+                "func SlashPos(s string) int64 {\n\treturn int64(strings.IndexByte(s, '/'))\n}\n\n"
+                "func Kind(mode string) string {\n\tswitch mode {\n\tcase \"a\", \"b\",\n\t\t\"c\", \"d\":\n\t\treturn \"ab\"\n\tdefault:\n\t\treturn \"z\"\n\t}\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:drop_exe", "app:key_value", "app:kind", "app:slash_pos", "app:trim_hash"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:drop_exe", "app:key_value", "app:kind", "app:slash_pos", "app:trim_hash"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
