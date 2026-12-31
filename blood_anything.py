@@ -13712,7 +13712,10 @@ def draft_unit(project, info):
             return None, error.reason
         return code, None
     if backend == "js":
-        source_params, body = find_js_function(project, info)
+        try:
+            source_params, body = find_js_function(project, info)
+        except UnsupportedDraft as error:
+            return None, error.reason
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
@@ -13728,7 +13731,10 @@ def draft_unit(project, info):
             return None, error.reason
         return code, None
     if backend in ("adapter", "go") and str(info.get("file", "")).endswith(".go"):
-        source_params, body = find_go_function(project, info)
+        try:
+            source_params, body = find_go_function(project, info)
+        except UnsupportedDraft as error:
+            return None, error.reason
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
@@ -13744,7 +13750,10 @@ def draft_unit(project, info):
             return None, error.reason
         return code, None
     if backend in ("adapter", "c", "cpp", "java") and str(info.get("file", "")).endswith((".c", ".cpp", ".cc", ".cxx", ".java")):
-        source_params, body = find_c_function(project, info)
+        try:
+            source_params, body = find_c_function(project, info)
+        except UnsupportedDraft as error:
+            return None, error.reason
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
