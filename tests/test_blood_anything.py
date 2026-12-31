@@ -7486,6 +7486,46 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:last_dot", "app:last_slash", "app:suffix", "app:wrap"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_strconv_atoi_and_tail_if_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"strconv\"\n\t\"strings\"\n)\n\n"
+                "func ParsePositive(raw string, fallback int) int {\n\tif n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {\n\t\treturn n\n\t}\n\treturn fallback\n}\n\n"
+                "func ParseOrDefault(v string, fallback int) int {\n\tn, err := strconv.Atoi(v)\n\tif err != nil {\n\t\treturn fallback\n\t}\n\treturn n\n}\n\n"
+                "func SumArgs(a string, b string) int {\n\tx, errA := strconv.Atoi(a)\n\ty, errB := strconv.Atoi(b)\n\tif errA != nil || errB != nil {\n\t\treturn 0\n\t}\n\treturn x + y\n}\n\n"
+                "func Strip(raw string) string {\n\ttrimmed := strings.TrimSpace(raw)\n\tif trimmed == \"\" {\n\t\treturn \"\"\n\t}\n\tif strings.HasPrefix(trimmed, \"bearer \") {\n\t\tt := strings.TrimSpace(trimmed[len(\"bearer \"):])\n\t\tif t == \"\" {\n\t\t\treturn trimmed\n\t\t}\n\t\treturn t\n\t}\n\treturn trimmed\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:parse_or_default", "app:parse_positive", "app:strip", "app:sum_args"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:parse_or_default", "app:parse_positive", "app:strip", "app:sum_args"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+    def test_go_draft_list_index_assign_and_contains_any(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\nimport \"strings\"\n\n"
+                "func PrefixCols(alias string, cols string) string {\n\tparts := strings.Split(cols, \", \")\n\tfor i, c := range parts {\n\t\tparts[i] = alias + \".\" + c\n\t}\n\treturn strings.Join(parts, \", \")\n}\n\n"
+                "func HasAny(s string, chars string) bool {\n\treturn strings.ContainsAny(s, chars)\n}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:has_any", "app:prefix_cols"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:has_any", "app:prefix_cols"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
