@@ -2527,17 +2527,23 @@ def record_bash_units(project, extra, timeout=60, only=None, samples=True):
                 continue
             seen.add(marker)
             script = f"source {shlex.quote(str((project / unit['file']).resolve()))}\n{shlex.quote(unit['func'])}" + "".join(" " + shlex.quote(arg) for arg in args) + "\n"
+            proc = subprocess.Popen([bash, "-c", script], cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
             try:
-                completed = subprocess.run([bash, "-c", script], cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
+                stdout, stderr = proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
                 skipped += 1
                 continue
-            if completed.returncode != 0:
-                detail = completed.stderr.strip().splitlines()
-                message = "exit " + str(completed.returncode) + (": " + detail[-1][:160] if detail else "")
+            if proc.returncode != 0:
+                detail = stderr.strip().splitlines()
+                message = "exit " + str(proc.returncode) + (": " + detail[-1][:160] if detail else "")
                 errors.append({"args": list(args), "error": message})
                 continue
-            result = completed.stdout.rstrip("\n")
+            result = stdout.rstrip("\n")
             if not safe_str(result):
                 skipped += 1
                 continue
