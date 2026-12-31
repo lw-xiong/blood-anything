@@ -1828,7 +1828,9 @@ def record_ruby_units(project, extra, timeout=60, only=None, samples=True):
             explicit_types = {rt for rt in return_types if rt not in unknown_types}
             if len(explicit_types) == 1:
                 concrete = next(iter(explicit_types))
-                if all(rt in unknown_types or rt == concrete for rt in return_types):
+                if all(rt in unknown_types or rt == concrete for rt in return_types) and all(
+                    concrete.startswith(rt.split("<", 1)[0] + "<") for rt in return_types if rt in unknown_types
+                ):
                     for record in records:
                         if record["result_type"] in unknown_types:
                             record["result_type"] = concrete
@@ -2885,7 +2887,9 @@ end
             explicit_types = {rt for rt in return_types if rt not in unknown_types}
             if len(explicit_types) == 1:
                 concrete = next(iter(explicit_types))
-                if all(rt in unknown_types or rt == concrete for rt in return_types):
+                if all(rt in unknown_types or rt == concrete for rt in return_types) and all(
+                    concrete.startswith(rt.split("<", 1)[0] + "<") for rt in return_types if rt in unknown_types
+                ):
                     for record in records:
                         if record["result_type"] in unknown_types:
                             record["result_type"] = concrete
@@ -6046,7 +6050,9 @@ def record_js_units(project, extra, timeout=60, only=None, samples=True, arg_typ
             explicit_types = {rt for rt in return_types if rt not in unknown_types}
             if len(explicit_types) == 1:
                 concrete = next(iter(explicit_types))
-                if all(rt in unknown_types or rt == concrete for rt in return_types):
+                if all(rt in unknown_types or rt == concrete for rt in return_types) and all(
+                    concrete.startswith(rt.split("<", 1)[0] + "<") for rt in return_types if rt in unknown_types
+                ):
                     for record in records:
                         if record["result_type"] in unknown_types:
                             record["result_type"] = concrete
