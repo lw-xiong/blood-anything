@@ -1097,6 +1097,27 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "LoadLocation" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("LoadLocation needs str")
+                self.needs.add("std.sys.Fs")
+                pfx = self.fresh("go_lz")
+                nm, ok, path, _st = pfx+"_name", pfx+"_ok", pfx+"_path", pfx+"_st"
+                return (
+                    f"({{ let {nm}: str = ({ac}).clone()\n"
+                    f"    let {ok}: bool = false\n"
+                    f"    if {nm} == \"\" || {nm} == \"UTC\" || {nm} == \"Local\" {{ {ok} = true }}\n"
+                    f"    else {{\n"
+                    f"        if !std.text.starts_with({nm}, \"/\") && !std.text.contains({nm}, \"..\") && !std.text.contains({nm}, \"\\\\\") {{\n"
+                    f"            let {path}: str = std.path.join_in(std.path.PathFlavor.Posix, \"/usr/share/zoneinfo\", {nm})\n"
+                    f"            {ok} = try {{ let {_st} = std.sys.Fs.stat({path})?; true }} catch {{ std.sys.IoError {{ .. }} => false }}\n"
+                    f"        }}\n"
+                    f"    }}\n"
+                    f"    (0i64, {ok})\n"
+                    f"}})",
+                    "tuple<i64, bool>",
+                )
             if name == "__go_inline_closure" and hasattr(node, "go_closure"):
                 return self.inline_closure_expr(node)
             if name == "__go_typed_list" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
