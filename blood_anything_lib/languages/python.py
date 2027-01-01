@@ -3600,7 +3600,7 @@ class PyTranslator:
                     key_code, key_type = self.expr(target.slice)
                     if key_type != "i64":
                         raise UnsupportedDraft("index target must be i64")
-                    lines.append(f"{target.value.id}[{key_code}] = {keep}")
+                    lines.append(f"{target.value.id}[({key_code}).to_u64()] = {keep}")
                     continue
                 if target.id == "_":
                     continue
