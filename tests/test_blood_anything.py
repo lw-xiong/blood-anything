@@ -671,7 +671,7 @@ pub fn {fn}(x: i64) -> i64 fails {{ PortError }} {{
             project = Path(tmp)
             (project / "app.py").write_text(
                 "def add(a: int, b: int) -> int:\n    return a + b\n\n"
-                "def slow(x: int) -> int:\n    total = 0\n    for _ in range(30000):\n        total += x\n    return x * 3\n"
+                "def slow(x: int) -> int:\n    total = 0\n    for _ in range(300000):\n        total += x\n    return x * 3\n"
             )
             (project / "run.py").write_text("import app\nprint(app.slow(2))\n")
             buf = io.StringIO()
