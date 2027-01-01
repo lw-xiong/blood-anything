@@ -67,7 +67,7 @@ jobs:
           tar -xzf "$archive" -C "$HOME/.local/blood"
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"
       - name: Compile check
-        run: python -m compileall -q blood_anything.py tests
+        run: python -m compileall -q blood_anything.py blood_anything_lib tests
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Selftest

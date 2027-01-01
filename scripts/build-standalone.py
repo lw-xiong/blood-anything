@@ -19,6 +19,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         shutil.copy2(ROOT / "blood_anything.py", stage / "__main__.py")
+        shutil.copytree(ROOT / "blood_anything_lib", stage / "blood_anything_lib")
         zipapp.create_archive(stage, target, interpreter="/usr/bin/env python3", compressed=True)
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(target)

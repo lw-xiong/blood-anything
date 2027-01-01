@@ -1,0 +1,327 @@
+"""Generated module: languages.go_const (split from blood_anything.py)."""
+import ast
+import re
+from blood_anything_lib.languages.go import (tokenize_go)
+from blood_anything_lib.languages.go_types import (strip_go_line_comment)
+
+
+def go_const_literal(raw):
+    raw = raw.strip().rstrip(",")
+    if raw in ("true", "false"):
+        return raw == "true"
+    if raw.startswith("`") and raw.endswith("`") and len(raw) >= 2:
+        return raw[1:-1]
+    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
+        try:
+            return ast.literal_eval(raw)
+        except (SyntaxError, ValueError):
+            return None
+    try:
+        return int(raw, 0)
+    except ValueError:
+        pass
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def go_balance_delta(text):
+    depth = 0
+    quote = None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if quote == "`":
+                if ch == "`":
+                    quote = None
+            elif ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        else:
+            if ch in ('"', "`"):
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+        i += 1
+    return depth
+
+
+def go_gather_expr(lines, index, first):
+    parts = [first]
+    depth = go_balance_delta(first)
+    while True:
+        joined = " ".join(part.strip() for part in parts).strip()
+        if depth <= 0 and not joined.endswith(("+", "-", "*", "/")):
+            return joined, index + 1
+        index += 1
+        if index >= len(lines):
+            return joined, index
+        nxt = strip_go_line_comment(lines[index]).strip()
+        if not nxt:
+            continue
+        depth += go_balance_delta(nxt)
+        parts.append(nxt)
+
+
+def go_decl_candidates(text):
+    lines = text.splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        raw = strip_go_line_comment(lines[i]).strip()
+        if not raw:
+            i += 1
+            continue
+        if re.match(r"^(?:const|var)\s*\($", raw):
+            i += 1
+            while i < len(lines):
+                s = strip_go_line_comment(lines[i]).strip()
+                if not s:
+                    i += 1
+                    continue
+                if s.startswith(")"):
+                    i += 1
+                    break
+                match = re.match(r"^([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", s)
+                if match:
+                    expr, i = go_gather_expr(lines, i, match.group(2))
+                    out.append((match.group(1), expr))
+                else:
+                    i += 1
+            continue
+        match = re.match(r"^(?:const|var)\s+([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", raw)
+        if match:
+            expr, i = go_gather_expr(lines, i, match.group(2))
+            out.append((match.group(1), expr))
+            continue
+        i += 1
+    return out
+
+
+class GoConstEval:
+    def __init__(self, tokens, env):
+        self.tokens = tokens
+        self.i = 0
+        self.env = env
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def next(self):
+        token = self.peek()
+        if token[0] is None:
+            raise ValueError("unexpected end")
+        self.i += 1
+        return token
+
+    def accept(self, kind, text):
+        token = self.peek()
+        if token == (kind, text):
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, kind, text):
+        if not self.accept(kind, text):
+            raise ValueError("expected " + text)
+
+    def add(self):
+        left = self.term()
+        while True:
+            token = self.peek()
+            if token not in (("op", "+"), ("op", "-"), ("op", "|"), ("op", "^")):
+                return left
+            self.i += 1
+            right = self.term()
+            if token[1] == "+" and isinstance(left, str) and isinstance(right, str):
+                left = left + right
+                continue
+            if (isinstance(left, (int, float)) and isinstance(right, (int, float))
+                    and not isinstance(left, bool) and not isinstance(right, bool)):
+                if token[1] == "+":
+                    left = left + right
+                elif token[1] == "-":
+                    left = left - right
+                else:
+                    if not (isinstance(left, int) and isinstance(right, int)):
+                        raise ValueError("bitwise needs ints")
+                    left = (left | right) if token[1] == "|" else (left ^ right)
+                continue
+            raise ValueError("bad concat")
+
+    def term(self):
+        left = self.unary()
+        while True:
+            token = self.peek()
+            if token not in (("op", "*"), ("op", "/"), ("op", "%"), ("op", "<<"), ("op", ">>"), ("op", "&")):
+                return left
+            self.i += 1
+            right = self.unary()
+            if not (isinstance(left, (int, float)) and isinstance(right, (int, float))
+                    and not isinstance(left, bool) and not isinstance(right, bool)):
+                raise ValueError("bad arithmetic")
+            if token[1] == "*":
+                left = left * right
+            elif token[1] == "/":
+                if right == 0:
+                    raise ValueError("divide by zero")
+                if isinstance(left, int) and isinstance(right, int):
+                    left = (abs(left) // abs(right)) * (1 if (left >= 0) == (right >= 0) else -1)
+                else:
+                    left = left / right
+            elif token[1] == "%":
+                if not (isinstance(left, int) and isinstance(right, int)) or right == 0:
+                    raise ValueError("bad modulo")
+                left = left - (abs(left) // abs(right)) * abs(right) * (1 if (left >= 0) == (right >= 0) else -1)
+            else:
+                if not (isinstance(left, int) and isinstance(right, int)) or right < 0:
+                    raise ValueError("bad shift/bitand")
+                if token[1] == "<<":
+                    left = left << right
+                elif token[1] == ">>":
+                    left = left >> right
+                else:
+                    left = left & right
+
+    def unary(self):
+        if self.accept("op", "-"):
+            value = self.unary()
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return -value
+            raise ValueError("bad negation")
+        if self.accept("op", "+"):
+            return self.unary()
+        return self.atom()
+
+    def atom(self):
+        kind, text = self.next()
+        if kind == "str":
+            if text.startswith("`"):
+                return text[1:-1]
+            return ast.literal_eval(text)
+        if kind == "num":
+            cleaned = text.replace("_", "")
+            try:
+                if re.search(r"[.eEpP]", cleaned):
+                    return float(cleaned)
+                return int(cleaned, 0)
+            except ValueError:
+                return float(cleaned)
+        if kind == "id" and text != "map":
+            if text == "true":
+                return True
+            if text == "false":
+                return False
+            if text in self.env:
+                return self.env[text]
+            raise ValueError("unknown " + text)
+        if kind == "op" and text == "[":
+            if self.accept("op", "]"):
+                pass
+            elif self.accept("op", "..."):
+                self.expect("op", "]")
+            elif self.accept("op", "."):
+                self.expect("op", ".")
+                self.expect("op", ".")
+                self.expect("op", "]")
+            else:
+                while self.peek()[0] == "num":
+                    self.next()
+                self.expect("op", "]")
+            tkind, tname = self.next()
+            if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64", "byte", "uint8", "rune"):
+                raise ValueError("bad slice type")
+            if self.peek() == ("op", "("):
+                self.next()
+                value = self.add()
+                self.expect("op", ")")
+                if tname in ("byte", "uint8") and isinstance(value, str):
+                    return value.encode("utf-8")
+                if tname in ("byte", "uint8", "int", "int64", "rune") and isinstance(value, int):
+                    return value
+                raise ValueError("bad slice conversion")
+            self.expect("op", "{")
+            items = []
+            while not self.accept("op", "}"):
+                item = self.add()
+                if tname in ("byte", "uint8"):
+                    if not isinstance(item, int) or isinstance(item, bool):
+                        raise ValueError("bad byte element")
+                elif isinstance(item, (list, dict)) or isinstance(item, bool) and tname not in ("bool",):
+                    if not (tname == "bool" and isinstance(item, bool)):
+                        raise ValueError("nested slice element")
+                items.append(item)
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return items
+        if kind == "id" and text == "map":
+            self.expect("op", "[")
+            kkind, kname = self.next()
+            if kkind != "id" or kname != "string":
+                raise ValueError("map key type")
+            self.expect("op", "]")
+            vkind, vname = self.next()
+            if vkind != "id" or vname not in ("string", "bool", "int", "int64", "float64"):
+                raise ValueError("map value type")
+            self.expect("op", "{")
+            out = {}
+            while not self.accept("op", "}"):
+                key = self.atom()
+                if not isinstance(key, str):
+                    raise ValueError("map key")
+                self.expect("op", ":")
+                value = self.add()
+                if isinstance(value, (list, dict)):
+                    raise ValueError("nested map value")
+                out[key] = value
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return out
+        raise ValueError("bad atom")
+
+
+def go_const_eval(expr, env):
+    try:
+        tokens = tokenize_go(expr)
+    except Exception:
+        return None
+    if not tokens:
+        return None
+    parser = GoConstEval(tokens, env)
+    try:
+        value = parser.add()
+        if parser.i != len(tokens):
+            return None
+        if isinstance(value, list) and not value:
+            return None
+        if isinstance(value, dict) and not value:
+            return None
+        return value
+    except Exception:
+        return None
+
+
+def go_source_constants(text, base=None):
+    env = dict(base or {})
+    decls = go_decl_candidates(text)
+    for _pass in range(4):
+        changed = False
+        for name, expr in decls:
+            if name in env:
+                continue
+            value = go_const_eval(expr, env)
+            if value is not None:
+                env[name] = value
+                changed = True
+        if not changed:
+            break
+    return env

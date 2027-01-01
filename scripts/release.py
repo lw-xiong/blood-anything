@@ -32,7 +32,7 @@ def main(argv):
         return fail(f"invalid version: {version}")
     push = "--push" in argv
     dry = "--dry-run" in argv
-    source = ROOT / "blood_anything.py"
+    source = ROOT / "blood_anything_lib" / "config.py"
     current = re.search(r'__version__ = "([^"]+)"', source.read_text()).group(1)
     if dry:
         print(f"would bump {current} -> {version}")

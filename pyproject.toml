@@ -28,6 +28,13 @@ blood-anything = "blood_anything:main"
 
 [tool.setuptools]
 py-modules = ["blood_anything"]
+packages = [
+  "blood_anything_lib",
+  "blood_anything_lib.languages",
+  "blood_anything_lib.recorders",
+  "blood_anything_lib.gate",
+  "blood_anything_lib.commands",
+]
 
 [build-system]
 requires = ["setuptools>=61"]
