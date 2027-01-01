@@ -8028,6 +8028,113 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:comma_group", "app:encode_checksum", "app:sorted_keys"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_closures_sort_funcs_crypto_url_path_and_early_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"crypto/hmac\"\n"
+                "\t\"crypto/sha256\"\n"
+                "\t\"crypto/subtle\"\n"
+                "\t\"encoding/base64\"\n"
+                "\t\"net/url\"\n"
+                "\t\"path/filepath\"\n"
+                "\t\"sort\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func LogLabel(s string) string {\n"
+                "\treturn strings.Join(strings.FieldsFunc(s, func(r rune) bool {\n"
+                "\t\treturn r == '\\n' || r == '\\r' || r == '\\t'\n"
+                "\t}), \" \")\n"
+                "}\n"
+                "\n"
+                "func HasToken(m, token string) bool {\n"
+                "\treturn strings.ContainsFunc(m, func(r rune) bool { return r == '/' })\n"
+                "}\n"
+                "\n"
+                "func SortByLen(xs []string) []string {\n"
+                "\tout := append([]string{}, xs...)\n"
+                "\tsort.SliceStable(out, func(i, j int) bool {\n"
+                "\t\treturn len(out[i]) < len(out[j])\n"
+                "\t})\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func SortDesc(xs []int64) []int64 {\n"
+                "\tout := append([]int64{}, xs...)\n"
+                "\tsort.Slice(out, func(i, j int) bool { return out[i] > out[j] })\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func Verify(token, secret string) bool {\n"
+                "\tparts := strings.Split(token, \".\")\n"
+                "\tif len(parts) != 3 {\n"
+                "\t\treturn false\n"
+                "\t}\n"
+                "\tmac := hmac.New(sha256.New, []byte(secret))\n"
+                "\tmac.Write([]byte(parts[0] + \".\" + parts[1]))\n"
+                "\tgot, err := base64.RawURLEncoding.DecodeString(parts[2])\n"
+                "\tif err != nil || subtle.ConstantTimeCompare(mac.Sum(nil), got) != 1 {\n"
+                "\t\treturn false\n"
+                "\t}\n"
+                "\treturn true\n"
+                "}\n"
+                "\n"
+                "func B64(s string) string {\n"
+                "\treturn base64.StdEncoding.EncodeToString([]byte(s))\n"
+                "}\n"
+                "\n"
+                "func ParseKV(s string) map[string]string {\n"
+                "\tout := map[string]string{}\n"
+                "\tfor _, pair := range strings.Split(s, \",\") {\n"
+                "\t\tk, v, ok := strings.Cut(pair, \"=\")\n"
+                "\t\tif !ok { continue }\n"
+                "\t\tk = strings.TrimSpace(k)\n"
+                "\t\tif k == \"\" { continue }\n"
+                "\t\tif dec, err := url.QueryUnescape(strings.TrimSpace(v)); err == nil { v = dec }\n"
+                "\t\tout[k] = strings.TrimSpace(v)\n"
+                "\t}\n"
+                "\treturn out\n"
+                "}\n"
+                "\n"
+                "func Esc(s string) string { return url.QueryEscape(s) }\n"
+                "func PEsc(s string) string { return url.PathEscape(s) }\n"
+                "func JoinAll(dir, name string) string { return filepath.Join(dir, \"auth\", name) }\n"
+                "func BaseOf(p string) string { return filepath.Base(p) }\n"
+                "func DirOf(p string) string { return filepath.Dir(p) }\n"
+                "func ExtOf(p string) string { return filepath.Ext(p) }\n"
+                "\n"
+                "func Strip(raw string) string {\n"
+                "\ttrimmed := strings.TrimSpace(raw)\n"
+                "\tif trimmed == \"\" {\n"
+                "\t\treturn \"\"\n"
+                "\t}\n"
+                "\tif len(trimmed) >= 7 && strings.EqualFold(trimmed[:7], \"bearer \") {\n"
+                "\t\ttrimmed = strings.TrimSpace(trimmed[7:])\n"
+                "\t}\n"
+                "\tif len(trimmed) >= 6 && strings.EqualFold(trimmed[:6], \"token=\") {\n"
+                "\t\ttrimmed = strings.TrimSpace(trimmed[6:])\n"
+                "\t}\n"
+                "\treturn trimmed\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["app:b64", "app:base_of", "app:dir_of", "app:esc", "app:ext_of", "app:has_token",
+                        "app:join_all", "app:log_label", "app:p_esc", "app:parse_k_v", "app:sort_by_len",
+                        "app:sort_desc", "app:strip", "app:verify"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
