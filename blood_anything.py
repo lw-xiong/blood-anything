@@ -6510,6 +6510,8 @@ def blood_type(btype):
         return "str"
     if btype == "urlvalues":
         return "Map<str, str>"
+    if btype == "fileinfo":
+        return "(bool, i64)"
     if btype == "builder":
         return "std.bytes.Bytes"
     if btype == "bytes":
@@ -7310,32 +7312,54 @@ def wrap_env_test(lines, env_wrap):
     return "\n".join([lines[0], "    provide { std.sys.Host } {"] + ["    " + line for line in lines[1:-1]] + ["    }", lines[-1]])
 
 
+def port_function_needs(port_text):
+    out = {}
+    for name in re.findall(r"\bpub\s+fn\s+(\w+)\s*\(", port_text):
+        block = extract_function(port_text, name)
+        if block is None:
+            continue
+        header = block.split("\n", 1)[0]
+        match = re.search(r"\bneeds\s*\{([^}]*)\}", header)
+        if match:
+            out[name] = {part.strip() for part in match.group(1).split(",") if part.strip()}
+    return out
+
+
 def env_needing_functions(port_text):
-    return set(re.findall(r"pub\s+fn\s+(\w+)\b[^\n]*needs\s*\{[^}]*std\.sys\.Env", port_text))
+    return {name for name, services in port_function_needs(port_text).items() if "std.sys.Env" in services}
+
+
+def any_needing_functions(port_text):
+    return set(port_function_needs(port_text))
 
 
 def add_env_needs(port_text):
     names = re.findall(r"\bpub\s+fn\s+(\w+)\s*\(", port_text)
     while True:
-        env_names = env_needing_functions(port_text)
+        services_by_name = port_function_needs(port_text)
         changed = False
         for name in names:
-            if name in env_names:
-                continue
             block = extract_function(port_text, name)
             if block is None:
                 continue
-            calls_env = any(re.search(rf"\b{re.escape(env_name)}\s*\(", block[block.find("{"): ]) for env_name in env_names)
-            if not calls_env:
+            body = block[block.find("{"): ]
+            needed = set(services_by_name.get(name, set()))
+            for callee, services in services_by_name.items():
+                if re.search(rf"\b{re.escape(callee)}\s*\(", body):
+                    needed |= services
+            have = services_by_name.get(name, set())
+            if needed <= have:
                 continue
             header = block.split("\n", 1)[0]
-            if " fails {" in header:
-                new_header = header.replace(" fails {", " needs { std.sys.Env } fails {", 1)
+            clause = "needs { " + ", ".join(sorted(needed)) + " }"
+            if re.search(r"\bneeds\s*\{[^}]*\}", header):
+                new_header = re.sub(r"\bneeds\s*\{[^}]*\}", clause, header, count=1)
+            elif " fails {" in header:
+                new_header = header.replace(" fails {", " " + clause + " fails {", 1)
             else:
-                new_header = header[:-1].rstrip() + " needs { std.sys.Env } {"
+                new_header = header[:-1].rstrip() + " " + clause + " {"
             port_text = port_text.replace(block, new_header + block[len(header):], 1)
             changed = True
-            env_names.add(name)
         if not changed:
             return port_text
 
@@ -7400,7 +7424,7 @@ def tests_text(state, env_fns=()):
 
 def write_tests(project, state):
     port_path = project / "blood/port.blood"
-    env_fns = env_needing_functions(port_path.read_text()) if port_path.exists() else set()
+    env_fns = any_needing_functions(port_path.read_text()) if port_path.exists() else set()
     write_text(project / "blood/port_tests.blood", tests_text(state, env_fns))
 
 
@@ -10658,7 +10682,7 @@ class PyTranslator:
         self.declared = set()
         self.drop_first = drop_first
         self.fails = fails
-        self.needs_env = False
+        self.needs = set()
         self.defaults = dict(defaults or {})
         self.functions = dict(functions or {})
         self.constants = dict(constants or {})
@@ -10750,6 +10774,9 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported constant type")
 
     def expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "fileinfo" and not node.keywords and not node.args and node.func.attr in ("IsDir", "Size"):
+            var = node.func.value.id
+            return ("(" + var + ".0)" if node.func.attr == "IsDir" else "(" + var + ".1)", "bool" if node.func.attr == "IsDir" else "i64")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "urlvalues" and node.func.attr == "Encode" and not node.keywords and not node.args:
             var = node.func.value.id
             vp = self.fresh("go_uv")
@@ -11526,13 +11553,23 @@ class PyTranslator:
                     raise UnsupportedDraft("filepath.Dir needs str")
                 dv = self.fresh("go_pd")
                 return f'({{ let {dv}: str = try {{ std.path.parent_in(std.path.PathFlavor.Posix, {c})? }} catch {{ std.NotFound {{ .. }} => "." }}; if {dv} == "" {{ "." }} else {{ {dv} }} }})', "str"
+            if name == "__go_path_eval_symlinks" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath.EvalSymlinks needs str")
+                self.needs.add("std.sys.Fs")
+                return (
+                    "(try { let _ = std.sys.Fs.stat((" + c + ").clone())?; let go_es: str = std.path.resolve((" + c + ").clone())?; (go_es, true) } "
+                    "catch { std.sys.IoError { .. } => (\"\", false) })",
+                    "tuple<str, bool>",
+                )
             if name == "__go_path_clean" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
                     raise UnsupportedDraft("filepath.Clean needs str")
                 return f"std.path.normalize({c})", "str"
             if name == "__go_user_home_dir" and not node.args and not node.keywords:
-                self.needs_env = True
+                self.needs.add("std.sys.Env")
                 return (
                     "({ let go_home_ok: bool = try { let _ = std.os.env(\"HOME\")?; true } catch { std.NotFound { .. } => false }; "
                     "let go_home: str = try { std.os.env(\"HOME\")? } catch { std.NotFound { .. } => \"\" }; (go_home, go_home_ok) })",
@@ -11542,13 +11579,100 @@ class PyTranslator:
                 key_code, key_type = self.expr(node.args[0])
                 if key_type != "str":
                     raise UnsupportedDraft("os.Getenv key needs str")
-                self.needs_env = True
+                self.needs.add("std.sys.Env")
                 if name == "__go_getenv":
                     return "(try { std.os.env(" + key_code + ")? } catch { std.NotFound { .. } => \"\" })", "str"
                 return (
                     "({ let go_env_v: str = try { std.os.env(" + key_code + ")? } catch { std.NotFound { .. } => \"\" }; "
                     "let go_env_ok: bool = try { let _ = std.os.env(" + key_code + ")?; true } catch { std.NotFound { .. } => false }; "
                     "(go_env_v, go_env_ok) })",
+                    "tuple<str, bool>",
+                )
+            if name == "__go_json_marshal" and len(node.args) == 1 and not node.keywords:
+                if isinstance(node.args[0], ast.Dict):
+                    pairs = []
+                    for key_node, val_node in zip(node.args[0].keys, node.args[0].values):
+                        if not (isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)):
+                            raise UnsupportedDraft("json.Marshal map keys must be string constants")
+                        vc, vt = self.expr(val_node)
+                        if vt != "str":
+                            raise UnsupportedDraft("json.Marshal map values must be str")
+                        pairs.append((key_node.value, vc))
+                    jv = self.fresh("go_jm")
+                    parts = jv + "_parts"
+                    lines = ["({", "    let " + parts + ": Vec<str> = Vec.new<str>()", "    " + parts + ".push(\"{\")"]
+                    for idx, (key, vc) in enumerate(sorted(pairs, key=lambda kv: kv[0])):
+                        if idx > 0:
+                            lines.append("    " + parts + ".push(\",\")")
+                        kv_name = jv + "_k" + str(idx)
+                        vv_name = jv + "_v" + str(idx)
+                        lines.append("    let " + kv_name + ": str = std.json.encode(" + blood_literal(key) + ")")
+                        lines.append("    let " + vv_name + ": str = std.json.encode(" + vc + ")")
+                        lines.append(f'    {parts}.push("${{{kv_name}}}:${{{vv_name}}}")')
+                    lines.append("    " + parts + ".push(\"}\")")
+                    lines.append("    (std.bytes.of_str(std.text.join(" + parts + ", \"\")), true)")
+                    lines.append("})")
+                    return "\n".join(lines), "tuple<bytes, bool>"
+                vc, vt = self.expr(node.args[0])
+                if vt == "str":
+                    return "(std.bytes.of_str(std.json.encode(" + vc + ")), true)", "tuple<bytes, bool>"
+                if isinstance(vt, str) and vt == "map<str, str>":
+                    jv = self.fresh("go_jm")
+                    qk = self.fresh("go_jk")
+                    qv = self.fresh("go_jv")
+                    tpl = """({
+    let @M@: Map<str, str> = (@V@).clone()
+    let @KEYS@: Vec<str> = Vec.new<str>()
+    for @ENTRY@ in @M@.entries() {
+        @KEYS@.push(@ENTRY@.0.clone())
+    }
+    @KEYS@.sort()
+    let @PARTS@: Vec<str> = Vec.new<str>()
+    @PARTS@.push("{")
+    let @FIRST@: bool = true
+    for @KEY@ in @KEYS@ {
+        if !@FIRST@ { @PARTS@.push(",") }
+        @FIRST@ = false
+        let @VAL@: str = (@M@.get(@KEY@.clone()) ?? "").clone()
+        let @EK@: str = std.json.encode(@KEY@.clone())
+        let @EV@: str = std.json.encode(@VAL@)
+        @PARTS@.push("${@EK@}:${@EV@}")
+    }
+    @PARTS@.push("}")
+    (std.bytes.of_str(std.text.join(@PARTS@, "")), true)
+})"""
+                    code = (tpl.replace("@V@", vc).replace("@M@", jv).replace("@KEYS@", qk + "_ks").replace("@ENTRY@", qk + "_e")
+                            .replace("@PARTS@", jv + "_p").replace("@FIRST@", jv + "_f").replace("@KEY@", qk)
+                            .replace("@VAL@", qv).replace("@EK@", jv + "_ek").replace("@EV@", jv + "_ev"))
+                    return code, "tuple<bytes, bool>"
+                raise UnsupportedDraft("unsupported json.Marshal type")
+            if name == "__go_read_file" and len(node.args) == 1 and not node.keywords:
+                pc, pt = self.expr(node.args[0])
+                if pt != "str":
+                    raise UnsupportedDraft("os.ReadFile needs str")
+                self.needs.add("std.sys.Fs")
+                return (
+                    "(try { let go_rf: Vec<u8> = std.sys.Fs.read((" + pc + ").clone())?; (go_rf, true) } catch { std.sys.IoError { .. } => (Vec.new<u8>(), false) })",
+                    "tuple<bytes, bool>",
+                )
+            if name == "__go_stat" and len(node.args) == 1 and not node.keywords:
+                pc, pt = self.expr(node.args[0])
+                if pt != "str":
+                    raise UnsupportedDraft("os.Stat needs str")
+                self.needs.add("std.sys.Fs")
+                return (
+                    "(try { let go_st = std.sys.Fs.stat((" + pc + ").clone())?; "
+                    "((match go_st.kind { std.sys.FileKind.Dir => true, _ => false }, go_st.len.to_i64()), true) } "
+                    "catch { std.sys.IoError { .. } => ((false, 0i64), false) })",
+                    "tuple<fileinfo, bool>",
+                )
+            if name == "__go_read_link" and len(node.args) == 1 and not node.keywords:
+                pc, pt = self.expr(node.args[0])
+                if pt != "str":
+                    raise UnsupportedDraft("os.Readlink needs str")
+                self.needs.add("std.sys.Fs")
+                return (
+                    "(try { let go_rl: str = std.sys.Fs.read_link((" + pc + ").clone())?; (go_rl, true) } catch { std.sys.IoError { .. } => (\"\", false) })",
                     "tuple<str, bool>",
                 )
             if name == "__go_format_float_shortest" and len(node.args) == 1 and not node.keywords:
@@ -13470,7 +13594,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:
@@ -14379,7 +14503,7 @@ class PyTranslator:
                 lines.append("    " + text)
             else:
                 lines.append("    " + text)
-        needs = " needs { std.sys.Env }" if self.needs_env else ""
+        needs = " needs { " + ", ".join(sorted(self.needs)) + " }" if self.needs else ""
         fails = " fails { PortError }" if self.fails else ""
         header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)}{needs}{fails} {{"
         return header + "\n" + "\n".join(lines) + "\n}"
@@ -16327,7 +16451,8 @@ class GoParser:
                 fargs = self.args()
                 fmap = {"Join": "__go_path_join", "Base": "__go_path_base", "Dir": "__go_path_dir",
                         "Ext": "__go_path_ext", "Clean": "__go_path_clean", "ToSlash": "__go_path_identity",
-                        "FromSlash": "__go_path_identity", "IsAbs": "__go_path_is_abs", "Rel": "__go_path_rel"}
+                        "FromSlash": "__go_path_identity", "IsAbs": "__go_path_is_abs", "Rel": "__go_path_rel",
+                        "EvalSymlinks": "__go_path_eval_symlinks"}
                 if fname not in fmap or (fname != "Join" and len(fargs) != 1 and fname != "Rel"):
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
@@ -16340,6 +16465,15 @@ class GoParser:
                 if len(cargs) != 2:
                     raise UnsupportedDraft("unsupported cmp.Compare arity")
                 return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=cargs, keywords=[])
+            if tok == "json" and self.peek()[1] == ".":
+                self.next()
+                _, jname = self.next()
+                if self.peek()[1] != "(" or jname != "Marshal":
+                    raise UnsupportedDraft(f"unsupported json.{jname}")
+                jargs = self.args()
+                if len(jargs) != 1:
+                    raise UnsupportedDraft("unsupported json.Marshal arity")
+                return ast.Call(func=ast.Name(id="__go_json_marshal", ctx=ast.Load()), args=jargs, keywords=[])
             if tok == "http" and self.peek()[1] == ".":
                 self.next()
                 _, hname = self.next()
@@ -16369,7 +16503,8 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 oargs = self.args()
                 os_map = {"Getenv": "__go_getenv", "LookupEnv": "__go_lookup_env",
-                          "UserHomeDir": "__go_user_home_dir"}
+                          "UserHomeDir": "__go_user_home_dir", "ReadFile": "__go_read_file",
+                          "Stat": "__go_stat", "Lstat": "__go_stat", "Readlink": "__go_read_link"}
                 expected = 0 if oname == "UserHomeDir" else 1
                 if oname not in os_map or len(oargs) != expected:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
@@ -18240,7 +18375,7 @@ def cmd_mutate(args):
     if unported:
         print("mutate failed: unported units remain; run gate first")
         return 1
-    baseline_tests = tests_text(state, env_needing_functions(port_text))
+    baseline_tests = tests_text(state, any_needing_functions(port_text))
     candidates = mutation_candidates(port_text)
     limit = max(1, args.limit)
     candidates = candidates[:limit]
