@@ -1949,6 +1949,61 @@ class PyTranslator:
                 f"    ({out_}.to_str() ?? {chr(34)}{chr(34)})",
                 f"}})",
             ]), "str"
+        if pattern == r"""(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)["']?\s*[:=]\s*"?(?:bearer\s+)?)([A-Za-z0-9._~+/=-]{8,})""":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_, low_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_l"
+            labels = ["api_key", "api-key", "apikey", "access_token", "access-token", "refresh_token", "refresh-token", "authorization", "password", "secret", "token"]
+            lab_lines = []
+            first = True
+            for lab in labels:
+                kw = "if" if first else "else if"
+                first = False
+                lab_lines.append(f'{kw} {i_} + {len(lab)}i64 <= {pfx}_n && {low_}[{i_}.to_u64()..({i_} + {len(lab)}i64).to_u64()].clone() == "{lab}" {{ {pfx}_li = {len(lab)}i64 }}')
+            lab_chain = "\n            ".join(lab_lines)
+            lines = [
+                f"({{\n    let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {low_}: str = {s_}.lower()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {pfx}_n: i64 = {s_}.len().to_i64()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {pfx}_n {{",
+                f"        let {pfx}_m: bool = false",
+                f"        let {pfx}_li: i64 = -1i64",
+                f"        {lab_chain}",
+                f"        if {pfx}_li >= 0i64 {{",
+                f"            let {pfx}_p: i64 = {i_} + {pfx}_li",
+                f"            if {pfx}_p < {pfx}_n && ({s_}.byte({pfx}_p.to_u64()).to_i64() == 34i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 39i64) {{ {pfx}_p = {pfx}_p + 1i64 }}",
+                f"            while {pfx}_p < {pfx}_n && ({s_}.byte({pfx}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 13i64) {{ {pfx}_p = {pfx}_p + 1i64 }}",
+                f"            if {pfx}_p < {pfx}_n && ({s_}.byte({pfx}_p.to_u64()).to_i64() == 58i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 61i64) {{",
+                f"                {pfx}_p = {pfx}_p + 1i64",
+                f"                while {pfx}_p < {pfx}_n && ({s_}.byte({pfx}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 13i64) {{ {pfx}_p = {pfx}_p + 1i64 }}",
+                f"                if {pfx}_p < {pfx}_n && {s_}.byte({pfx}_p.to_u64()).to_i64() == 34i64 {{ {pfx}_p = {pfx}_p + 1i64 }}",
+                f"                if {pfx}_p + 6i64 < {pfx}_n && {low_}[{pfx}_p.to_u64()..({pfx}_p + 6i64).to_u64()].clone() == \"bearer\" {{",
+                f"                    let {pfx}_b: i64 = {s_}.byte(({pfx}_p + 6i64).to_u64()).to_i64()",
+                f"                    if {pfx}_b == 32i64 || {pfx}_b == 9i64 || {pfx}_b == 10i64 || {pfx}_b == 13i64 {{ {pfx}_p = {pfx}_p + 6i64; while {pfx}_p < {pfx}_n && ({s_}.byte({pfx}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({pfx}_p.to_u64()).to_i64() == 13i64) {{ {pfx}_p = {pfx}_p + 1i64 }} }}",
+                f"                }}",
+                f"                let {pfx}_vs: i64 = {pfx}_p",
+                f"                let {pfx}_cnt: i64 = 0i64",
+                f"                while {pfx}_p < {pfx}_n {{ let b: i64 = {s_}.byte({pfx}_p.to_u64()).to_i64(); if (b >= 48i64 && b <= 57i64) || (b >= 65i64 && b <= 90i64) || (b >= 97i64 && b <= 122i64) || b == 46i64 || b == 95i64 || b == 126i64 || b == 43i64 || b == 47i64 || b == 61i64 || b == 45i64 {{ {pfx}_cnt = {pfx}_cnt + 1i64; {pfx}_p = {pfx}_p + 1i64 }} else {{ break }} }}",
+                f"                if {pfx}_cnt >= 8i64 {{",
+                f"                    let {pfx}_cap: str = {s_}[{i_}.to_u64()..{pfx}_vs.to_u64()].clone()",
+                f"                    let {pfx}_k: i64 = 0i64",
+                f"                    while {pfx}_k < {r_}.len().to_i64() {{",
+                f"                        if {r_}.byte({pfx}_k.to_u64()).to_i64() == 36i64 && {pfx}_k + 3i64 < {r_}.len().to_i64() && {r_}.byte(({pfx}_k + 1i64).to_u64()).to_i64() == 123i64 && {r_}.byte(({pfx}_k + 2i64).to_u64()).to_i64() == 49i64 && {r_}.byte(({pfx}_k + 3i64).to_u64()).to_i64() == 125i64 {{ {out_}.push_str({pfx}_cap.clone()); {pfx}_k = {pfx}_k + 4i64 }}",
+                f"                        else if {r_}.byte({pfx}_k.to_u64()).to_i64() == 36i64 && {pfx}_k + 1i64 < {r_}.len().to_i64() && {r_}.byte(({pfx}_k + 1i64).to_u64()).to_i64() == 49i64 {{ {out_}.push_str({pfx}_cap.clone()); {pfx}_k = {pfx}_k + 2i64 }}",
+                f"                        else {{ {out_}.push_byte({r_}.byte({pfx}_k.to_u64())); {pfx}_k = {pfx}_k + 1i64 }}",
+                f"                    }}",
+                f"                    {i_} = {pfx}_p; {pfx}_m = true",
+                f"                }}",
+                f"            }}",
+                f"        }}",
+                f"        if !{pfx}_m {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                "})",
+            ]
+            return "\n".join(lines), "str"
         raise UnsupportedDraft("unsupported regex replacement")
 
     def call(self, node):

@@ -13382,3 +13382,44 @@ func CleanKept(s string) bool { return strings.ToValidUTF8("abc", "") == "abc" }
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNetguardAliasAndRedactSecretsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_netguard_parse_ip_and_secret_redaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module ngredactprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import (
+	netguard "net"
+	"regexp"
+	"strings"
+)
+
+var secretRe = regexp.MustCompile(`(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)["']?\s*[:=]\s*"?(?:bearer\s+)?)([A-Za-z0-9._~+/=-]{8,})`)
+
+func IsLiteralLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := netguard.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func RedactSecrets(line string) string {
+	return secretRe.ReplaceAllString(line, "${1}***")
+}
+
+func LoopPos(s string) bool { return IsLiteralLoopbackHost("127.0.0.1") }
+func LoopLocal(s string) bool { return IsLiteralLoopbackHost("localhost") }
+func LoopNeg(s string) bool { return !IsLiteralLoopbackHost("8.8.8.8") }
+func RedactPos(s string) bool { return RedactSecrets("password=hunter2xxx token: abcdefgh") == "password=*** token: ***" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

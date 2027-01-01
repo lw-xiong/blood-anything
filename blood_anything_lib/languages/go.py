@@ -2016,7 +2016,7 @@ class GoParser:
                         raise UnsupportedDraft("unsupported http.CanonicalHeaderKey arity")
                     return ast.Call(func=ast.Name(id="__go_canonical_header_key", ctx=ast.Load()), args=hargs, keywords=[])
                 raise UnsupportedDraft(f"unsupported http.{hname}")
-            if tok == "net" and self.peek()[1] == ".":
+            if tok in ("net", "netguard") and self.peek()[1] == ".":
                 self.next()
                 _, nname = self.next()
                 if self.peek()[1] != "(":
