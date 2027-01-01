@@ -1799,9 +1799,13 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_replace_one", ctx=ast.Load()), args=[args[0], args[1], args[2]], keywords=[])
                 if name == "ContainsAny" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
+                if name == "ToValidUTF8" and len(args) == 2:
+                    return ast.Call(func=ast.Name(id="__go_to_valid_utf8", ctx=ast.Load()), args=args, keywords=[])
                 if name == "Compare" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=args, keywords=[])
-                if name in ("FieldsFunc", "ContainsFunc", "IndexFunc") and len(args) == 2 and isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure":
+                if name in ("FieldsFunc", "ContainsFunc", "IndexFunc") and len(args) == 2 and ((isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure") or isinstance(args[1], ast.Name)):
+                    if isinstance(args[1], ast.Name):
+                        args[1] = ast.Call(func=args[1], args=[], keywords=[])
                     helper = {"FieldsFunc": "__go_fields_func", "ContainsFunc": "__go_contains_func", "IndexFunc": "__go_index_func"}[name]
                     return ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=args, keywords=[])
                 if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
