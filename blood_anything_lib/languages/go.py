@@ -2164,6 +2164,15 @@ class GoParser:
                     if tname in time_calls:
                         return ast.Call(func=ast.Name(id=time_calls[tname], ctx=ast.Load()), args=targs, keywords=[])
                 raise UnsupportedDraft(f"unsupported time.{tname}")
+            if tok == "fnv" and self.peek()[1] == ".":
+                self.next()
+                _, fname = self.next()
+                if fname != "New32a" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported fnv.{fname}")
+                fargs = self.args()
+                if fargs:
+                    raise UnsupportedDraft("fnv.New32a needs no arguments")
+                return ast.Call(func=ast.Name(id="__go_fnv_new32a", ctx=ast.Load()), args=[], keywords=[])
             if tok == "html" and self.peek()[1] == ".":
                 self.next()
                 _, hname = self.next()

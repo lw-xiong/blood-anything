@@ -1454,6 +1454,33 @@ class PyTranslator:
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
+            and not node.keywords
+            and self.types.get(node.func.value.id) == "fnv32"
+        ):
+            hname = node.func.value.id
+            method = node.func.attr
+            if method == "Write" and len(node.args) == 1:
+                ac, at = self.expr(node.args[0])
+                if at != "bytes":
+                    raise UnsupportedDraft("fnv.Write needs bytes")
+                data = self.fresh("go_fnv_d")
+                idx = self.fresh("go_fnv_i")
+                return (
+                    f"({{ let {data}: Vec<u8> = ({ac}).clone()\n"
+                    f"    let {idx}: u64 = 0u64\n"
+                    f"    while {idx} < {data}.len() {{\n"
+                    f"        {hname} = (({hname} ^ {data}[{idx}].to_i64()) * 16777619i64) & 4294967295i64\n"
+                    f"        {idx} = {idx} + 1u64\n"
+                    f"    }}\n"
+                    f"    ({data}.len().to_i64(), true) }})",
+                    "tuple<i64, bool>",
+                )
+            if method == "Sum32" and not node.args:
+                return f"({hname} & 4294967295i64)", "i64"
+            raise UnsupportedDraft(f"unsupported fnv32 method {method}")
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
             and node.func.value.id == "math"
             and "math" not in self.types
             and len(node.args) in (1, 2)
@@ -2170,6 +2197,8 @@ class PyTranslator:
                     "catch { std.sys.IoError { .. } => ((false, 0i64), false) })",
                     "tuple<fileinfo, bool>",
                 )
+            if name == "__go_fnv_new32a" and not node.args and not node.keywords:
+                return "2166136261i64", "fnv32"
             if name == "__go_mkdir_all" and len(node.args) == 2 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
                 if pt != "str":
@@ -4275,7 +4304,8 @@ class PyTranslator:
                 code = f"{code}.clone()"
             self.declared.add(name)
             self.types[name] = btype
-            return f"let {name}: {blood_type(btype)} = {code}"
+            decl_type = "i64" if btype == "fnv32" else blood_type(btype)
+            return f"let {name}: {decl_type} = {code}"
         if (
             isinstance(stmt, ast.Assign)
             and len(stmt.targets) == 1

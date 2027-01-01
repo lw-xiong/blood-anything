@@ -13852,3 +13852,18 @@ class GoMkdirAllTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoFnvTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_fnv32a_signature(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module fnvsig\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"fmt"\n\t"hash/fnv"\n\t"strings"\n)\n\nfunc toolCallSignature(name, args string) string {\n\th := fnv.New32a()\n\t_, _ = h.Write([]byte(strings.TrimSpace(args)))\n\treturn fmt.Sprintf("%s#%08x", name, h.Sum32())\n}\n\nfunc SigOne(s string) string { return toolCallSignature("get", "  hello  ") }\nfunc SigTwo(s string) string { return toolCallSignature("run", "") }\nfunc SigThree(s string) string { return toolCallSignature("x", "a b c") }\nfunc SigUnicode(s string) string { return toolCallSignature("u", "café") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
