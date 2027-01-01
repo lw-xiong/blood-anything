@@ -13822,3 +13822,18 @@ class GoHeteroMapJsonTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoAugF64Tests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_f64_augassign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module augf64\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"math"\n\t"strconv"\n\t"strings"\n)\n\nconst (\n\tqoderTierKilo = 1_000\n\tqoderTierMega = 1_000_000\n)\n\nfunc parseQoderTierTokenString(s string) int {\n\ttrimmed := strings.ToUpper(strings.TrimSpace(s))\n\tif trimmed == "" {\n\t\treturn 0\n\t}\n\tdigits, unit := trimmed, ""\n\tif last := trimmed[len(trimmed)-1]; last == \'K\' || last == \'M\' {\n\t\tdigits, unit = trimmed[:len(trimmed)-1], string(last)\n\t}\n\tvalue, err := strconv.ParseFloat(strings.TrimSpace(digits), 64)\n\tif err != nil || value <= 0 {\n\t\treturn 0\n\t}\n\tswitch unit {\n\tcase "K":\n\t\tvalue *= qoderTierKilo\n\tcase "M":\n\t\tvalue *= qoderTierMega\n\t}\n\tif math.IsInf(value, 0) || value <= 0 {\n\t\treturn 0\n\t}\n\treturn int(value)\n}\n\nfunc PEmpty(s string) string { if parseQoderTierTokenString(s) == 0 { return "zero" }; return "nonzero" }\nfunc PKilo(s string) int { return parseQoderTierTokenString(" 2.5k ") }\nfunc PMega(s string) int { return parseQoderTierTokenString("3M") }\nfunc PPlain(s string) int { return parseQoderTierTokenString("42") }\nfunc PBad(s string) int { return parseQoderTierTokenString("abc") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

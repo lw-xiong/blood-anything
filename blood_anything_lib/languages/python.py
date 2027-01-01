@@ -210,6 +210,8 @@ class PyTranslator:
             and not isinstance(node.operand.value, bool)
         ):
             return f"-{node.operand.value}.0"
+        if code.lstrip("-").isdigit():
+            return f"{code}.0"
         return f"({code}.to_f64())"
 
     def strings_map_value(self, node):
@@ -3444,7 +3446,17 @@ class PyTranslator:
                 ]
                 return "(" + "\n".join(lines) + ")", "str"
             if name == "str" and len(args) == 1 and args[0][1] == "i64":
-                return blood_interp([("expr", args[0][0])]), "str"
+                # Go string(integer) converts a rune/code point, not decimal digits.
+                c = args[0][0]
+                if c.isdigit() or (c.startswith("-") and c[1:].isdigit()):
+                    c = f"{c}i64"
+                v = self.fresh("go_sc")
+                return (
+                    f'({{ let {v}: i64 = {c}; let {v}_b: str = ""; '
+                    f'if {v} >= 0i64 && {v} <= 1114111i64 && !({v} >= 55296i64 && {v} <= 57343i64) '
+                    f'{{ std.text.push_char(mut {v}_b, std.text.Char({v}.to_u32())) }} '
+                    f'else {{ {v}_b = "�" }}; {v}_b }})', "str"
+                )
             if name == "str" and len(args) == 1 and args[0][1] == "str":
                 return args[0]
             if name == "str" and len(args) == 1 and args[0][1] == "bool":
@@ -4369,14 +4381,7 @@ class PyTranslator:
             if left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
                 return f"{name} = {name} {sym} {code}"
             if left_type == "f64" and btype == "i64" and isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
-                is_const = isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, int) and not isinstance(stmt.value.value, bool)
-                is_neg_const = (
-                    isinstance(stmt.value, ast.UnaryOp) and isinstance(stmt.value.op, ast.USub)
-                    and isinstance(stmt.value.operand, ast.Constant)
-                    and isinstance(stmt.value.operand.value, int) and not isinstance(stmt.value.operand.value, bool)
-                )
-                if is_const or is_neg_const:
-                    return f"{name} = {name} {sym} {self.as_f64(stmt.value, code)}"
+                return f"{name} = {name} {sym} {self.as_f64(stmt.value, code)}"
             raise UnsupportedDraft("augmented assignment type mismatch")
         return None
 
