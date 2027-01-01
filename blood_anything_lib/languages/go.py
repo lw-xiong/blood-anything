@@ -1855,6 +1855,19 @@ class GoParser:
                 if fname not in fmap or (fname != "Join" and len(fargs) != 1 and fname != "Rel"):
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
+            if tok == "lo" and self.peek()[1] == ".":
+                self.next()
+                _, lname = self.next()
+                if lname not in ("IndexOf", "Uniq") or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported lo.{lname}")
+                largs = self.args()
+                if lname == "IndexOf":
+                    if len(largs) != 2:
+                        raise UnsupportedDraft("lo.IndexOf needs two arguments")
+                    return ast.Call(func=ast.Name(id="__go_lo_index_of", ctx=ast.Load()), args=largs, keywords=[])
+                if len(largs) != 1:
+                    raise UnsupportedDraft("lo.Uniq needs one argument")
+                return ast.Call(func=ast.Name(id="__go_lo_uniq", ctx=ast.Load()), args=largs, keywords=[])
             if tok == "cmp" and self.peek()[1] == ".":
                 self.next()
                 _, cname = self.next()

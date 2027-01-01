@@ -253,6 +253,50 @@ class PyTranslator:
                 f"{ok_var} }})"
             )
             return code, "bool"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_lo_index_of" and len(node.args) == 2 and not node.keywords:
+            seq_code, seq_type = self.expr(node.args[0])
+            val_code, val_type = self.expr(node.args[1])
+            if not (isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">")):
+                raise UnsupportedDraft("lo.IndexOf needs list")
+            inner = seq_type[5:-1]
+            if val_type != inner:
+                raise UnsupportedDraft("lo.IndexOf element type mismatch")
+            if inner == "str":
+                val_code = f"({val_code}).clone()"
+            pfx = self.fresh("go_li")
+            items, val, res, ii = pfx+"_s", pfx+"_v", pfx+"_r", pfx+"_i"
+            el = f"{items}[{ii}].clone()" if inner == "str" else f"{items}[{ii}]"
+            return (
+                f"({{ let {items} = ({seq_code}).clone()\n"
+                f"    let {val}: {blood_type(inner)} = {val_code}\n"
+                f"    let {res}: i64 = -1i64\n"
+                f"    let {ii}: u64 = 0u64\n"
+                f"    while {ii} < {items}.len() {{\n"
+                f"        if {el} == {val} {{ {res} = {ii}.to_i64(); break }}\n"
+                f"        {ii} = {ii} + 1u64\n"
+                f"    }}\n"
+                f"    {res}\n"
+                f"}})",
+                "i64",
+            )
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_lo_uniq" and len(node.args) == 1 and not node.keywords:
+            seq_code, seq_type = self.expr(node.args[0])
+            if not (isinstance(seq_type, str) and seq_type.startswith("list<") and seq_type.endswith(">")):
+                raise UnsupportedDraft("lo.Uniq needs list")
+            inner = seq_type[5:-1]
+            pfx = self.fresh("go_lu")
+            items, out, it = pfx+"_s", pfx+"_o", pfx+"_v"
+            push_val = f"{it}.clone()" if inner == "str" else it
+            check_val = f"{it}.clone()" if inner == "str" else it
+            return (
+                f"({{ let {out}: Vec<{blood_type(inner)}> = Vec.new<{blood_type(inner)}>()\n"
+                f"    for {it} in ({seq_code}).clone() {{\n"
+                f"        if !{out}.contains({check_val}) {{ {out}.push({push_val}) }}\n"
+                f"    }}\n"
+                f"    {out}\n"
+                f"}})",
+                seq_type,
+            )
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_new_sha1" and len(node.args) == 2 and not node.keywords:
             ns_code, ns_type = self.expr(node.args[0])
             data_code, data_type = self.expr(node.args[1])
