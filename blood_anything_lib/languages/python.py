@@ -3579,13 +3579,13 @@ class PyTranslator:
                 if method == "join" and len(args) == 1 and args[0][1] == "list<str>" and not node.keywords:
                     return f"std.text.join({args[0][0]}, {recv_code})", "str"
                 if method == "split" and not args and not node.keywords:
-                    return f"std.text.split_whitespace({recv_code})", "list<str>"
+                    return f"std.text.split_whitespace(({recv_code}).clone())", "list<str>"
                 if method == "rsplit" and not args and not node.keywords:
-                    return f"std.text.split_whitespace({recv_code})", "list<str>"
+                    return f"std.text.split_whitespace(({recv_code}).clone())", "list<str>"
                 if method == "rsplit" and len(args) == 1 and args[0][1] == "str" and not node.keywords:
-                    return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
+                    return f"std.text.split(({recv_code}).clone(), {args[0][0]})", "list<str>"
                 if method == "split" and len(args) == 1 and args[0][1] == "str":
-                    return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
+                    return f"std.text.split(({recv_code}).clone(), {args[0][0]})", "list<str>"
                 if method == "split" and len(args) == 2 and args[0][1] == "str" and args[1][1] == "i64" and not node.keywords:
                     limit = None
                     arg_node = node.args[1]
@@ -3595,10 +3595,10 @@ class PyTranslator:
                         limit = -arg_node.operand.value
                     if limit is not None:
                         if limit < 0:
-                            return f"std.text.split({recv_code}, {args[0][0]})", "list<str>"
-                        return f"std.text.splitn({recv_code}, {args[0][0]}, {limit + 1}u64)", "list<str>"
+                            return f"std.text.split(({recv_code}).clone(), {args[0][0]})", "list<str>"
+                        return f"std.text.splitn(({recv_code}).clone(), {args[0][0]}, {limit + 1}u64)", "list<str>"
                     limit_code = args[1][0]
-                    return f"(if {limit_code} < 0 {{ std.text.split({recv_code}, {args[0][0]}) }} else {{ std.text.splitn({recv_code}, {args[0][0]}, ({limit_code} + 1).to_u64()) }})", "list<str>"
+                    return f"(if {limit_code} < 0 {{ std.text.split(({recv_code}).clone(), {args[0][0]}) }} else {{ std.text.splitn(({recv_code}).clone(), {args[0][0]}, ({limit_code} + 1).to_u64()) }})", "list<str>"
                 if method == "count" and len(args) == 1 and args[0][1] == "str":
                     needle = args[0][0]
                     return f"(if {needle}.len() == 0 {{ (std.text.char_count({recv_code}).to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
@@ -4184,6 +4184,8 @@ class PyTranslator:
             if name in self.declared:
                 if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
                     raise UnsupportedDraft("assignment type mismatch")
+                if isinstance(stmt.value, ast.Name) and (btype == "str" or (isinstance(btype, str) and btype.startswith(("list<", "map<")))):
+                    code = f"{code}.clone()"
                 return f"{name} = {code}"
             if isinstance(stmt.value, ast.Name) and (btype == "str" or (isinstance(btype, str) and btype.startswith(("list<", "map<")))):
                 code = f"{code}.clone()"

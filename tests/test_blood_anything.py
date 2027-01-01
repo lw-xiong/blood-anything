@@ -13747,3 +13747,18 @@ class GoNamedReturnTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoCustomRowReturnTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_early_named_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module customrow\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"encoding/json"\n\t"strings"\n)\n\ntype CustomModel struct {\n\tProviderAlias string `json:"providerAlias"`\n\tID            string `json:"id"`\n}\n\nfunc extractModelInfoFromCustomRow(key, value string) (provider, modelID string) {\n\tparts := strings.Split(key, "|")\n\tif len(parts) >= 2 {\n\t\tprovider = parts[0]\n\t\tmodelID = parts[1]\n\t\treturn\n\t}\n\tif value != "" {\n\t\tvar cm CustomModel\n\t\tif err := json.Unmarshal([]byte(value), &cm); err == nil {\n\t\t\tprovider = cm.ProviderAlias\n\t\t\tmodelID = cm.ID\n\t\t\treturn\n\t\t}\n\t}\n\tmodelID = key\n\treturn\n}\n\nfunc PipeKey(s string) string { a, b := extractModelInfoFromCustomRow("openai|gpt-4", "{}"); return a + "/" + b }\nfunc PlainEmpty(s string) string { a, b := extractModelInfoFromCustomRow("plain", ""); return a + "/" + b }\nfunc JsonRow(s string) string { a, b := extractModelInfoFromCustomRow("plain", `{"providerAlias":"anth","id":"claude"}`); return a + "/" + b }\nfunc BadJson(s string) string { a, b := extractModelInfoFromCustomRow("plain", "notjson"); return a + "/" + b }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
