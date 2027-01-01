@@ -13018,3 +13018,24 @@ class GoRegexpCompileAndHexdumpPatternTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexpMatchAndOpencodeVersionTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regexp_match_string_and_opencode_version_submatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxuaprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"regexp\"\n\n"
+                "var v1Re = regexp.MustCompile(`(?i)opencode/(\\d+)\\.(\\d+)(?:\\.(\\d+))?`)\n"
+                "var fullRe = regexp.MustCompile(`(?i)^opencode/([a-z0-9-]+)/(\\d+)\\.(\\d+)\\.(\\d+)/([a-z0-9-]+)$`)\n\n"
+                "func V1Hit(s string) bool { m := v1Re.FindStringSubmatch(\"OpenCode/1.17.5 tool\"); return len(m) >= 3 && m[1] == \"1\" && m[2] == \"17\" }\n"
+                "func FullHit(s string) bool { m := fullRe.FindStringSubmatch(\"OpenCode/zen/2.3.4/linux\"); return len(m) >= 6 && m[2] == \"2\" }\n"
+                "func GitLogHit(s string) bool { matched, _ := regexp.MatchString(`^([a-f0-9]{7,40}\\s|commit\\s[a-f0-9]{7,})`, \"abcdef1 message\"); return matched }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

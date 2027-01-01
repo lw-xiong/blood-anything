@@ -1896,6 +1896,10 @@ class GoParser:
                     rargs = self.args()
                     if len(rargs) == 1:
                         return ast.Call(func=ast.Name(id="__go_regexp_quote_meta", ctx=ast.Load()), args=rargs, keywords=[])
+                if rname == "MatchString" and self.peek()[1] == "(":
+                    rargs = self.args()
+                    if len(rargs) == 2:
+                        return ast.Call(func=ast.Name(id="__go_regexp_match_str", ctx=ast.Load()), args=rargs, keywords=[])
                 raise UnsupportedDraft(f"unsupported regexp.{rname}")
             if tok == "mime" and self.peek()[1] == ".":
                 self.next()

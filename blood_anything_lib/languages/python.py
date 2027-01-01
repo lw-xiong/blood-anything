@@ -1296,6 +1296,103 @@ class PyTranslator:
                 return self.regex_match_code(pat, node.args[0])
             if isinstance(pat, str) and node.func.attr == "ReplaceAllString" and len(node.args) == 2:
                 return self.regex_replace_code(pat, node.args[0], node.args[1])
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"(?i)opencode/(\d+)\.(\d+)(?:\.(\d+))?":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_ov")
+                s_, low_ = v+"_s", v+"_low"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {low_}: str = {s_}.lower()",
+                    f"    let {v}_m: i64 = -1i64",
+                    f"    let {v}_i: i64 = 0i64",
+                    f"    while {v}_i + 9i64 <= {low_}.len().to_i64() && {v}_m < 0i64 {{",
+                    f"        if {low_}[{v}_i.to_u64()..({v}_i + 9i64).to_u64()].clone() == \"opencode/\" {{ {v}_m = {v}_i }}",
+                    f"        {v}_i = {v}_i + 1i64",
+                    f"    }}",
+                    f"    let {v}_out: Vec<str> = Vec.new<str>()",
+                    f"    if {v}_m >= 0i64 {{",
+                    f"        let {v}_p: i64 = {v}_m + 9i64",
+                    f"        let {v}_a: i64 = {v}_p",
+                    f"        while {v}_p < {s_}.len().to_i64() && {s_}.byte({v}_p.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_p.to_u64()).to_i64() <= 57i64 {{ {v}_p = {v}_p + 1i64 }}",
+                    f"        if {v}_p > {v}_a && {v}_p < {s_}.len().to_i64() && {s_}.byte({v}_p.to_u64()).to_i64() == 46i64 {{",
+                    f"            let {v}_g1: str = {s_}[{v}_a.to_u64()..{v}_p.to_u64()].clone()",
+                    f"            {v}_p = {v}_p + 1i64",
+                    f"            let {v}_b: i64 = {v}_p",
+                    f"            while {v}_p < {s_}.len().to_i64() && {s_}.byte({v}_p.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_p.to_u64()).to_i64() <= 57i64 {{ {v}_p = {v}_p + 1i64 }}",
+                    f"            if {v}_p > {v}_b {{",
+                    f"                let {v}_g2: str = {s_}[{v}_b.to_u64()..{v}_p.to_u64()].clone()",
+                    f"                let {v}_g3: str = \"\"",
+                    f"                if {v}_p < {s_}.len().to_i64() && {s_}.byte({v}_p.to_u64()).to_i64() == 46i64 {{",
+                    f"                    {v}_p = {v}_p + 1i64",
+                    f"                    let {v}_c: i64 = {v}_p",
+                    f"                    while {v}_p < {s_}.len().to_i64() && {s_}.byte({v}_p.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_p.to_u64()).to_i64() <= 57i64 {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                    if {v}_p > {v}_c {{ {v}_g3 = {s_}[{v}_c.to_u64()..{v}_p.to_u64()].clone() }} else {{ {v}_p = {v}_c - 1i64 }}",
+                    f"                }}",
+                    f"                {v}_out.push({s_}[{v}_m.to_u64()..{v}_p.to_u64()].clone())",
+                    f"                {v}_out.push({v}_g1)",
+                    f"                {v}_out.push({v}_g2)",
+                    f"                {v}_out.push({v}_g3)",
+                    f"            }}",
+                    f"        }}",
+                    f"    }}",
+                    f"    {v}_out",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"(?i)^opencode/([a-z0-9-]+)/(\d+)\.(\d+)\.(\d+)/([a-z0-9-]+)$":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_of")
+                s_, low_ = v+"_s", v+"_low"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {low_}: str = {s_}.lower()",
+                    f"    let {v}_out: Vec<str> = Vec.new<str>()",
+                    f"    if std.text.starts_with({low_}, \"opencode/\") {{",
+                    f"        let {v}_p: i64 = 9i64",
+                    f"        let {v}_a: i64 = {v}_p",
+                    f"        while {v}_p < {s_}.len().to_i64() {{ let {v}_b: i64 = {low_}.byte({v}_p.to_u64()).to_i64(); if ({v}_b >= 97i64 && {v}_b <= 122i64) || ({v}_b >= 48i64 && {v}_b <= 57i64) || {v}_b == 45i64 {{ {v}_p = {v}_p + 1i64 }} else {{ break }} }}",
+                    f"        if {v}_p > {v}_a && {v}_p < {s_}.len().to_i64() && {low_}.byte({v}_p.to_u64()).to_i64() == 47i64 {{",
+                    f"            let {v}_g1: str = {low_}[{v}_a.to_u64()..{v}_p.to_u64()].clone()",
+                    f"            {v}_p = {v}_p + 1i64",
+                    f"            let {v}_p0: i64 = {v}_p",
+                    f"            let {v}_g2: str = \"\"",
+                    f"            let {v}_g3: str = \"\"",
+                    f"            let {v}_g4: str = \"\"",
+                    f"            let {v}_r: i64 = 0i64",
+                    f"            while {v}_r < 3i64 {{",
+                    f"                let {v}_st: i64 = {v}_p",
+                    f"                while {v}_p < {s_}.len().to_i64() && {low_}.byte({v}_p.to_u64()).to_i64() >= 48i64 && {low_}.byte({v}_p.to_u64()).to_i64() <= 57i64 {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                if {v}_p == {v}_st {{ {v}_p = -1i64; break }}",
+                    f"                let {v}_seg: str = {low_}[{v}_st.to_u64()..{v}_p.to_u64()].clone()",
+                    f"                if {v}_r == 0i64 {{ {v}_g2 = {v}_seg }} else {{ if {v}_r == 1i64 {{ {v}_g3 = {v}_seg }} else {{ {v}_g4 = {v}_seg }} }}",
+                    f"                if {v}_r < 2i64 {{",
+                    f"                    if {v}_p < {s_}.len().to_i64() && {low_}.byte({v}_p.to_u64()).to_i64() == 46i64 {{ {v}_p = {v}_p + 1i64 }} else {{ {v}_p = -1i64; break }}",
+                    f"                }}",
+                    f"                {v}_r = {v}_r + 1i64",
+                    f"            }}",
+                    f"            if {v}_p > 0i64 && {v}_p < {s_}.len().to_i64() && {low_}.byte({v}_p.to_u64()).to_i64() == 47i64 {{",
+                    f"                {v}_p = {v}_p + 1i64",
+                    f"                let {v}_e: i64 = {v}_p",
+                    f"                while {v}_p < {s_}.len().to_i64() {{ let {v}_b: i64 = {low_}.byte({v}_p.to_u64()).to_i64(); if ({v}_b >= 97i64 && {v}_b <= 122i64) || ({v}_b >= 48i64 && {v}_b <= 57i64) || {v}_b == 45i64 {{ {v}_p = {v}_p + 1i64 }} else {{ break }} }}",
+                    f"                if {v}_p > {v}_e && {v}_p == {s_}.len().to_i64() {{",
+                    f"                    {v}_out.push({s_}.clone())",
+                    f"                    {v}_out.push({v}_g1)",
+                    f"                    {v}_out.push({v}_g2)",
+                    f"                    {v}_out.push({v}_g3)",
+                    f"                    {v}_out.push({v}_g4)",
+                    f"                    {v}_out.push({low_}[{v}_e.to_u64()..{v}_p.to_u64()].clone())",
+                    f"                }}",
+                    f"            }}",
+                    f"        }}",
+                    f"    }}",
+                    f"    {v}_out",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
             if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^([0-9a-fA-F]{4,16}):?[ \t]+(\S.*)$":
                 ac, at = self.expr(node.args[0])
                 if at != "str":
@@ -1545,6 +1642,44 @@ class PyTranslator:
                     f"}})",
                     "tuple<urlvalues, bool>",
                 )
+            if name == "__go_regexp_match_str" and len(node.args) == 2 and not node.keywords:
+                if not (isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                    raise UnsupportedDraft("regexp.MatchString needs constant pattern")
+                pat = node.args[0].value
+                sc, st = self.expr(node.args[1])
+                if st != "str":
+                    raise UnsupportedDraft("regexp.MatchString needs str")
+                if pat == r"^([a-f0-9]{7,40}\s|commit\s[a-f0-9]{7,})":
+                    v = self.fresh("go_gl")
+                    s_, i_, b_ = v+"_s", v+"_i", v+"_b"
+                    lines = [
+                        f"({{ let {s_}: str = ({sc}).clone()",
+                        f"    let {v}_ok: bool = false",
+                        f"    let {i_}: i64 = 0i64",
+                        f"    if std.text.starts_with({s_}, \"commit \") {{",
+                        f"        {i_} = 7i64",
+                        f"        let {v}_n: i64 = 0i64",
+                        f"        while {i_} < {s_}.len().to_i64() {{",
+                        f"            let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                        f"            if ({b_} >= 97i64 && {b_} <= 102i64) || ({b_} >= 48i64 && {b_} <= 57i64) {{ {v}_n = {v}_n + 1i64 }} else {{ break }}",
+                        f"            {i_} = {i_} + 1i64",
+                        f"        }}",
+                        f"        if {v}_n >= 7i64 {{ {v}_ok = true }}",
+                        f"    }} else {{",
+                        f"        while {i_} < {s_}.len().to_i64() && {i_} < 40i64 {{",
+                        f"            let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                        f"            if ({b_} >= 97i64 && {b_} <= 102i64) || ({b_} >= 48i64 && {b_} <= 57i64) {{ {i_} = {i_} + 1i64 }} else {{ break }}",
+                        f"        }}",
+                        f"        if {i_} >= 7i64 && {i_} < {s_}.len().to_i64() {{",
+                        f"            let {v}_c: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                        f"            if {v}_c == 32i64 || {v}_c == 9i64 || {v}_c == 10i64 || {v}_c == 13i64 {{ {v}_ok = true }}",
+                        f"        }}",
+                        f"    }}",
+                        f"    ({v}_ok, true)",
+                        f"}})",
+                    ]
+                    return "\n".join(lines), "tuple<bool, bool>"
+                raise UnsupportedDraft("unsupported regexp.MatchString pattern")
             if name == "__go_regexp_compile" and len(node.args) == 1 and not node.keywords:
                 ac, at = self.expr(node.args[0])
                 if at != "str":
