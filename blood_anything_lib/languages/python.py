@@ -2699,7 +2699,7 @@ class PyTranslator:
             if name == "__go_format_int" and len(node.args) == 2 and not node.keywords:
                 x_code, x_type = self.expr(node.args[0])
                 base_node = node.args[1]
-                if x_type != "i64" or not (isinstance(base_node, ast.Constant) and isinstance(base_node.value, int) and base_node.value in (2, 8, 16)):
+                if x_type != "i64" or not (isinstance(base_node, ast.Constant) and isinstance(base_node.value, int) and base_node.value in (2, 8, 16, 36)):
                     raise UnsupportedDraft("FormatInt base")
                 base = base_node.value
                 value = self.fresh("go_fiv")

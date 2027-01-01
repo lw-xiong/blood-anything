@@ -1715,7 +1715,7 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_parse_f64", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name in ("FormatInt", "FormatUint") and len(args) == 2:
                     base = args[1]
-                    if isinstance(base, ast.Constant) and isinstance(base.value, int) and base.value in (2, 8, 10, 16):
+                    if isinstance(base, ast.Constant) and isinstance(base.value, int) and base.value in (2, 8, 10, 16, 36):
                         if base.value == 10:
                             return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
                         return ast.Call(func=ast.Name(id="__go_format_int", ctx=ast.Load()), args=args, keywords=[])
