@@ -12215,3 +12215,32 @@ class GoJsonPointerFieldTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNamedStructDraftTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_named_package_struct_json_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module namedstructprobe\n\ngo 1.22\n")
+            (project / "types.go").write_text(
+                "package app\n\n"
+                "type Custom struct {\n"
+                "\tProviderAlias string `json:\"providerAlias\"`\n"
+                "\tID string `json:\"id\"`\n"
+                "}\n"
+            )
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"encoding/json\"\n\n"
+                "func Check(value, provider string) bool {\n"
+                "\tvar cm Custom\n"
+                "\tif err := json.Unmarshal([]byte(value), &cm); err != nil { return false }\n"
+                "\treturn cm.ProviderAlias == provider\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

@@ -1,6 +1,7 @@
 """Generated module: languages.go (split from blood_anything.py)."""
 import ast
 import re
+from pathlib import Path
 from blood_anything_lib.languages.go_types import (go_blood_type, parse_go_params)
 from blood_anything_lib.languages.js import (unescape_js_string)
 from blood_anything_lib.languages.python import (UnsupportedDraft, signed_int_literal)
@@ -144,8 +145,60 @@ GO_HTTP_CONSTANTS = {
 }
 
 
+_GO_STRUCT_DEF_CACHE = {}
+
+
+def go_project_struct_defs(project):
+    key = str(Path(project).resolve()) if "Path" in globals() else str(project)
+    cached = _GO_STRUCT_DEF_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = {}
+    try:
+        paths = sorted(Path(project).rglob("*.go"))
+    except OSError:
+        paths = []
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        if "struct" not in text or "type " not in text:
+            continue
+        try:
+            tokens = tokenize_go(text)
+        except UnsupportedDraft:
+            continue
+        for idx in range(len(tokens) - 3):
+            if tokens[idx][1] != "type" or tokens[idx + 1][0] != "id":
+                continue
+            name = tokens[idx + 1][1]
+            if tokens[idx + 2][1] == "struct":
+                parser = GoParser.__new__(GoParser)
+                parser.tokens = tokens
+                parser.i = idx + 2
+                try:
+                    fields = parser.parse_struct_fields()
+                except UnsupportedDraft:
+                    continue
+                result[name] = fields
+            elif tokens[idx + 2][1] == "=" and tokens[idx + 3][1] == "struct":
+                parser = GoParser.__new__(GoParser)
+                parser.tokens = tokens
+                parser.i = idx + 3
+                try:
+                    fields = parser.parse_struct_fields()
+                except UnsupportedDraft:
+                    continue
+                result[name] = fields
+    _GO_STRUCT_DEF_CACHE[key] = result
+    return result
+
+
 class GoParser:
-    def __init__(self, source, param_map):
+    def __init__(self, source, param_map, struct_defs=None):
         self.tokens = tokenize_go(source)
         self.i = 0
         self.param_map = param_map
@@ -154,6 +207,7 @@ class GoParser:
         self.hashers = {}
         self.closures = {}
         self.json_vars = {}
+        self.named_structs = dict(struct_defs or {})
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -509,6 +563,9 @@ class GoParser:
                 type_text = "struct"
             else:
                 type_text = self.type_string_until({"=", ";", "}"})
+                resolved_name = type_text.replace(" ", "").split(".")[-1]
+                if resolved_name in getattr(self, "named_structs", {}):
+                    struct_fields = self.named_structs[resolved_name]
             init_exprs = []
             if self.accept("="):
                 init_exprs.append(self.expression())
