@@ -5505,6 +5505,13 @@ class PyTranslator:
                 else_lines = self.branch(stmt.orelse)
                 lines.append(("expr", f"if {cond_code} {{\n        {body_lines}\n    }} else {{\n        {else_lines}\n    }}"))
                 return lines
+            if isinstance(stmt, ast.If) and not stmt.orelse and not self.terminates(stmt.body):
+                cond_code, cond_type = self.expr(stmt.test)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("if condition is not bool")
+                body_lines = self.branch(stmt.body)
+                lines.append(("stmt", f"if {cond_code} {{\n    {body_lines}\n}}"))
+                continue
             if (
                 isinstance(stmt, ast.If)
                 and stmts[index + 1:]
@@ -5520,7 +5527,7 @@ class PyTranslator:
                 lines.extend(self.block([combined]))
                 return lines
             if isinstance(stmt, ast.If):
-                lines.append(("stmt", self.stmt_lines([stmt])[0]))
+                lines.append(("stmt", self.stmt_lines([stmt])[0][1]))
                 continue
             append = self.append_text(stmt)
             if append is not None:
@@ -5566,7 +5573,8 @@ class PyTranslator:
     def _branch(self, stmts):
         if len(stmts) == 1 and isinstance(stmts[0], ast.Raise):
             return self.raise_text(stmts[0])
-        if len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse:
+        if (len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse
+                and self.terminates(stmts[0].body)):
             return self.branch([ast.If(test=stmts[0].test, body=stmts[0].body, orelse=stmts[1:])])
         if len(stmts) == 1 and isinstance(stmts[0], ast.Return) and stmts[0].value is not None:
             lines = self.block(stmts)
@@ -5578,6 +5586,8 @@ class PyTranslator:
             return inner[0][1]
         lines = self.block(stmts)
         if lines and lines[-1][0] == "expr":
+            return "\n        ".join(text for _kind, text in lines)
+        if lines and all(kind == "stmt" for kind, _text in lines):
             return "\n        ".join(text for _kind, text in lines)
         raise UnsupportedDraft("unsupported branch body")
 
@@ -5625,6 +5635,7 @@ class PyTranslator:
                 shadows.append(f"    let {name} = {name}.clone()")
             else:
                 raise UnsupportedDraft("reassigns a parameter")
+        self.declared.update(arg.arg for arg in source_args)
         body = self.block(node.body)
         lines = list(shadows)
         for kind, text in body:

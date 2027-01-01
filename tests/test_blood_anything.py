@@ -14021,3 +14021,18 @@ class GoImportedConstNoUnitTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoSwitchParamMutationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_switch_param_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module switchprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nconst APIType = "custom-json"\n\nfunc providerNodeLiterals(nodeType, apiType string) (string, string) {\n\tswitch nodeType {\n\tcase "anthropic-compatible":\n\t\treturn "anthropic-compatible", "https://api.anthropic.com/v1"\n\tcase "custom-embedding":\n\t\treturn "custom-embedding", "https://api.openai.com/v1"\n\tdefault:\n\t\tif apiType == APIType {\n\t\t\treturn "openai-compatible-" + apiType, ""\n\t\t}\n\t\tif apiType != "chat" && apiType != "responses" {\n\t\t\tapiType = "chat"\n\t\t}\n\t\treturn "openai-compatible-" + apiType, "https://api.openai.com/v1"\n\t}\n}\n\nfunc NodeDefault(s string) string {\n\ta, b := providerNodeLiterals("openai-compatible", "other")\n\treturn a + "|" + b\n}\nfunc NodeChat(s string) string {\n\ta, b := providerNodeLiterals("x", "chat")\n\treturn a + "|" + b\n}\nfunc NodeCustom(s string) string {\n\ta, b := providerNodeLiterals("x", "custom-json")\n\treturn a + "|" + b\n}\nfunc NodeAnthropic(s string) string {\n\ta, b := providerNodeLiterals("anthropic-compatible", "x")\n\treturn a + "|" + b\n}\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
