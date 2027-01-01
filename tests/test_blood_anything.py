@@ -12293,3 +12293,43 @@ class GoJsonMapRangeKeysTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoPackageFuncAliasTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_package_var_function_aliases_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module aliasprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n)\n\n"
+                "var (\n"
+                "\tuserHomeDir = os.UserHomeDir\n"
+                "\tgeteuid     = os.Geteuid\n"
+                "\tgetenv      = os.Getenv\n"
+                "\tlookPath    = func(name string) string {\n"
+                "\t\tpath, err := exec.LookPath(name)\n"
+                "\t\tif err != nil { return \"\" }\n"
+                "\t\treturn path\n"
+                "\t}\n"
+                "\tisDir = func(path string) bool {\n"
+                "\t\tst, err := os.Stat(path)\n"
+                "\t\treturn err == nil && st.IsDir()\n"
+                "\t}\n"
+                ")\n\n"
+                "func UnitPath() string {\n"
+                "\thome, err := userHomeDir()\n"
+                "\tif err != nil { return \"\" }\n"
+                "\treturn filepath.Join(home, \".config\", \"app\")\n"
+                "}\n\n"
+                "func HasShell() bool { return lookPath(\"sh\") != \"\" }\n"
+                "func IsRoot() bool { return geteuid() == 0 }\n"
+                "func Disable() bool { return getenv(\"NOPE_X\") == \"1\" }\n"
+                "func HasDir() bool { return isDir(\"/\") }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

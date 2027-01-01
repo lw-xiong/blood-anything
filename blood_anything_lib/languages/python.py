@@ -1107,6 +1107,22 @@ class PyTranslator:
                     "(go_env_v, go_env_ok) })",
                     "tuple<str, bool>",
                 )
+            if name == "__go_geteuid" and not node.args and not node.keywords:
+                return "(std.os.current_euid() ?? 0u32).to_i64()", "i64"
+            if name == "__go_look_path_str" and len(node.args) == 1 and not node.keywords:
+                inner = ast.Call(func=ast.Name(id="__go_look_path", ctx=ast.Load()), args=node.args, keywords=[])
+                inner_code, _ = self.expr(inner)
+                tmp = self.fresh("go_lps")
+                return f"({{ let {tmp} = {inner_code}; {tmp}.0.clone() }})", "str"
+            if name == "__go_is_dir" and len(node.args) == 1 and not node.keywords:
+                pcode, ptype = self.expr(node.args[0])
+                if ptype != "str":
+                    raise UnsupportedDraft("isDir needs str")
+                self.needs.add("std.sys.Fs")
+                tmp = self.fresh("go_isd")
+                return (f"(try {{ let {tmp} = std.sys.Fs.stat(({pcode}).clone())?; "
+                        f"match {tmp}.kind {{ std.sys.FileKind.Dir => true, _ => false }} }} "
+                        f"catch {{ std.sys.IoError {{ .. }} => false }})", "bool")
             if name == "__go_look_path" and len(node.args) == 1 and not node.keywords:
                 fc, ft = self.expr(node.args[0])
                 if ft != "str":
@@ -1118,14 +1134,14 @@ class PyTranslator:
     let @FILE@: str = (@F@).clone()
     let @FOUND@: str = ""
     if std.text.contains(@FILE@, "/") {
-        let @OK@: bool = try { let @ST@ = std.sys.Fs.stat(@FILE@.clone())?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
+        let @OK@: bool = try { let @RES1@ = std.sys.Fs.resolve(@FILE@.clone())?; let @ST@ = std.sys.Fs.stat(@RES1@)?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
         if @OK@ { @FOUND@ = @FILE@.clone() }
     } else if @FILE@.len() > 0u64 {
         let @PATHV@: str = try { std.os.env("PATH")? } catch { std.NotFound { .. } => "" }
         for @DIR@ in std.text.split(@PATHV@, ":") {
             if @DIR@.len() == 0u64 { continue }
             let @CAND@: str = "${@DIR@}/${@FILE@}"
-            let @OK@: bool = try { let @ST@ = std.sys.Fs.stat(@CAND@.clone())?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
+            let @OK@: bool = try { let @RES2@ = std.sys.Fs.resolve(@CAND@.clone())?; let @ST@ = std.sys.Fs.stat(@RES2@)?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
             if @OK@ {
                 @FOUND@ = @CAND@.clone()
                 break
@@ -1136,7 +1152,8 @@ class PyTranslator:
 })"""
                 code = (tpl.replace("@F@", fc).replace("@FILE@", lv + "_f").replace("@FOUND@", lv + "_out")
                        .replace("@OK@", lv + "_ok").replace("@ST@", lv + "_st").replace("@PATHV@", lv + "_path")
-                       .replace("@DIR@", lv + "_dir").replace("@CAND@", lv + "_cand"))
+                       .replace("@DIR@", lv + "_dir").replace("@CAND@", lv + "_cand")
+                       .replace("@RES1@", lv + "_r1").replace("@RES2@", lv + "_r2"))
                 return code, "tuple<str, bool>"
             if name in ("__go_bytes_contains", "__go_bytes_has_prefix", "__go_bytes_has_suffix", "__go_bytes_equal") and len(node.args) == 2 and not node.keywords:
                 a_code, a_type = self.expr(node.args[0])

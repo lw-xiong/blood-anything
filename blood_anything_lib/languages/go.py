@@ -197,8 +197,49 @@ def go_project_struct_defs(project):
     return result
 
 
+_GO_FUNC_ALIAS_CACHE = {}
+
+
+def go_project_func_aliases(project):
+    key = str(Path(project).resolve())
+    cached = _GO_FUNC_ALIAS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    aliases = {}
+    direct = {
+        "os.UserHomeDir": "__go_user_home_dir",
+        "os.Getenv": "__go_getenv",
+        "os.LookupEnv": "__go_lookup_env",
+        "os.Geteuid": "__go_geteuid",
+        "exec.LookPath": "__go_look_path",
+    }
+    try:
+        paths = sorted(Path(project).rglob("*.go"))
+    except OSError:
+        paths = []
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        for match in re.finditer(r"(?m)^\s*(?:var\s+)?([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*(?://[^\n]*)?$", text):
+            target = f"{match.group(2)}.{match.group(3)}"
+            if target in direct:
+                aliases[match.group(1)] = direct[target]
+        for match in re.finditer(r"(?m)^\s*(?:var\s+)?([A-Za-z_]\w*)\s*=\s*func\b", text):
+            tail = text[match.end():match.end() + 600]
+            if "exec.LookPath" in tail and "return path" in tail:
+                aliases[match.group(1)] = "__go_look_path_str"
+            elif "os.Stat" in tail and "IsDir" in tail:
+                aliases[match.group(1)] = "__go_is_dir"
+    _GO_FUNC_ALIAS_CACHE[key] = aliases
+    return aliases
+
+
 class GoParser:
-    def __init__(self, source, param_map, struct_defs=None):
+    def __init__(self, source, param_map, struct_defs=None, func_aliases=None):
         self.tokens = tokenize_go(source)
         self.i = 0
         self.param_map = param_map
@@ -208,6 +249,7 @@ class GoParser:
         self.closures = {}
         self.json_vars = {}
         self.named_structs = dict(struct_defs or {})
+        self.func_aliases = dict(func_aliases or {})
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -1584,6 +1626,9 @@ class GoParser:
                     node = ast.Call(func=ast.Name(id="__go_sort_slice", ctx=ast.Load()), args=sort_args, keywords=[])
                     return node
                 raise UnsupportedDraft(f"unsupported sort.{method}")
+            if tok in getattr(self, "func_aliases", {}) and self.peek()[1] == "(":
+                aargs = self.args()
+                return ast.Call(func=ast.Name(id=self.func_aliases[tok], ctx=ast.Load()), args=aargs, keywords=[])
             if mapped_name := self.param_map.get(tok, tok):
                 if mapped_name in self.hashers and self.peek()[1] == ".":
                     self.next()
@@ -1701,9 +1746,10 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 oargs = self.args()
                 os_map = {"Getenv": "__go_getenv", "LookupEnv": "__go_lookup_env",
-                          "UserHomeDir": "__go_user_home_dir", "ReadFile": "__go_read_file",
+                          "UserHomeDir": "__go_user_home_dir", "Geteuid": "__go_geteuid",
+                          "ReadFile": "__go_read_file",
                           "Stat": "__go_stat", "Lstat": "__go_stat", "Readlink": "__go_read_link"}
-                expected = 0 if oname == "UserHomeDir" else 1
+                expected = 0 if oname in ("UserHomeDir", "Geteuid") else 1
                 if oname not in os_map or len(oargs) != expected:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 return ast.Call(func=ast.Name(id=os_map[oname], ctx=ast.Load()), args=oargs, keywords=[])
