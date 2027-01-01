@@ -7300,7 +7300,43 @@ def map_setup(args, arg_types, prefix):
     return lines, ", ".join(values)
 
 
-def tests_for_entry(key, info):
+def wrap_env_test(lines, env_wrap):
+    if not env_wrap:
+        return "\n".join(lines)
+    return "\n".join([lines[0], "    provide { std.sys.Host } {"] + ["    " + line for line in lines[1:-1]] + ["    }", lines[-1]])
+
+
+def env_needing_functions(port_text):
+    return set(re.findall(r"pub\s+fn\s+(\w+)\b[^\n]*needs\s*\{[^}]*std\.sys\.Env", port_text))
+
+
+def add_env_needs(port_text):
+    names = re.findall(r"\bpub\s+fn\s+(\w+)\s*\(", port_text)
+    while True:
+        env_names = env_needing_functions(port_text)
+        changed = False
+        for name in names:
+            if name in env_names:
+                continue
+            block = extract_function(port_text, name)
+            if block is None:
+                continue
+            calls_env = any(re.search(rf"\b{re.escape(env_name)}\s*\(", block[block.find("{"): ]) for env_name in env_names)
+            if not calls_env:
+                continue
+            header = block.split("\n", 1)[0]
+            if " fails {" in header:
+                new_header = header.replace(" fails {", " needs { std.sys.Env } fails {", 1)
+            else:
+                new_header = header[:-1].rstrip() + " needs { std.sys.Env } {"
+            port_text = port_text.replace(block, new_header + block[len(header):], 1)
+            changed = True
+            env_names.add(name)
+        if not changed:
+            return port_text
+
+
+def tests_for_entry(key, info, env_wrap=False):
     fn = info["blood_fn"]
     fails = bool(info.get("errors"))
     arg_types = info.get("arg_types") or []
@@ -7325,11 +7361,11 @@ def tests_for_entry(key, info):
                 map_key = coerce_map_key(raw_key, key_type)
                 lines.append(f"    assert {variable}.get({blood_literal_typed(map_key, key_type)})? == {blood_literal_typed(record['result'][raw_key], value_type)}")
             lines.append("}")
-            blocks.append("\n".join(lines))
+            blocks.append(wrap_env_test(lines, env_wrap))
         else:
             expected = blood_literal_typed(record["result"], return_type)
             lines = [f"test {title} {{"] + setup + [f"    assert {call} == {expected}", "}"]
-            blocks.append("\n".join(lines))
+            blocks.append(wrap_env_test(lines, env_wrap))
     for index, error in enumerate(info.get("errors", []), start=1):
         title = blood_literal(f"{key} error {index}")
         setup, args = map_setup(error["args"], arg_types, f"e{index}")
@@ -7344,21 +7380,24 @@ def tests_for_entry(key, info):
             "    }",
             "}",
         ])
-        blocks.append("\n".join(lines))
+        blocks.append(wrap_env_test(lines, env_wrap))
     return "\n\n".join(blocks)
 
 
-def tests_text(state):
+def tests_text(state, env_fns=()):
     parts = [f"namespace {NAMESPACE}"]
     for key in sorted(state["units"]):
-        text = tests_for_entry(key, state["units"][key])
+        info = state["units"][key]
+        text = tests_for_entry(key, info, info.get("blood_fn") in env_fns)
         if text:
             parts.append(text)
     return "\n\n".join(parts) + "\n"
 
 
 def write_tests(project, state):
-    write_text(project / "blood/port_tests.blood", tests_text(state))
+    port_path = project / "blood/port.blood"
+    env_fns = env_needing_functions(port_path.read_text()) if port_path.exists() else set()
+    write_text(project / "blood/port_tests.blood", tests_text(state, env_fns))
 
 
 def write_package(project):
@@ -10615,6 +10654,7 @@ class PyTranslator:
         self.declared = set()
         self.drop_first = drop_first
         self.fails = fails
+        self.needs_env = False
         self.defaults = dict(defaults or {})
         self.functions = dict(functions or {})
         self.constants = dict(constants or {})
@@ -11435,6 +11475,26 @@ class PyTranslator:
                 if t != "str":
                     raise UnsupportedDraft("filepath.Clean needs str")
                 return f"std.path.normalize({c})", "str"
+            if name == "__go_user_home_dir" and not node.args and not node.keywords:
+                self.needs_env = True
+                return (
+                    "({ let go_home_ok: bool = try { let _ = std.os.env(\"HOME\")?; true } catch { std.NotFound { .. } => false }; "
+                    "let go_home: str = try { std.os.env(\"HOME\")? } catch { std.NotFound { .. } => \"\" }; (go_home, go_home_ok) })",
+                    "tuple<str, bool>",
+                )
+            if name in ("__go_getenv", "__go_lookup_env") and len(node.args) == 1 and not node.keywords:
+                key_code, key_type = self.expr(node.args[0])
+                if key_type != "str":
+                    raise UnsupportedDraft("os.Getenv key needs str")
+                self.needs_env = True
+                if name == "__go_getenv":
+                    return "(try { std.os.env(" + key_code + ")? } catch { std.NotFound { .. } => \"\" })", "str"
+                return (
+                    "({ let go_env_v: str = try { std.os.env(" + key_code + ")? } catch { std.NotFound { .. } => \"\" }; "
+                    "let go_env_ok: bool = try { let _ = std.os.env(" + key_code + ")?; true } catch { std.NotFound { .. } => false }; "
+                    "(go_env_v, go_env_ok) })",
+                    "tuple<str, bool>",
+                )
             if name == "__go_url_parse" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
@@ -14141,8 +14201,9 @@ class PyTranslator:
                 lines.append("    " + text)
             else:
                 lines.append("    " + text)
+        needs = " needs { std.sys.Env }" if self.needs_env else ""
         fails = " fails { PortError }" if self.fails else ""
-        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)}{fails} {{"
+        header = f"pub fn {self.types['__fn_name__']}({', '.join(args)}) -> {blood_type(self.ret)}{needs}{fails} {{"
         return header + "\n" + "\n".join(lines) + "\n}"
 
 
@@ -16067,6 +16128,18 @@ class GoParser:
                 if len(cargs) != 2:
                     raise UnsupportedDraft("unsupported cmp.Compare arity")
                 return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=cargs, keywords=[])
+            if tok == "os" and self.peek()[1] == ".":
+                self.next()
+                _, oname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported os.{oname}")
+                oargs = self.args()
+                os_map = {"Getenv": "__go_getenv", "LookupEnv": "__go_lookup_env",
+                          "UserHomeDir": "__go_user_home_dir"}
+                expected = 0 if oname == "UserHomeDir" else 1
+                if oname not in os_map or len(oargs) != expected:
+                    raise UnsupportedDraft(f"unsupported os.{oname}")
+                return ast.Call(func=ast.Name(id=os_map[oname], ctx=ast.Load()), args=oargs, keywords=[])
             if tok == "url" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()
@@ -17816,6 +17889,8 @@ def cmd_draft(args):
             continue
         port_text = port_text.replace(block, code, 1)
         drafted.append(key)
+    if not getattr(args, "dry_run", False) and drafted:
+        port_text = add_env_needs(port_text)
     dry_run = bool(getattr(args, "dry_run", False))
     if not dry_run:
         port_path.write_text(port_text)
@@ -17898,7 +17973,7 @@ def cmd_mutate(args):
     if unported:
         print("mutate failed: unported units remain; run gate first")
         return 1
-    baseline_tests = tests_text(state)
+    baseline_tests = tests_text(state, env_needing_functions(port_text))
     candidates = mutation_candidates(port_text)
     limit = max(1, args.limit)
     candidates = candidates[:limit]
