@@ -12392,3 +12392,40 @@ class GoJsonListAndTypeSwitchTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoTimeNowAndFmtHexTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_time_now_since_until_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module timeprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"time\"\n\n"
+                "func IsExpired(unixSec int64) bool { return time.Now().Unix() > unixSec }\n"
+                "func WithinTen(unixSec int64) bool { return time.Since(time.Unix(unixSec, 0)) < 10*time.Second }\n"
+                "func IsFuture(unixSec int64) bool { return time.Until(time.Unix(unixSec, 0)) > 0 }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_fmt_hex_block_in_string_concat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module hexstrprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"crypto/sha256\"\n\t\"encoding/hex\"\n)\n\n"
+                "func AdID(raw string) string {\n"
+                "\tsum := sha256.Sum256([]byte(raw))\n"
+                "\treturn \"fb-ad-\" + hex.EncodeToString(sum[:8])\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

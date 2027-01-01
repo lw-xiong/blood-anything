@@ -253,8 +253,31 @@ class PyTranslator:
                 f"{ok_var} }})"
             )
             return code, "bool"
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli") and not node.keywords:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
             fname = node.func.id
+            if fname == "__go_time_now":
+                if len(node.args) != 0:
+                    raise UnsupportedDraft("time.Now takes no arguments")
+                self.needs.add("std.sys.Clock")
+                return "(std.time.wall_ns())", "time"
+            if fname in ("__go_time_since", "__go_time_until"):
+                if len(node.args) != 1:
+                    raise UnsupportedDraft("time duration helper needs one argument")
+                arg_code, arg_type = self.expr(node.args[0])
+                if arg_type != "time":
+                    raise UnsupportedDraft("time duration helper needs time")
+                self.needs.add("std.sys.Clock")
+                if fname == "__go_time_since":
+                    return f"(std.time.wall_ns() - ({arg_code}))", "i64"
+                return f"(({arg_code}) - std.time.wall_ns())", "i64"
+            if fname == "__go_time_unix":
+                if len(node.args) != 2:
+                    raise UnsupportedDraft("time.Unix needs two arguments")
+                sec_code, sec_type = self.expr(node.args[0])
+                nsec_code, nsec_type = self.expr(node.args[1])
+                if sec_type != "i64" or nsec_type != "i64":
+                    raise UnsupportedDraft("time.Unix needs i64 arguments")
+                return f"((({sec_code}) * 1000000000i64) + ({nsec_code}))", "time"
             if fname == "__go_time_parse":
                 if len(node.args) != 2 or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str):
                     raise UnsupportedDraft("time.Parse needs a constant layout")
@@ -281,9 +304,21 @@ class PyTranslator:
             return f"(({value_code}) * {factor})", "time"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
             method = node.func.attr
-            if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After"):
+            if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After", "Add", "Unix", "UnixMilli", "UnixMicro", "UnixNano", "IsZero"):
                 base_code, base_type = self.expr(node.func.value)
                 if base_type == "time":
+                    if method in ("Unix", "UnixMilli", "UnixMicro", "UnixNano") and not node.args:
+                        factor = {"Unix": 1000000000, "UnixMilli": 1000000, "UnixMicro": 1000, "UnixNano": 1}[method]
+                        if factor == 1:
+                            return f"(({base_code}))", "i64"
+                        return f"((({base_code}) / {factor}i64))", "i64"
+                    if method == "IsZero" and not node.args:
+                        return f"(({base_code}) == 0i64)", "bool"
+                    if method == "Add" and len(node.args) == 1:
+                        dur_code, dur_type = self.expr(node.args[0])
+                        if dur_type != "i64":
+                            raise UnsupportedDraft("time.Add needs duration")
+                        return f"(({base_code}) + ({dur_code}))", "time"
                     if method == "UTC" and not node.args:
                         return base_code, "time"
                     if method == "Format" and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
@@ -1776,9 +1811,8 @@ class PyTranslator:
                     raise UnsupportedDraft("fmt %x width")
                 if btype in ("bytes", "str"):
                     hx = self.fresh("go_fh_s")
-                    lines = ["({" if not upper else "({"]
                     data = code if btype == "bytes" else f"std.bytes.of_str({code})"
-                    lines = [f"    let {hx}: str = std.enc.hex_str({data})"]
+                    lines = ["({", f"    let {hx}: str = std.enc.hex_str({data})"]
                     if upper:
                         lines.append(f"    let {hx}_u: str = {hx}.upper()")
                         hx = f"{hx}_u"
