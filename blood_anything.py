@@ -11301,6 +11301,17 @@ class PyTranslator:
                 if bt != "str" or tt != "str":
                     raise UnsupportedDraft("filepath.Rel needs str")
                 return f"std.path.relative({bc}, {tc})", "str"
+            if name == "__go_compare" and len(node.args) == 2 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                bc, bt = self.expr(node.args[1])
+                if at != bt or at not in ("i64", "f64", "str"):
+                    raise UnsupportedDraft("cmp.Compare needs matching ordered operands")
+                av, bv, cv = self.fresh("go_cmp_a"), self.fresh("go_cmp_b"), self.fresh("go_cmp_r")
+                return (
+                    f"({{ let {av} = {ac}; let {bv} = {bc}; let {cv}: i64 = 0i64; "
+                    f"if {av} < {bv} {{ {cv} = -1i64 }} else if {av} > {bv} {{ {cv} = 1i64 }}; {cv} }})",
+                    "i64",
+                )
             if name == "__go_parse_bool" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
@@ -15751,6 +15762,8 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_replace_one", ctx=ast.Load()), args=[args[0], args[1], args[2]], keywords=[])
                 if name == "ContainsAny" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
+                if name == "Compare" and len(args) == 2:
+                    return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("FieldsFunc", "ContainsFunc", "IndexFunc") and len(args) == 2 and isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure":
                     helper = {"FieldsFunc": "__go_fields_func", "ContainsFunc": "__go_contains_func", "IndexFunc": "__go_index_func"}[name]
                     return ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=args, keywords=[])
@@ -15838,6 +15851,15 @@ class GoParser:
                 if fname not in fmap or (fname != "Join" and len(fargs) != 1 and fname != "Rel"):
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
+            if tok == "cmp" and self.peek()[1] == ".":
+                self.next()
+                _, cname = self.next()
+                if cname != "Compare" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported cmp.{cname}")
+                cargs = self.args()
+                if len(cargs) != 2:
+                    raise UnsupportedDraft("unsupported cmp.Compare arity")
+                return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=cargs, keywords=[])
             if tok == "url" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()
