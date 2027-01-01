@@ -3287,6 +3287,11 @@ class PyTranslator:
                 self.types[name] = self.ret
                 return f"let {name} = Vec.new<{blood_type(self.ret[5:-1])}>()"
             if isinstance(stmt.value, ast.Dict) and not stmt.value.keys and name not in self.declared:
+                explicit_map = getattr(stmt.value, "_go_map_type", None)
+                if explicit_map:
+                    self.declared.add(name)
+                    self.types[name] = explicit_map
+                    return f"let {name} = Map.new<str, {blood_type(explicit_map[9:-1])}>()"
                 if isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">"):
                     self.declared.add(name)
                     self.types[name] = self.ret
