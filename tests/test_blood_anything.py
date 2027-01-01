@@ -13807,3 +13807,18 @@ class GoBytesAppendTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoHeteroMapJsonTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_mixed_map_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module heterojson\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "encoding/json"\n\nfunc traeParams(mode string) string {\n\tcp := map[string]any{\n\t\t"language":        "en-us",\n\t\t"is_privacy_mode": 0,\n\t\t"solo_chat_mode":  mode,\n\t\t"enabled":         true,\n\t\t"version":         1.5,\n\t}\n\tb, _ := json.Marshal(cp)\n\treturn string(b)\n}\n\nfunc ParamsFixed(s string) string { return traeParams("on") }\nfunc ParamsDyn(s string) string { return traeParams(s) }\nfunc ParamsEmpty(s string) string { return traeParams("") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

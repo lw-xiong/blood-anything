@@ -4181,6 +4181,35 @@ class PyTranslator:
                 self.declared.add(name)
                 self.types[name] = "floatmap"
                 return f"let {name}: i64 = 0i64"
+            if (
+                isinstance(stmt.value, ast.Dict)
+                and name not in self.declared
+                and stmt.value.keys
+                and all(isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)
+                        for key_node in stmt.value.keys)
+            ):
+                hetero = []
+                for key_node, value_node in zip(stmt.value.keys, stmt.value.values):
+                    vc, vt = self.expr(value_node)
+                    hetero.append((key_node.value, vc, vt))
+                vtypes = {vt for _, _, vt in hetero}
+                if len(vtypes) > 1 and vtypes <= {"str", "bool", "i64", "f64"}:
+                    builder = self.fresh("go_jo")
+                    lines = [f"let {builder} = std.json.object()"]
+                    for key, vc, vt in sorted(hetero, key=lambda item: item[0]):
+                        if vt in ("str", "bool"):
+                            val = (f"try {{ std.json.Value.parse(std.json.encode({vc}))? }} "
+                                   f"catch {{ std.json.Bad {{ .. }} => std.json.Value.Null }}")
+                        elif vt == "i64":
+                            lit = f"{vc}i64" if vc.isdigit() or (vc.startswith("-") and vc[1:].isdigit()) else vc
+                            val = f"std.json.Value.from_i64({lit})"
+                        else:
+                            val = f"std.json.Value.from_f64({vc})"
+                        lines.append(f"{builder}.push({blood_literal(key)}.clone(), {val})")
+                    lines.append(f"{builder}.finish()")
+                    self.declared.add(name)
+                    self.types[name] = "json"
+                    return "let " + name + ": std.json.Value = ({\n" + "\n".join(lines) + "\n})"
             if isinstance(stmt.value, ast.Dict) and name not in self.declared:
                 entries = []
                 inner = None
