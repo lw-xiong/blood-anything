@@ -6504,6 +6504,8 @@ def coerce_map_key(raw, key_type):
 
 
 def blood_type(btype):
+    if btype == "url":
+        return "(str, str, str, str, str)"
     if btype == "builder":
         return "std.bytes.Bytes"
     if btype == "bytes":
@@ -10704,6 +10706,52 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported constant type")
 
     def expr(self, node):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and self.types.get(node.value.id) == "url":
+            fields = {"Scheme": 0, "Host": 1, "Path": 2, "RawQuery": 3, "Fragment": 4}
+            if node.attr in fields:
+                return "(" + node.value.id + "." + str(fields[node.attr]) + ".clone())", "str"
+        if (
+            isinstance(node, ast.Call)
+            and len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("Get", "Has")
+            and isinstance(node.func.value, ast.Call)
+            and not node.func.value.keywords
+            and not node.func.value.args
+            and isinstance(node.func.value.func, ast.Attribute)
+            and node.func.value.func.attr == "Query"
+            and isinstance(node.func.value.func.value, ast.Name)
+            and self.types.get(node.func.value.func.value.id) == "url"
+        ):
+            var = node.func.value.func.value.id
+            qkey, qkt = self.expr(node.args[0])
+            if qkt != "str":
+                raise UnsupportedDraft("url.Values.Get key must be str")
+            if node.func.attr == "Get":
+                return (
+                    "(try { std.url.query_param((" + var + ".3).clone(), " + qkey + ")? } catch { std.NotFound { .. } => \"\".clone(), std.Malformed { .. } => \"\".clone() })",
+                    "str",
+                )
+            return (
+                "(try { let _ = std.url.query_param((" + var + ".3).clone(), " + qkey + ")?; true } catch { std.NotFound { .. } => false, std.Malformed { .. } => false })",
+                "bool",
+            )
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "url" and not node.keywords and not node.args:
+            var = node.func.value.id
+            method = node.func.attr
+            hv = self.fresh("go_uh")
+            if method == "IsAbs":
+                return "(" + var + ".0.len() > 0u64)", "bool"
+            if method == "Hostname":
+                tpl = """({ let @H@: str = (@V@.1).clone(); if std.text.starts_with(@H@, "[") { let @C@: i64 = -1i64; let @I@: i64 = 0i64; let @N@: i64 = @H@.len().to_i64(); while @I@ < @N@ { if @H@.byte(@I@.to_u64()).to_i64() == 93i64 { @C@ = @I@; break }; @I@ = @I@ + 1i64 }; if @C@ > 0i64 { @H@[1u64..@C@.to_u64()].clone() } else { @H@.clone() } } else { let @C@: i64 = -1i64; let @I@: i64 = 0i64; let @N@: i64 = @H@.len().to_i64(); while @I@ < @N@ { if @H@.byte(@I@.to_u64()).to_i64() == 58i64 { @C@ = @I@; break }; @I@ = @I@ + 1i64 }; if @C@ >= 0i64 { @H@[0u64..@C@.to_u64()].clone() } else { @H@.clone() } } })"""
+                code = tpl.replace("@H@", hv).replace("@C@", hv + "_c").replace("@I@", hv + "_i").replace("@N@", hv + "_n").replace("@V@", var)
+                return code, "str"
+            if method == "Port":
+                tpl = """({ let @H@: str = (@V@.1).clone(); let @C@: i64 = -1i64; let @I@: i64 = 0i64; let @N@: i64 = @H@.len().to_i64(); let @B@: bool = std.text.starts_with(@H@, "["); while @I@ < @N@ { let @D@: i64 = @H@.byte(@I@.to_u64()).to_i64(); if @B@ { if @D@ == 93i64 { @C@ = @I@; break } } else { if @D@ == 58i64 { @C@ = @I@; break } }; @I@ = @I@ + 1i64 }; if @C@ < 0i64 || @C@ + 1i64 >= @N@ { "".clone() } else if @B@ { if @H@.byte((@C@ + 1i64).to_u64()).to_i64() == 58i64 { @H@[(@C@ + 2i64).to_u64()..@N@.to_u64()].clone() } else { "".clone() } } else { @H@[(@C@ + 1i64).to_u64()..@N@.to_u64()].clone() } })"""
+                code = tpl.replace("@H@", hv).replace("@C@", hv + "_c").replace("@I@", hv + "_i").replace("@N@", hv + "_n").replace("@B@", hv + "_b").replace("@D@", hv + "_d").replace("@V@", var)
+                return code, "str"
+            raise UnsupportedDraft("unsupported url method " + method)
         if isinstance(node, ast.Constant):
             value = node.value
             if value is None:
@@ -11387,6 +11435,116 @@ class PyTranslator:
                 if t != "str":
                     raise UnsupportedDraft("filepath.Clean needs str")
                 return f"std.path.normalize({c})", "str"
+            if name == "__go_url_parse" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("url.Parse needs str")
+                names = {}
+                for key in ["S","N","HS","SE","C0","SI","CC","SCHEME","REST","HOST","REM","RN","J","JC","AUTH","AN","AP","AI","RN2","FS","FI","WOF","FRAGRAW","WN","QP","QI","PATHRAW","RAWQ","PATHD","OKP","FRAGD","OKF","OK"]:
+                    names[key] = self.fresh("go_up_" + key.lower())
+                tpl = """({
+    let @S@: str = (@C@).clone()
+    let @N@: i64 = @S@.len().to_i64()
+    let @HS@: bool = false
+    let @SE@: i64 = 0i64
+    if @N@ > 0i64 {
+        let @C0@: i64 = @S@.byte(0u64).to_i64()
+        if (@C0@ >= 65i64 && @C0@ <= 90i64) || (@C0@ >= 97i64 && @C0@ <= 122i64) {
+            let @SI@: i64 = 1i64
+            while @SI@ < @N@ {
+                let @CC@: i64 = @S@.byte(@SI@.to_u64()).to_i64()
+                if @CC@ == 58i64 {
+                    @HS@ = true
+                    @SE@ = @SI@
+                    @SI@ = @N@
+                } else if (@CC@ >= 65i64 && @CC@ <= 90i64) || (@CC@ >= 97i64 && @CC@ <= 122i64) || (@CC@ >= 48i64 && @CC@ <= 57i64) || @CC@ == 43i64 || @CC@ == 45i64 || @CC@ == 46i64 {
+                    @SI@ = @SI@ + 1i64
+                } else {
+                    @SI@ = @N@
+                }
+            }
+        }
+    }
+    let @SCHEME@: str = ""
+    let @REST@: str = @S@.clone()
+    if @HS@ {
+        @SCHEME@ = @S@[0u64..@SE@.to_u64()].clone().lower()
+        @REST@ = @S@[(@SE@ + 1i64).to_u64()..@N@.to_u64()].clone()
+    }
+    let @HOST@: str = ""
+    let @REM@: str = ""
+    if std.text.starts_with(@REST@, "//") {
+        let @RN@: i64 = @REST@.len().to_i64()
+        let @J@: i64 = 2i64
+        while @J@ < @RN@ {
+            let @JC@: i64 = @REST@.byte(@J@.to_u64()).to_i64()
+            if @JC@ == 47i64 || @JC@ == 63i64 || @JC@ == 35i64 { break }
+            @J@ = @J@ + 1i64
+        }
+        let @AUTH@: str = @REST@[2u64..@J@.to_u64()].clone()
+        let @AN@: i64 = @AUTH@.len().to_i64()
+        let @AP@: i64 = -1i64
+        let @AI@: i64 = 0i64
+        while @AI@ < @AN@ {
+            if @AUTH@.byte(@AI@.to_u64()).to_i64() == 64i64 { @AP@ = @AI@ }
+            @AI@ = @AI@ + 1i64
+        }
+        if @AP@ >= 0i64 {
+            @HOST@ = @AUTH@[(@AP@ + 1i64).to_u64()..@AN@.to_u64()].clone()
+        } else {
+            @HOST@ = @AUTH@.clone()
+        }
+        @REM@ = @REST@[@J@.to_u64()..@RN@.to_u64()].clone()
+    } else if @HS@ {
+        @REM@ = ""
+    } else {
+        @REM@ = @REST@.clone()
+    }
+    let @RN2@: i64 = @REM@.len().to_i64()
+    let @FS@: i64 = -1i64
+    let @FI@: i64 = 0i64
+    while @FI@ < @RN2@ {
+        if @REM@.byte(@FI@.to_u64()).to_i64() == 35i64 { @FS@ = @FI@; break }
+        @FI@ = @FI@ + 1i64
+    }
+    let @WOF@: str = ""
+    if @FS@ >= 0i64 {
+        @WOF@ = @REM@[0u64..@FS@.to_u64()].clone()
+    } else {
+        @WOF@ = @REM@.clone()
+    }
+    let @FRAGRAW@: str = ""
+    if @FS@ >= 0i64 {
+        @FRAGRAW@ = @REM@[(@FS@ + 1i64).to_u64()..@RN2@.to_u64()].clone()
+    }
+    let @WN@: i64 = @WOF@.len().to_i64()
+    let @QP@: i64 = -1i64
+    let @QI@: i64 = 0i64
+    while @QI@ < @WN@ {
+        if @WOF@.byte(@QI@.to_u64()).to_i64() == 63i64 { @QP@ = @QI@; break }
+        @QI@ = @QI@ + 1i64
+    }
+    let @PATHRAW@: str = ""
+    if @QP@ >= 0i64 {
+        @PATHRAW@ = @WOF@[0u64..@QP@.to_u64()].clone()
+    } else {
+        @PATHRAW@ = @WOF@.clone()
+    }
+    let @RAWQ@: str = ""
+    if @QP@ >= 0i64 {
+        @RAWQ@ = @WOF@[(@QP@ + 1i64).to_u64()..@WN@.to_u64()].clone()
+    }
+    let @PATHD@: str = ""
+    let @OKP@: bool = try { std.url.decode_component(@PATHRAW@, mut @PATHD@)?; true } catch { std.Malformed { .. } => false }
+    let @FRAGD@: str = ""
+    let @OKF@: bool = try { std.url.decode_component(@FRAGRAW@, mut @FRAGD@)?; true } catch { std.Malformed { .. } => false }
+    let @OK@: bool = @OKP@ && @OKF@
+    ((@SCHEME@, @HOST@, @PATHD@, @RAWQ@, @FRAGD@), @OK@)
+})"""
+                code = tpl.replace("@C@", c)
+                for key, name in sorted(names.items(), key=lambda kv: -len(kv[0])):
+                    code = code.replace("@" + key + "@", name)
+                return code, "tuple<url, bool>"
             if name in ("__go_url_query_escape", "__go_url_path_escape") and len(node.args) == 1 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
@@ -13074,7 +13232,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:
@@ -15916,7 +16074,8 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported url.{uname}")
                 uargs = self.args()
                 url_map = {"QueryEscape": "__go_url_query_escape", "PathEscape": "__go_url_path_escape",
-                           "QueryUnescape": "__go_url_query_unescape", "PathUnescape": "__go_url_path_unescape"}
+                           "QueryUnescape": "__go_url_query_unescape", "PathUnescape": "__go_url_path_unescape",
+                           "Parse": "__go_url_parse"}
                 if uname not in url_map or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported url.{uname}")
                 return ast.Call(func=ast.Name(id=url_map[uname], ctx=ast.Load()), args=uargs, keywords=[])
