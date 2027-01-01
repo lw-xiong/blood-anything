@@ -8279,6 +8279,50 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:is_candidate", "app:jailbreak_file_stem"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_indexfunc_formatuint_parsebool_path_abs_and_runelen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"path/filepath\"\n"
+                "\t\"strconv\"\n"
+                "\t\"strings\"\n"
+                "\t\"unicode/utf8\"\n"
+                ")\n"
+                "\n"
+                "func FmtUint(n uint64) string { return strconv.FormatUint(n, 10) }\n"
+                "\n"
+                "func ParseB(s string) bool {\n"
+                "\tb, err := strconv.ParseBool(strings.TrimSpace(s))\n"
+                "\tif err != nil { return false }\n"
+                "\treturn b\n"
+                "}\n"
+                "\n"
+                "func FirstSlash(s string) int64 {\n"
+                "\treturn int64(strings.IndexFunc(s, func(r rune) bool { return r == '/' }))\n"
+                "}\n"
+                "\n"
+                "func IsAbsP(p string) bool { return filepath.IsAbs(p) }\n"
+                "func Slash(p string) string { return filepath.ToSlash(p) }\n"
+                "\n"
+                "func RuneLenOf(r int) int {\n"
+                "\treturn utf8.RuneLen(rune(r))\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["app:first_slash", "app:fmt_uint", "app:is_abs_p", "app:parse_b", "app:rune_len_of", "app:slash"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:

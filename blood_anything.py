@@ -11285,6 +11285,40 @@ class PyTranslator:
                 if name == "__go_utf8_count_bytes":
                     return f"std.text.char_count(std.text.from_utf8_lossy({c})).to_i64()", "i64"
                 return f"try {{ let _ = std.text.from_utf8(({c}).clone())?; true }} catch {{ std.Malformed {{ .. }} => false }}", "bool"
+            if name == "__go_path_identity" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("path helper needs str")
+                return f"({c}).clone()", "str"
+            if name == "__go_path_is_abs" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath.IsAbs needs str")
+                return f"std.path.is_abs_in(std.path.PathFlavor.Posix, {c})", "bool"
+            if name == "__go_path_rel" and len(node.args) == 2 and not node.keywords:
+                bc, bt = self.expr(node.args[0])
+                tc, tt = self.expr(node.args[1])
+                if bt != "str" or tt != "str":
+                    raise UnsupportedDraft("filepath.Rel needs str")
+                return f"std.path.relative({bc}, {tc})", "str"
+            if name == "__go_parse_bool" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("strconv.ParseBool needs str")
+                sv = self.fresh("go_pb_s")
+                ok = "( " + " || ".join(f"{sv} == {blood_literal(x)}" for x in ["1", "t", "T", "TRUE", "true", "True"]) + " )"
+                bad = "( " + " || ".join(f"{sv} == {blood_literal(x)}" for x in ["0", "f", "F", "FALSE", "false", "False"]) + " )"
+                return f"({{ let {sv}: str = ({c}).clone(); if {bad} {{ (false, true) }} else if {ok} {{ (true, true) }} else {{ (false, false) }} }})", "tuple<bool, bool>"
+            if name == "__go_utf8_runelen" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "i64":
+                    raise UnsupportedDraft("utf8.RuneLen needs i64")
+                rv = self.fresh("go_rl")
+                return (
+                    f"({{ let {rv}: i64 = {c}; if {rv} < 0i64 || {rv} > 1114111i64 || ({rv} >= 55296i64 && {rv} <= 57343i64) {{ -1i64 }} "
+                    f"else if {rv} < 128i64 {{ 1i64 }} else if {rv} < 2048i64 {{ 2i64 }} else if {rv} < 65536i64 {{ 3i64 }} else {{ 4i64 }} }})",
+                    "i64",
+                )
             if name == "__go_path_join" and node.args and not node.keywords:
                 codes = []
                 for a in node.args:
@@ -11488,7 +11522,7 @@ class PyTranslator:
                     "    })",
                 ]
                 return "\n".join(lines), "str"
-            if name in ("__go_fields_func", "__go_contains_func") and len(node.args) == 2 and not node.keywords:
+            if name in ("__go_fields_func", "__go_contains_func", "__go_index_func") and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
                     raise UnsupportedDraft("strings.Func helper needs str")
@@ -11518,6 +11552,21 @@ class PyTranslator:
                         "})",
                     ]
                     return "\n".join(lines), "bool"
+                if name == "__go_index_func":
+                    lines = [
+                        "({",
+                        f"    let {src_var}: str = ({s_code}).clone()",
+                        f"    let {out_var}: i64 = -1i64",
+                        f"    for {pair_var} in {src_var}.char_indices() {{",
+                        f"        let {u_var}: u32 = {pair_var}.1",
+                        f"        let {code_var}: i64 = {u_var}.to_i64()",
+                        f"        let {ch_var}: bool = {pred_code}",
+                        f"        if {ch_var} {{ {out_var} = {pair_var}.0.to_i64(); break }}",
+                        "    }",
+                        f"    {out_var}",
+                        "})",
+                    ]
+                    return "\n".join(lines), "i64"
                 lines = [
                     "({",
                     f"    let {src_var}: str = ({s_code}).clone()",
@@ -15628,12 +15677,14 @@ class GoParser:
                     bits = args[1]
                     if isinstance(bits, ast.Constant) and bits.value in (32, 64) and not isinstance(bits.value, bool):
                         return ast.Call(func=ast.Name(id="__go_parse_f64", ctx=ast.Load()), args=[args[0]], keywords=[])
-                if name == "FormatInt" and len(args) == 2:
+                if name in ("FormatInt", "FormatUint") and len(args) == 2:
                     base = args[1]
                     if isinstance(base, ast.Constant) and isinstance(base.value, int) and base.value in (2, 8, 10, 16):
                         if base.value == 10:
                             return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
                         return ast.Call(func=ast.Name(id="__go_format_int", ctx=ast.Load()), args=args, keywords=[])
+                if name == "ParseBool" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_parse_bool", ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
@@ -15700,8 +15751,9 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_replace_one", ctx=ast.Load()), args=[args[0], args[1], args[2]], keywords=[])
                 if name == "ContainsAny" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
-                if name in ("FieldsFunc", "ContainsFunc") and len(args) == 2 and isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure":
-                    return ast.Call(func=ast.Name(id="__go_fields_func" if name == "FieldsFunc" else "__go_contains_func", ctx=ast.Load()), args=args, keywords=[])
+                if name in ("FieldsFunc", "ContainsFunc", "IndexFunc") and len(args) == 2 and isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure":
+                    helper = {"FieldsFunc": "__go_fields_func", "ContainsFunc": "__go_contains_func", "IndexFunc": "__go_index_func"}[name]
+                    return ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=args, keywords=[])
                 if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
                     needle = args[1]
                     if name == "LastIndexByte":
@@ -15769,7 +15821,7 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 uargs = self.args()
                 umap = {"RuneCountInString": "__go_utf8_count_str", "RuneCount": "__go_utf8_count_bytes",
-                        "ValidString": "__go_utf8_valid_str", "Valid": "__go_utf8_valid_bytes"}
+                        "ValidString": "__go_utf8_valid_str", "Valid": "__go_utf8_valid_bytes", "RuneLen": "__go_utf8_runelen"}
                 if uname not in umap or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
@@ -15781,8 +15833,9 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 fargs = self.args()
                 fmap = {"Join": "__go_path_join", "Base": "__go_path_base", "Dir": "__go_path_dir",
-                        "Ext": "__go_path_ext", "Clean": "__go_path_clean"}
-                if fname not in fmap or (fname != "Join" and len(fargs) != 1):
+                        "Ext": "__go_path_ext", "Clean": "__go_path_clean", "ToSlash": "__go_path_identity",
+                        "FromSlash": "__go_path_identity", "IsAbs": "__go_path_is_abs", "Rel": "__go_path_rel"}
+                if fname not in fmap or (fname != "Join" and len(fargs) != 1 and fname != "Rel"):
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
             if tok == "url" and self.peek()[1] == ".":
