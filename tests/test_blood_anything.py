@@ -8791,6 +8791,36 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_exec_look_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "look.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"os/exec\"\n"
+                "\n"
+                "func FindTool(name string) string {\n"
+                "\tif p, err := exec.LookPath(name); err == nil { return p }\n"
+                "\treturn \"\"\n"
+                "}\n"
+                "\n"
+                "func HasTool(name string) bool {\n"
+                "\t_, err := exec.LookPath(name)\n"
+                "\treturn err == nil\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["look:find_tool", "look:has_tool"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
