@@ -8660,6 +8660,79 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_os_files_json_marshal_and_eval_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "fs_json.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"encoding/json\"\n"
+                "\t\"os\"\n"
+                "\t\"path/filepath\"\n"
+                ")\n"
+                "\n"
+                "func ReadOr(path string, def string) string {\n"
+                "\tdata, err := os.ReadFile(path)\n"
+                "\tif err != nil { return def }\n"
+                "\treturn string(data) + \"!\"\n"
+                "}\n"
+                "\n"
+                "func FileSize(path string) int64 {\n"
+                "\tinfo, err := os.Stat(path)\n"
+                "\tif err != nil { return -1 }\n"
+                "\tif info.IsDir() { return -2 }\n"
+                "\treturn info.Size()\n"
+                "}\n"
+                "\n"
+                "func SameLink(path string) string {\n"
+                "\ttarget, err := os.Readlink(path)\n"
+                "\tif err != nil { return \"\" }\n"
+                "\treturn target\n"
+                "}\n"
+                "\n"
+                "func LExists(p string) bool {\n"
+                "\t_, err := os.Lstat(p)\n"
+                "\treturn err == nil\n"
+                "}\n"
+                "\n"
+                "func JSONQuote(s string) string {\n"
+                "\tb, err := json.Marshal(s)\n"
+                "\tif err != nil { return \"\\\"\\\"\" }\n"
+                "\treturn string(b)\n"
+                "}\n"
+                "\n"
+                "func MetadataUserID(deviceID string, accountUUID string, sessionID string) string {\n"
+                "\tb, _ := json.Marshal(map[string]string{\n"
+                "\t\t\"device_id\":    deviceID,\n"
+                "\t\t\"account_uuid\": accountUUID,\n"
+                "\t\t\"session_id\":   sessionID,\n"
+                "\t})\n"
+                "\treturn string(b)\n"
+                "}\n"
+                "\n"
+                "func Resolved(path string) string {\n"
+                "\tif resolved, err := filepath.EvalSymlinks(path); err == nil {\n"
+                "\t\treturn resolved\n"
+                "\t}\n"
+                "\treturn filepath.Clean(path)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = [
+                "fs_json:file_size", "fs_json:j_s_o_n_quote", "fs_json:l_exists",
+                "fs_json:metadata_user_i_d", "fs_json:read_or", "fs_json:resolved", "fs_json:same_link",
+            ]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
