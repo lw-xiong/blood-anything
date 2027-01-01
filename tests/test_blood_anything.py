@@ -12978,3 +12978,23 @@ class GoSimpleRegexReplaceTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexLiteralFindAndNilCompareTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regex_literal_find_and_nil_compare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxfindprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"regexp\"\n\n"
+                "var openRe = regexp.MustCompile(`<tool_call>`)\n"
+                "var closeRe = regexp.MustCompile(`</tool_call>`)\n\n"
+                "func HasCall(text string) bool { m := openRe.FindStringSubmatch(text); return m != nil }\n"
+                "func StripOne(text string) string { open := openRe.FindStringIndex(text); if open == nil { return text }; rest := text[open[1]:]; close := closeRe.FindStringIndex(rest); if close == nil { return text }; return text[:open[0]] + rest[close[1]:] }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

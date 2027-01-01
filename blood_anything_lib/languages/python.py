@@ -667,6 +667,15 @@ class PyTranslator:
             if isinstance(node.op, ast.Invert) and btype == "i64":
                 return f"(~{code})", "i64"
             raise UnsupportedDraft("unsupported unary op")
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Eq, ast.NotEq)):
+            left_none = isinstance(node.left, ast.Constant) and node.left.value is None
+            right_none = isinstance(node.right, ast.Constant) and node.right.value is None
+            if left_none != right_none:
+                other = node.right if left_none else node.left
+                oc, ot = self.expr(other)
+                if isinstance(ot, str) and (ot.startswith("list<") or ot.startswith("map<")):
+                    op = "==" if isinstance(node.op, ast.Eq) else "!="
+                    return f"({oc}.len() {op} 0u64)", "bool"
         if isinstance(node, ast.BinOp):
             left, lt = self.expr(node.left)
             right, rt = self.expr(node.right)
@@ -1287,6 +1296,28 @@ class PyTranslator:
                 return self.regex_match_code(pat, node.args[0])
             if isinstance(pat, str) and node.func.attr == "ReplaceAllString" and len(node.args) == 2:
                 return self.regex_replace_code(pat, node.args[0], node.args[1])
+            if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\*+?()[]{}|^$"):
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                pfx = self.fresh("go_rf")
+                s_, f_ = pfx+"_s", pfx+"_f"
+                if node.func.attr == "FindStringIndex":
+                    return (
+                        f"({{ let {s_}: str = ({ac}).clone()\n"
+                        f"    if std.text.contains({s_}, {blood_literal(pat)}) {{\n"
+                        f"        let {f_}: u64 = std.text.find({s_}, {blood_literal(pat)}) ?? 0u64\n"
+                        f"        [{f_}.to_i64(), ({f_}.to_i64() + {len(pat)}i64)]\n"
+                        f"    }} else {{ Vec.new<i64>() }}\n"
+                        f"}})",
+                        "list<i64>",
+                    )
+                return (
+                    f"({{ let {s_}: str = ({ac}).clone()\n"
+                    f"    if std.text.contains({s_}, {blood_literal(pat)}) {{ [{blood_literal(pat)}.clone()] }} else {{ Vec.new<str>() }}\n"
+                    f"}})",
+                    "list<str>",
+                )
             qualified = f"{node.func.value.id}.{node.func.attr}"
             if qualified in self.functions:
                 fn_name, ret_type = self.functions[qualified]
