@@ -2557,6 +2557,36 @@ class PyTranslator:
                     raise UnsupportedDraft(f"unsupported digest {kind}")
                 var = self.fresh("go_dg")
                 return f"({{ let {var}: Vec<u8> = {fn}({data_code}).to_vec(); {var} }})", "bytes"
+            if (name == "__go_binary_read" and len(node.args) == 3 and not node.keywords
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, bool)
+                    and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+                big = node.args[0].value
+                method = node.args[1].value
+                width = {"Uint8": 1, "Uint16": 2, "Uint32": 4, "Uint64": 8}.get(method)
+                if width is None:
+                    raise UnsupportedDraft("unsupported binary read width")
+                ac, at = self.expr(node.args[2])
+                if at not in ("bytes", "list<i64>"):
+                    raise UnsupportedDraft("binary read needs bytes")
+                p = self.fresh("go_br")
+                elem = f"{p}_b[{p}_i.to_u64()].to_i64()" if at == "bytes" else f"{p}_b[{p}_i.to_u64()]"
+                if big:
+                    step = f"    {p}_v = ({p}_v << 8i64) | {p}_x"
+                else:
+                    step = f"    {p}_v = {p}_v | ({p}_x << ({p}_i * 8i64))"
+                return (
+                    f"({{ let {p}_b: Vec<u8> = ({ac}).clone()\n"
+                    f"    let {p}_v: i64 = 0i64\n"
+                    f"    let {p}_i: i64 = 0i64\n"
+                    f"    while {p}_i < {width}i64 {{\n"
+                    f"        let {p}_x: i64 = {elem}\n"
+                    f"{step}\n"
+                    f"        {p}_i = {p}_i + 1i64\n"
+                    f"    }}\n"
+                    f"    {p}_v\n"
+                    f"}})",
+                    "i64",
+                )
             if name == "__go_hex_encode" and len(node.args) == 1 and not node.keywords:
                 data_code, data_type = self.expr(node.args[0])
                 if data_type not in ("bytes", "str"):

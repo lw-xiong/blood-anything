@@ -13989,3 +13989,18 @@ class GoIIFEConstSetTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoBinaryEndianTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_binary_big_endian_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module binaryprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"crypto/sha256"\n\t"encoding/binary"\n\t"fmt"\n\t"regexp"\n\t"strconv"\n\t"strings"\n)\n\nvar numericRe = regexp.MustCompile(`^-?\\d+$`)\n\nfunc zcodeDeviceMid(deviceID string) string {\n\tif id := strings.TrimSpace(deviceID); id != "" {\n\t\treturn id\n\t}\n\tconst seed = "9router-zcode-billing"\n\tsum := sha256.Sum256([]byte(seed))\n\tlo := binary.BigEndian.Uint64(sum[8:])\n\treturn fmt.Sprintf("%08x-%04x-4%03x-%04x-%012x",\n\t\tbinary.BigEndian.Uint32(sum[:4]), binary.BigEndian.Uint16(sum[4:6]),\n\t\tbinary.BigEndian.Uint16(sum[6:8])&0x0fff,\n\t\tuint16(lo>>48)&0x3fff|0x8000, lo&0xffffffffffff)\n}\n\nfunc numericSessionID(sessionID string) string {\n\ts := strings.TrimSpace(sessionID)\n\tif s == "" || len(s) > 256 {\n\t\treturn ""\n\t}\n\tif numericRe.MatchString(s) {\n\t\treturn s\n\t}\n\tsum := sha256.Sum256([]byte(s))\n\tn := binary.BigEndian.Uint64(sum[:8]) & 0x7fffffffffffffff\n\treturn "-" + strconv.FormatUint(n, 10)\n}\n\nfunc DeviceEmpty(s string) string { return zcodeDeviceMid("") }\nfunc DeviceTrim(s string) string { return zcodeDeviceMid("  abc  ") }\nfunc NumericDigits(s string) string { return numericSessionID("-12345") }\nfunc NumericName(s string) string { return numericSessionID("session-abc") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

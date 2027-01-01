@@ -1558,6 +1558,20 @@ class GoParser:
                 if len(args) != 1:
                     raise UnsupportedDraft("unsupported Go conversion")
                 return ast.Call(func=ast.Name(id=conversions[tok], ctx=ast.Load()), args=args, keywords=[])
+            if tok == "binary" and self.peek()[1] == ".":
+                self.next()
+                ok1, order = self.next()
+                if ok1 != "id" or not self.accept("."):
+                    raise UnsupportedDraft("unsupported binary order")
+                ok2, method = self.next()
+                if (ok2 != "id" or method not in ("Uint8", "Uint16", "Uint32", "Uint64")
+                        or order not in ("BigEndian", "LittleEndian") or self.peek()[1] != "("):
+                    raise UnsupportedDraft(f"unsupported binary.{order}.{method}")
+                bargs = self.args()
+                if len(bargs) != 1:
+                    raise UnsupportedDraft("unsupported binary read arity")
+                return ast.Call(func=ast.Name(id="__go_binary_read", ctx=ast.Load()),
+                                args=[ast.Constant(value=(order == "BigEndian")), ast.Constant(value=method), bargs[0]], keywords=[])
             if tok == "fmt" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
