@@ -1183,11 +1183,110 @@ class PyTranslator:
             )
         raise UnsupportedDraft("unsupported regex pattern")
 
+    def regex_replace_code(self, pattern, src_node, repl_node):
+        sc, st = self.expr(src_node)
+        rc, rt = self.expr(repl_node)
+        if st != "str" or rt != "str":
+            raise UnsupportedDraft("regex ReplaceAllString needs str")
+        def builder_code(mode):
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_, b_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_b"
+            lines = [
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+            ]
+            if mode == "ws":
+                lines += [
+                    f"    let {pfx}_inws: bool = false",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {s_}.len().to_i64() {{",
+                    f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                    f"        if {b_} == 32i64 || {b_} == 9i64 || {b_} == 10i64 || {b_} == 13i64 || {b_} == 11i64 || {b_} == 12i64 {{",
+                    f"            if !{pfx}_inws {{ {out_}.push_str({r_}.clone()); {pfx}_inws = true }}",
+                    f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {pfx}_inws = false }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                ]
+            elif mode == "tags":
+                lines += [
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {s_}.len().to_i64() {{",
+                    f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                    f"        if {b_} == 60i64 {{",
+                    f"            let {pfx}_j: i64 = {i_} + 1i64",
+                    f"            let {pfx}_found: bool = false",
+                    f"            while {pfx}_j < {s_}.len().to_i64() {{",
+                    f"                if {s_}.byte({pfx}_j.to_u64()).to_i64() == 62i64 {{ {pfx}_found = true; {pfx}_j = {pfx}_j + 1i64; break }}",
+                    f"                {pfx}_j = {pfx}_j + 1i64",
+                    f"            }}",
+                    f"            if {pfx}_found {{ {out_}.push_str({r_}.clone()); {i_} = {pfx}_j }}",
+                    f"            else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                    f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                    f"    }}",
+                ]
+            elif mode == "bracket_suffix":
+                lines += [
+                    f"    let {pfx}_open: i64 = -1i64",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {s_}.len().to_i64() {{",
+                    f"        if {s_}.byte({i_}.to_u64()).to_i64() == 91i64 {{ {pfx}_open = {i_} }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                    f"    if {pfx}_open >= 0i64 && {s_}.len() > 0u64 && {s_}.byte({s_}.len() - 1u64).to_i64() == 93i64 {{",
+                    f"        let {pfx}_k: i64 = 0i64",
+                    f"        while {pfx}_k < {pfx}_open {{ {out_}.push_byte({s_}.byte({pfx}_k.to_u64())); {pfx}_k = {pfx}_k + 1i64 }}",
+                    f"        {out_}.push_str({r_}.clone())",
+                    f"    }} else {{ {out_}.push_str({s_}.clone()) }}",
+                ]
+            elif mode == "date_suffix":
+                lines += [
+                    f"    let {pfx}_ok: bool = {s_}.len() >= 9u64 && {s_}.byte({s_}.len() - 9u64).to_i64() == 45i64",
+                    f"    if {pfx}_ok {{",
+                    f"        let {pfx}_k: i64 = {s_}.len().to_i64() - 8i64",
+                    f"        while {pfx}_k < {s_}.len().to_i64() {{",
+                    f"            let {b_}: i64 = {s_}.byte({pfx}_k.to_u64()).to_i64()",
+                    f"            if {b_} < 48i64 || {b_} > 57i64 {{ {pfx}_ok = false }}",
+                    f"            {pfx}_k = {pfx}_k + 1i64",
+                    f"        }}",
+                    f"    }}",
+                    f"    if {pfx}_ok {{",
+                    f"        let {pfx}_k: i64 = 0i64",
+                    f"        while {pfx}_k < {s_}.len().to_i64() - 9i64 {{ {out_}.push_byte({s_}.byte({pfx}_k.to_u64())); {pfx}_k = {pfx}_k + 1i64 }}",
+                    f"        {out_}.push_str({r_}.clone())",
+                    f"    }} else {{ {out_}.push_str({s_}.clone()) }}",
+                ]
+            else:
+                lines += [
+                    f"    let {pfx}_mlen: i64 = {len(pattern)}i64",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {s_}.len().to_i64() {{",
+                    f"        if {i_} + {pfx}_mlen <= {s_}.len().to_i64() && {s_}[{i_}.to_u64()..({i_} + {pfx}_mlen).to_u64()].clone() == {blood_literal(pattern)} {{",
+                    f"            {out_}.push_str({r_}.clone()); {i_} = {i_} + {pfx}_mlen",
+                    f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                    f"    }}",
+                ]
+            lines.append(f"    ({out_}.to_str() ?? \"\")\n}})")
+            return "\n".join(lines), "str"
+        if pattern == r"\s+":
+            return builder_code("ws")
+        if pattern == r"<[^>]*>":
+            return builder_code("tags")
+        if pattern == r"\[[^\]]*\]$":
+            return builder_code("bracket_suffix")
+        if pattern == r"-\d{8}$":
+            return builder_code("date_suffix")
+        if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
+            return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
+        raise UnsupportedDraft("unsupported regex replacement")
+
     def call(self, node):
         if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and not node.keywords:
             pat = self.constants.get(node.func.value.id)
             if isinstance(pat, str) and node.func.attr == "MatchString" and len(node.args) == 1:
                 return self.regex_match_code(pat, node.args[0])
+            if isinstance(pat, str) and node.func.attr == "ReplaceAllString" and len(node.args) == 2:
+                return self.regex_replace_code(pat, node.args[0], node.args[1])
             qualified = f"{node.func.value.id}.{node.func.attr}"
             if qualified in self.functions:
                 fn_name, ret_type = self.functions[qualified]

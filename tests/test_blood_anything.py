@@ -12952,3 +12952,29 @@ class GoMimeAndUrlParseQueryTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoSimpleRegexReplaceTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regex_replace_all_string_simple_patterns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxreplprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"regexp\"\n\n"
+                "var wsRe = regexp.MustCompile(`\\s+`)\n"
+                "var tagRe = regexp.MustCompile(`<[^>]*>`)\n"
+                "var suffixRe = regexp.MustCompile(`\\[[^\\]]*\\]$`)\n"
+                "var dateRe = regexp.MustCompile(`-\\d{8}$`)\n"
+                "var litRe = regexp.MustCompile(`abc`)\n\n"
+                "func CollapseWS(s string) string { return wsRe.ReplaceAllString(s, \" \") }\n"
+                "func StripTags(s string) string { return tagRe.ReplaceAllString(s, \" \") }\n"
+                "func Canon(s string) string { return suffixRe.ReplaceAllString(s, \"\") }\n"
+                "func StripDate(s string) string { return dateRe.ReplaceAllString(s, \"\") }\n"
+                "func ReplaceLit(s string) string { return litRe.ReplaceAllString(s, \"X\") }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
