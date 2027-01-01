@@ -11588,6 +11588,37 @@ class PyTranslator:
                     "(go_env_v, go_env_ok) })",
                     "tuple<str, bool>",
                 )
+            if name == "__go_look_path" and len(node.args) == 1 and not node.keywords:
+                fc, ft = self.expr(node.args[0])
+                if ft != "str":
+                    raise UnsupportedDraft("exec.LookPath needs str")
+                self.needs.add("std.sys.Env")
+                self.needs.add("std.sys.Fs")
+                lv = self.fresh("go_lp")
+                tpl = """({
+    let @FILE@: str = (@F@).clone()
+    let @FOUND@: str = ""
+    if std.text.contains(@FILE@, "/") {
+        let @OK@: bool = try { let @ST@ = std.sys.Fs.stat(@FILE@.clone())?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
+        if @OK@ { @FOUND@ = @FILE@.clone() }
+    } else if @FILE@.len() > 0u64 {
+        let @PATHV@: str = try { std.os.env("PATH")? } catch { std.NotFound { .. } => "" }
+        for @DIR@ in std.text.split(@PATHV@, ":") {
+            if @DIR@.len() == 0u64 { continue }
+            let @CAND@: str = "${@DIR@}/${@FILE@}"
+            let @OK@: bool = try { let @ST@ = std.sys.Fs.stat(@CAND@.clone())?; match @ST@.kind { std.sys.FileKind.File => true, _ => false } } catch { std.sys.IoError { .. } => false }
+            if @OK@ {
+                @FOUND@ = @CAND@.clone()
+                break
+            }
+        }
+    }
+    (@FOUND@.clone(), @FOUND@.len() > 0u64)
+})"""
+                code = (tpl.replace("@F@", fc).replace("@FILE@", lv + "_f").replace("@FOUND@", lv + "_out")
+                       .replace("@OK@", lv + "_ok").replace("@ST@", lv + "_st").replace("@PATHV@", lv + "_path")
+                       .replace("@DIR@", lv + "_dir").replace("@CAND@", lv + "_cand"))
+                return code, "tuple<str, bool>"
             if name in ("__go_bytes_contains", "__go_bytes_has_prefix", "__go_bytes_has_suffix", "__go_bytes_equal") and len(node.args) == 2 and not node.keywords:
                 a_code, a_type = self.expr(node.args[0])
                 b_code, b_type = self.expr(node.args[1])
@@ -16509,6 +16540,15 @@ class GoParser:
                 if len(cargs) != 2:
                     raise UnsupportedDraft("unsupported cmp.Compare arity")
                 return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=cargs, keywords=[])
+            if tok == "exec" and self.peek()[1] == ".":
+                self.next()
+                _, ename = self.next()
+                if self.peek()[1] != "(" or ename != "LookPath":
+                    raise UnsupportedDraft(f"unsupported exec.{ename}")
+                eargs = self.args()
+                if len(eargs) != 1:
+                    raise UnsupportedDraft("unsupported exec.LookPath arity")
+                return ast.Call(func=ast.Name(id="__go_look_path", ctx=ast.Load()), args=eargs, keywords=[])
             if tok == "json" and self.peek()[1] == ".":
                 self.next()
                 _, jname = self.next()
