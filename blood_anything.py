@@ -11588,6 +11588,24 @@ class PyTranslator:
                     "(go_env_v, go_env_ok) })",
                     "tuple<str, bool>",
                 )
+            if name in ("__go_bytes_contains", "__go_bytes_has_prefix", "__go_bytes_has_suffix", "__go_bytes_equal") and len(node.args) == 2 and not node.keywords:
+                a_code, a_type = self.expr(node.args[0])
+                b_code, b_type = self.expr(node.args[1])
+                def to_text(code, typ):
+                    if typ == "str":
+                        return code
+                    if typ == "bytes":
+                        return "std.text.from_utf8_lossy(" + code + ")"
+                    raise UnsupportedDraft("bytes helper needs bytes or str")
+                ac = to_text(a_code, a_type)
+                bc = to_text(b_code, b_type)
+                if name == "__go_bytes_has_prefix":
+                    return "std.text.starts_with(" + ac + ", " + bc + ")", "bool"
+                if name == "__go_bytes_has_suffix":
+                    return "std.text.ends_with(" + ac + ", " + bc + ")", "bool"
+                if name == "__go_bytes_equal":
+                    return "(" + ac + " == " + bc + ")", "bool"
+                return "std.text.contains(" + ac + ", " + bc + ")", "bool"
             if name == "__go_json_marshal" and len(node.args) == 1 and not node.keywords:
                 if isinstance(node.args[0], ast.Dict):
                     pairs = []
@@ -16142,9 +16160,21 @@ class GoParser:
             if tok == "fmt" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
-                if name != "Sprintf" or self.peek()[1] != "(":
+                if name not in ("Sprintf", "Fprintf") or self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported fmt.{name}")
-                call_args = self.args()
+                builder_node = None
+                if name == "Fprintf":
+                    self.expect("(")
+                    if not self.accept("&"):
+                        raise UnsupportedDraft("unsupported fmt.Fprintf writer")
+                    builder_node = self.expression()
+                    self.expect(",")
+                    call_args = [self.expression()]
+                    while self.accept(","):
+                        call_args.append(self.expression())
+                    self.expect(")")
+                else:
+                    call_args = self.args()
                 if not call_args or not isinstance(call_args[0], ast.Constant) or not isinstance(call_args[0].value, str):
                     raise UnsupportedDraft("unsupported fmt.Sprintf format")
                 text = call_args[0].value
@@ -16209,12 +16239,26 @@ class GoParser:
                 if values:
                     raise UnsupportedDraft("extra fmt.Sprintf value")
                 if not parts:
+                    if name == "Fprintf":
+                        return ast.Call(func=ast.Name(id="__go_builder_str_push", ctx=ast.Load()), args=[builder_node, ast.Constant(value="")], keywords=[])
                     return ast.Constant(value="")
                 result = parts[0]
                 for part in parts[1:]:
                     result = ast.BinOp(left=result, op=ast.Add(), right=part)
+                if name == "Fprintf":
+                    return ast.Call(func=ast.Name(id="__go_builder_str_push", ctx=ast.Load()), args=[builder_node, result], keywords=[])
                 return result
 
+            if tok == "bytes" and self.peek()[1] == ".":
+                self.next()
+                _, bname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported bytes.{bname}")
+                bargs = self.args()
+                bmap = {"Contains": "__go_bytes_contains", "HasPrefix": "__go_bytes_has_prefix", "HasSuffix": "__go_bytes_has_suffix", "Equal": "__go_bytes_equal"}
+                if bname not in bmap or len(bargs) != 2:
+                    raise UnsupportedDraft(f"unsupported bytes.{bname}")
+                return ast.Call(func=ast.Name(id=bmap[bname], ctx=ast.Load()), args=bargs, keywords=[])
             if tok == "math" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
