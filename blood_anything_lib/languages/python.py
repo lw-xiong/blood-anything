@@ -140,6 +140,47 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported constant type")
 
     def expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
+            return "std.json.Value.Null", "json"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_field" and len(node.args) == 3 and not node.keywords:
+            if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)
+                    and isinstance(node.args[2], ast.Constant) and isinstance(node.args[2].value, str)):
+                raise UnsupportedDraft("bad Go JSON field metadata")
+            base_code, base_type = self.expr(node.args[0])
+            if base_type != "json":
+                raise UnsupportedDraft("unsupported Go JSON field base")
+            tag = blood_literal(node.args[1].value)
+            get = f"(std.json.Value.get({base_code}, {tag}) ?? std.json.Value.Null)"
+            kind = node.args[2].value
+            if kind == "str":
+                return f"((std.json.Value.as_str({get}) ?? \"\").clone())", "str"
+            if kind == "bool":
+                return f"(std.json.Value.as_bool({get}) ?? false)", "bool"
+            if kind == "f64":
+                return f"(std.json.Value.as_f64({get}) ?? 0.0)", "f64"
+            if kind == "i64":
+                return f"(std.json.Value.as_i64({get}) ?? 0i64)", "i64"
+            if kind in ("json", "struct"):
+                return get, "json"
+            raise UnsupportedDraft("unsupported Go JSON field kind")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_unmarshal" and len(node.args) == 2 and not node.keywords:
+            target = node.args[0]
+            if not isinstance(target, ast.Name):
+                raise UnsupportedDraft("unsupported json.Unmarshal target")
+            data_code, data_type = self.expr(node.args[1])
+            if data_type == "bytes":
+                parse_call = f"std.json.Value.parse_bytes(({data_code}).clone())"
+            elif data_type == "str":
+                parse_call = f"std.json.Value.parse(({data_code}).clone())"
+            else:
+                raise UnsupportedDraft("unsupported json.Unmarshal data type")
+            ok_var = self.fresh("go_jok")
+            code = (
+                f"({{ let {ok_var}: bool = false\n"
+                f"{ok_var} = try {{ {target.id} = {parse_call}?; true }} catch {{ std.json.Bad {{ .. }} => false }}\n"
+                f"{ok_var} }})"
+            )
+            return code, "bool"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli") and not node.keywords:
             fname = node.func.id
             if fname == "__go_time_parse":

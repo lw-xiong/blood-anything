@@ -153,6 +153,7 @@ class GoParser:
         self.replacers = {}
         self.hashers = {}
         self.closures = {}
+        self.json_vars = {}
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -502,7 +503,12 @@ class GoParser:
                 if extra_kind != "id":
                     raise UnsupportedDraft("bad Go var declaration")
                 names.append(extra_name)
-            type_text = self.type_string_until({"=", ";", "}"})
+            struct_fields = None
+            if self.peek()[1] == "struct":
+                struct_fields = self.parse_struct_fields()
+                type_text = "struct"
+            else:
+                type_text = self.type_string_until({"=", ";", "}"})
             init_exprs = []
             if self.accept("="):
                 init_exprs.append(self.expression())
@@ -514,6 +520,12 @@ class GoParser:
                 self.accept(";")
                 return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=val) for nm, val in zip(names, init_exprs)]
             expr = init_exprs[0] if init_exprs else None
+            compact_type = type_text.replace(" ", "")
+            if expr is None and struct_fields is not None:
+                self.json_vars[names[0]] = struct_fields
+                expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
+            elif expr is None and (compact_type in ("any", "interface{}") or compact_type in ("map[string]any", "map[string]interface{}")):
+                expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
             if (len(names) == 1 and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
                     and expr.func.id == "__go_hash_init"):
                 self.hashers[self.param_map.get(names[0], names[0])] = expr.args[0].value if expr.args else True
@@ -700,6 +712,9 @@ class GoParser:
                 return left
 
     def unary(self):
+        if self.accept("&"):
+            operand = self.unary()
+            return ast.Call(func=ast.Name(id="__go_addr", ctx=ast.Load()), args=[operand], keywords=[])
         if self.accept("!"):
             return ast.UnaryOp(op=ast.Not(), operand=self.unary())
         if self.accept("-"):
@@ -735,6 +750,27 @@ class GoParser:
                 kind, attr = self.next()
                 if kind != "id":
                     raise UnsupportedDraft("bad Go selector")
+                fields = None
+                if isinstance(node, ast.Name) and node.id in getattr(self, "json_vars", {}):
+                    fields = self.json_vars[node.id]
+                elif getattr(node, "_json_fields", None) is not None:
+                    fields = node._json_fields
+                if fields is not None:
+                    if attr not in fields:
+                        raise UnsupportedDraft("bad Go selector")
+                    ftype = fields[attr]["type"]
+                    if ftype.get("pointer"):
+                        raise UnsupportedDraft("unsupported Go expression")
+                    tag = fields[attr]["tag"]
+                    if ftype.get("kind") == "struct":
+                        call = ast.Call(func=ast.Name(id="__go_json_field", ctx=ast.Load()),
+                                        args=[node, ast.Constant(value=tag), ast.Constant(value="struct")], keywords=[])
+                        call._json_fields = ftype["fields"]
+                        node = call
+                    else:
+                        node = ast.Call(func=ast.Name(id="__go_json_field", ctx=ast.Load()),
+                                        args=[node, ast.Constant(value=tag), ast.Constant(value=ftype.get("kind", "json"))], keywords=[])
+                    continue
                 node = ast.Attribute(value=node, attr=attr, ctx=ast.Load())
             elif self.accept("["):
                 if self.accept(":"):
@@ -810,6 +846,60 @@ class GoParser:
             elif token in ("]", ")"):
                 depth -= 1
             parts.append(self.next()[1])
+
+    def parse_struct_fields(self):
+        if self.accept("*"):
+            pass
+        self.expect("struct")
+        self.expect("{")
+        fields = {}
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                return fields
+            kind, fname = self.next()
+            if kind != "id":
+                raise UnsupportedDraft("bad Go struct field")
+            pointer = bool(self.accept("*"))
+            if self.peek()[1] == "struct":
+                nested = self.parse_struct_fields()
+                ftype = {"kind": "struct", "pointer": pointer, "fields": nested}
+            else:
+                parts = []
+                depth = 0
+                while True:
+                    k, tok = self.peek()
+                    if tok is None:
+                        raise UnsupportedDraft("unterminated Go struct field")
+                    if depth == 0 and (tok in (";", "}") or k == "str"):
+                        break
+                    if tok in ("[", "("):
+                        depth += 1
+                    elif tok in ("]", ")"):
+                        depth -= 1
+                    parts.append(self.next()[1])
+                gotype = "".join(parts)
+                if gotype == "string":
+                    fkind = "str"
+                elif gotype == "bool":
+                    fkind = "bool"
+                elif gotype in ("float64", "float32"):
+                    fkind = "f64"
+                elif gotype in ("int", "int64", "int32", "uint", "uint64", "uint32"):
+                    fkind = "i64"
+                elif gotype in ("any", "interface{}"):
+                    fkind = "json"
+                else:
+                    fkind = "json"
+                ftype = {"kind": fkind, "pointer": pointer, "gotype": gotype}
+            tag = fname
+            if self.peek()[0] == "str":
+                raw = self.next()[1]
+                match = re.search(r'json:"([^",]+)', raw)
+                if match:
+                    tag = match.group(1)
+            self.accept(";")
+            fields[fname] = {"type": ftype, "tag": tag}
 
     def make_call(self):
         self.expect("(")
@@ -1463,12 +1553,22 @@ class GoParser:
             if tok == "json" and self.peek()[1] == ".":
                 self.next()
                 _, jname = self.next()
-                if self.peek()[1] != "(" or jname != "Marshal":
+                if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported json.{jname}")
                 jargs = self.args()
-                if len(jargs) != 1:
-                    raise UnsupportedDraft("unsupported json.Marshal arity")
-                return ast.Call(func=ast.Name(id="__go_json_marshal", ctx=ast.Load()), args=jargs, keywords=[])
+                if jname == "Marshal":
+                    if len(jargs) != 1:
+                        raise UnsupportedDraft("unsupported json.Marshal arity")
+                    return ast.Call(func=ast.Name(id="__go_json_marshal", ctx=ast.Load()), args=jargs, keywords=[])
+                if jname == "Unmarshal" and len(jargs) >= 2:
+                    target = jargs[1]
+                    if not (isinstance(target, ast.Call) and isinstance(target.func, ast.Name)
+                            and target.func.id == "__go_addr" and len(target.args) == 1
+                            and isinstance(target.args[0], ast.Name)):
+                        raise UnsupportedDraft("unsupported json.Unmarshal target")
+                    return ast.Call(func=ast.Name(id="__go_json_unmarshal", ctx=ast.Load()),
+                                    args=[target.args[0], jargs[0]], keywords=[])
+                raise UnsupportedDraft(f"unsupported json.{jname}")
             if tok == "http" and self.peek()[1] == ".":
                 self.next()
                 _, hname = self.next()
