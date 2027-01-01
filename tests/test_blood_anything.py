@@ -12792,3 +12792,28 @@ class GoUtf8ConstAndMapLiteralArgTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNamedStringSliceLiteralTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_named_string_slice_literal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module levelprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "type Level string\n\n"
+                "const (\n\tLevelQuick Level = \"quick\"\n\tLevelStandard Level = \"standard\"\n\tLevelDeep Level = \"deep\"\n)\n\n"
+                "func Levels(level Level) []Level {\n"
+                "\tswitch level {\n"
+                "\tcase LevelDeep:\n\t\treturn []Level{LevelQuick, LevelStandard, LevelDeep}\n"
+                "\tcase LevelStandard:\n\t\treturn []Level{LevelQuick, LevelStandard}\n"
+                "\tdefault:\n\t\treturn []Level{LevelQuick}\n"
+                "\t}\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

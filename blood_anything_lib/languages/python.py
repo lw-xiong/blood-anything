@@ -1118,6 +1118,19 @@ class PyTranslator:
                     lines.append(f"    {var}\n}})")
                     return "\n".join(lines), "bytes"
                 if not (isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">")):
+                    if go_type.startswith("[]") and node.args[1:]:
+                        parts = [self.expr(el) for el in node.args[1:]]
+                        inner = parts[0][1]
+                        if inner not in ("i64", "f64", "str", "bool") or any(t != inner for _, t in parts):
+                            raise UnsupportedDraft("unsupported Go slice type")
+                        var = self.fresh("go_tl")
+                        lines = [f"({{\n    let {var} = Vec.new<{blood_type(inner)}>()"]
+                        for (code, _t), element in zip(parts, node.args[1:]):
+                            if inner == "str" and not isinstance(element, ast.Constant):
+                                code = f"{code}.clone()"
+                            lines.append(f"    {var}.push({code})")
+                        lines.append(f"    {var}\n}})")
+                        return "\n".join(lines), f"list<{inner}>"
                     raise UnsupportedDraft("unsupported Go slice type")
                 inner = btype[5:-1]
                 if not node.args[1:]:
@@ -3550,7 +3563,7 @@ class PyTranslator:
         if len(targets) < 2:
             return None
         if isinstance(stmt.value, (ast.Tuple, ast.List)) and len(targets) == len(stmt.value.elts):
-            if not all(isinstance(target, ast.Name) for target in targets):
+            if not all(isinstance(target, (ast.Name, ast.Subscript)) for target in targets):
                 raise UnsupportedDraft("unsupported multiple assignment target")
             evaluated = []
             value_types = []
@@ -3558,10 +3571,17 @@ class PyTranslator:
                 value_code, value_type = self.expr(value)
                 if value_type not in ("i64", "f64", "bool", "str"):
                     raise UnsupportedDraft("unsupported multiple assignment target")
-                if target.id != "_" and target.id in self.declared and self.types.get(target.id) != value_type:
-                    raise UnsupportedDraft("multiple assignment type mismatch")
-                if target.id != "_" and target.id in self.params and self.types.get(target.id) != value_type:
-                    raise UnsupportedDraft("multiple assignment type mismatch")
+                if isinstance(target, ast.Name):
+                    if target.id != "_" and target.id in self.declared and self.types.get(target.id) != value_type:
+                        raise UnsupportedDraft("multiple assignment type mismatch")
+                    if target.id != "_" and target.id in self.params and self.types.get(target.id) != value_type:
+                        raise UnsupportedDraft("multiple assignment type mismatch")
+                elif isinstance(target, ast.Subscript):
+                    if not isinstance(target.value, ast.Name):
+                        raise UnsupportedDraft("unsupported multiple assignment target")
+                    base_type = self.types.get(target.value.id)
+                    if not (isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")) or base_type[5:-1] != value_type:
+                        raise UnsupportedDraft("multiple assignment type mismatch")
                 if value_type == "str":
                     value_code = f"{value_code}.clone()"
                 evaluated.append(value_code)
@@ -3575,9 +3595,15 @@ class PyTranslator:
                 temps.append(tmp)
                 lines.append(f"let {tmp} = {value_code}")
             for target, tmp, value_type in zip(targets, temps, value_types):
+                keep = f"{tmp}.clone()" if value_type == "str" else tmp
+                if isinstance(target, ast.Subscript):
+                    key_code, key_type = self.expr(target.slice)
+                    if key_type != "i64":
+                        raise UnsupportedDraft("index target must be i64")
+                    lines.append(f"{target.value.id}[{key_code}] = {keep}")
+                    continue
                 if target.id == "_":
                     continue
-                keep = f"{tmp}.clone()" if value_type == "str" else tmp
                 if target.id in self.declared or target.id in self.types:
                     lines.append(f"{target.id} = {keep}")
                 else:
