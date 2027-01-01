@@ -192,6 +192,24 @@ class PyTranslator:
             if kind in ("json", "struct"):
                 return get, "json"
             raise UnsupportedDraft("unsupported Go JSON field kind")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_deref" and len(node.args) == 2 and not node.keywords:
+            if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+                raise UnsupportedDraft("bad Go pointer kind")
+            base_code, base_type = self.expr(node.args[0])
+            if base_type != "json":
+                raise UnsupportedDraft("unsupported Go pointer dereference")
+            kind = node.args[1].value
+            if kind == "str":
+                return f"((std.json.Value.as_str({base_code}) ?? \"\").clone())", "str"
+            if kind == "bool":
+                return f"(std.json.Value.as_bool({base_code}) ?? false)", "bool"
+            if kind == "f64":
+                return f"(std.json.Value.as_f64({base_code}) ?? 0.0)", "f64"
+            if kind == "i64":
+                return f"(std.json.Value.as_i64({base_code}) ?? 0i64)", "i64"
+            if kind == "json":
+                return base_code, "json"
+            raise UnsupportedDraft("unsupported Go pointer kind")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_unmarshal" and len(node.args) == 2 and not node.keywords:
             target = node.args[0]
             if not isinstance(target, ast.Name):

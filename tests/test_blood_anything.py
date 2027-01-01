@@ -12173,3 +12173,45 @@ class GoJsonMutationDraftTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJsonPointerFieldTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_pointer_fields_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jsonptrprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n"
+                "func ExtractError(body string, status int) string {\n"
+                "\tvar payload struct {\n"
+                "\t\tError *struct {\n"
+                "\t\t\tMessage string `json:\"message\"`\n"
+                "\t\t} `json:\"error\"`\n"
+                "\t\tMessage string `json:\"message\"`\n"
+                "\t}\n"
+                "\tif json.Unmarshal([]byte(body), &payload) == nil {\n"
+                "\t\tif payload.Error != nil && payload.Error.Message != \"\" { return payload.Error.Message }\n"
+                "\t\tif payload.Message != \"\" { return payload.Message }\n"
+                "\t}\n"
+                "\treturn fmt.Sprintf(\"HTTP %d\", status)\n"
+                "}\n\n"
+                "func TokenSplitExtras(raw string) (int, int) {\n"
+                "\tif raw == \"\" { return 0, 0 }\n"
+                "\tvar tokens struct {\n"
+                "\t\tCacheCreation *float64 `json:\"cache_creation_input_tokens\"`\n"
+                "\t\tReasoning     *float64 `json:\"reasoning_tokens\"`\n"
+                "\t}\n"
+                "\tif json.Unmarshal([]byte(raw), &tokens) != nil { return 0, 0 }\n"
+                "\tcacheCreation, reasoning := 0, 0\n"
+                "\tif tokens.CacheCreation != nil && *tokens.CacheCreation > 0 { cacheCreation = int(*tokens.CacheCreation) }\n"
+                "\tif tokens.Reasoning != nil && *tokens.Reasoning > 0 { reasoning = int(*tokens.Reasoning) }\n"
+                "\treturn cacheCreation, reasoning\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

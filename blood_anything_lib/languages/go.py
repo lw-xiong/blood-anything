@@ -712,6 +712,13 @@ class GoParser:
                 return left
 
     def unary(self):
+        if self.accept("*"):
+            operand = self.unary()
+            ptr_kind = getattr(operand, "_ptr_kind", None)
+            if ptr_kind is None:
+                raise UnsupportedDraft("unsupported Go expression")
+            return ast.Call(func=ast.Name(id="__go_json_deref", ctx=ast.Load()),
+                            args=[operand, ast.Constant(value=ptr_kind)], keywords=[])
         if self.accept("&"):
             operand = self.unary()
             return ast.Call(func=ast.Name(id="__go_addr", ctx=ast.Load()), args=[operand], keywords=[])
@@ -785,10 +792,23 @@ class GoParser:
                     if attr not in fields:
                         raise UnsupportedDraft("bad Go selector")
                     ftype = fields[attr]["type"]
-                    if ftype.get("pointer"):
-                        raise UnsupportedDraft("unsupported Go expression")
                     tag = fields[attr]["tag"]
-                    if ftype.get("kind") == "struct":
+                    if ftype.get("pointer"):
+                        inner = ftype.get("kind", "json")
+                        if inner == "struct":
+                            call = ast.Call(func=ast.Name(id="__go_json_field", ctx=ast.Load()),
+                                            args=[node, ast.Constant(value=tag), ast.Constant(value="struct")], keywords=[])
+                            call._json_fields = ftype["fields"]
+                            call._ptr_kind = "json"
+                            node = call
+                        elif inner in ("str", "bool", "f64", "i64"):
+                            call = ast.Call(func=ast.Name(id="__go_json_field", ctx=ast.Load()),
+                                            args=[node, ast.Constant(value=tag), ast.Constant(value="json")], keywords=[])
+                            call._ptr_kind = inner
+                            node = call
+                        else:
+                            raise UnsupportedDraft("unsupported Go expression")
+                    elif ftype.get("kind") == "struct":
                         call = ast.Call(func=ast.Name(id="__go_json_field", ctx=ast.Load()),
                                         args=[node, ast.Constant(value=tag), ast.Constant(value="struct")], keywords=[])
                         call._json_fields = ftype["fields"]
