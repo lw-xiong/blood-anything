@@ -13423,3 +13423,39 @@ func RedactPos(s string) bool { return RedactSecrets("password=hunter2xxx token:
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoFindStringSubmatchIndexRedactKeepLabelTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regex_submatch_index_keep_label(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rkprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+var labelledRe = regexp.MustCompile(`(?i)\b((?:api[_-]?key|apikey|secret[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?token|password|passwd)\s*["']?\s*[:=]\s*["']?)([A-Za-z0-9+/._-]{12,}={0,2})`)
+var bearerRe = regexp.MustCompile(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{1,}={0,2}`)
+
+func KeepLabel(match string) string {
+	loc := labelledRe.FindStringSubmatchIndex(match)
+	if len(loc) < 6 {
+		loc = bearerRe.FindStringSubmatchIndex(match)
+	}
+	if len(loc) < 4 || loc[3] < 0 {
+		return "[REDACTED]"
+	}
+	return match[:loc[3]] + "[REDACTED]"
+}
+
+func LabelPos(s string) bool { return KeepLabel("password=hunter2xxxxxx") == "password=[REDACTED]" }
+func BearerPos(s string) bool { return KeepLabel("Bearer abcdef12345") == "Bearer [REDACTED]" }
+func MissPos(s string) bool { return KeepLabel("nothing here") == "[REDACTED]" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

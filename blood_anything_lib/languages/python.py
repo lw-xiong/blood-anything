@@ -2304,6 +2304,80 @@ class PyTranslator:
                     f"}})",
                 ]
                 return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatchIndex" and len(node.args) == 1 and pat == r"""(?i)\b((?:api[_-]?key|apikey|secret[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?token|password|passwd)\s*["']?\s*[:=]\s*["']?)([A-Za-z0-9+/._-]{12,}={0,2})""":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_rk")
+                s_, low_, out_, i_ = v+"_s", v+"_l", v+"_o", v+"_i"
+                labels = ["secret_key", "secret-key", "secretkey", "access_token", "access-token", "accesstoken", "access_key", "access-key", "accesskey", "refresh_token", "refresh-token", "refreshtoken", "auth_token", "auth-token", "authtoken", "client_secret", "client-secret", "clientsecret", "private_token", "private-token", "privatetoken", "password", "passwd", "api_key", "api-key", "apikey"]
+                lab_chain_lines = []
+                first = True
+                for lab in labels:
+                    kw = "if" if first else "else if"
+                    first = False
+                    lab_chain_lines.append(f'{kw} {i_} + {len(lab)}i64 <= {v}_n && {low_}[{i_}.to_u64()..({i_} + {len(lab)}i64).to_u64()].clone() == "{lab}" {{ {v}_li = {len(lab)}i64 }}')
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {low_}: str = {s_}.lower()",
+                    f"    let {v}_n: i64 = {s_}.len().to_i64()",
+                    f"    let {out_}: Vec<i64> = Vec.new<i64>()",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {v}_n {{",
+                    f"        let {v}_prevw: bool = {i_} > 0i64 && (({low_}.byte(({i_} - 1i64).to_u64()).to_i64() >= 97i64 && {low_}.byte(({i_} - 1i64).to_u64()).to_i64() <= 122i64) || ({low_}.byte(({i_} - 1i64).to_u64()).to_i64() >= 48i64 && {low_}.byte(({i_} - 1i64).to_u64()).to_i64() <= 57i64) || {low_}.byte(({i_} - 1i64).to_u64()).to_i64() == 95i64)",
+                    f"        if !{v}_prevw {{",
+                    f"            let {v}_li: i64 = -1i64",
+                    "            " + "\n            ".join(lab_chain_lines),
+                    f"            if {v}_li >= 0i64 {{",
+                    f"                let {v}_p: i64 = {i_} + {v}_li",
+                    f"                while {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 13i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                if {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 34i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 39i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                while {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 13i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                if {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 58i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 61i64) {{",
+                    f"                    {v}_p = {v}_p + 1i64",
+                    f"                    while {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 13i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                    if {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 34i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 39i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"                    let {v}_g1: i64 = {v}_p",
+                    f"                    let {v}_q: i64 = {v}_p; let {v}_cnt: i64 = 0i64",
+                    f"                    while {v}_q < {v}_n {{ let b: i64 = {s_}.byte({v}_q.to_u64()).to_i64(); if (b >= 48i64 && b <= 57i64) || (b >= 65i64 && b <= 90i64) || (b >= 97i64 && b <= 122i64) || b == 43i64 || b == 47i64 || b == 46i64 || b == 95i64 || b == 45i64 {{ {v}_cnt = {v}_cnt + 1i64; {v}_q = {v}_q + 1i64 }} else {{ break }} }}",
+                    f"                    if {v}_cnt >= 12i64 {{ let {v}_eq: i64 = 0i64; while {v}_q < {v}_n && {s_}.byte({v}_q.to_u64()).to_i64() == 61i64 && {v}_eq < 2i64 {{ {v}_q = {v}_q + 1i64; {v}_eq = {v}_eq + 1i64 }}; {out_}.push({i_}); {out_}.push({v}_q); {out_}.push({i_}); {out_}.push({v}_g1); {out_}.push({v}_p); {out_}.push({v}_q); break }}",
+                    f"                }}",
+                    f"            }}",
+                    f"        }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                    f"    {out_}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<i64>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatchIndex" and len(node.args) == 1 and pat == r"""(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{1,}={0,2}""":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_rb")
+                s_, low_, out_, i_ = v+"_s", v+"_l", v+"_o", v+"_i"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {low_}: str = {s_}.lower()",
+                    f"    let {v}_n: i64 = {s_}.len().to_i64()",
+                    f"    let {out_}: Vec<i64> = Vec.new<i64>()",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} + 7i64 <= {v}_n {{",
+                    f"        let {v}_prevw: bool = {i_} > 0i64 && (({low_}.byte(({i_} - 1i64).to_u64()).to_i64() >= 97i64 && {low_}.byte(({i_} - 1i64).to_u64()).to_i64() <= 122i64) || ({low_}.byte(({i_} - 1i64).to_u64()).to_i64() >= 48i64 && {low_}.byte(({i_} - 1i64).to_u64()).to_i64() <= 57i64) || {low_}.byte(({i_} - 1i64).to_u64()).to_i64() == 95i64)",
+                    f"        if !{v}_prevw && {low_}[{i_}.to_u64()..({i_} + 6i64).to_u64()].clone() == \"bearer\" && ({s_}.byte(({i_} + 6i64).to_u64()).to_i64() == 32i64 || {s_}.byte(({i_} + 6i64).to_u64()).to_i64() == 9i64 || {s_}.byte(({i_} + 6i64).to_u64()).to_i64() == 10i64 || {s_}.byte(({i_} + 6i64).to_u64()).to_i64() == 13i64) {{",
+                    f"            let {v}_p: i64 = {i_} + 6i64",
+                    f"            while {v}_p < {v}_n && ({s_}.byte({v}_p.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 9i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 10i64 || {s_}.byte({v}_p.to_u64()).to_i64() == 13i64) {{ {v}_p = {v}_p + 1i64 }}",
+                    f"            let {v}_g1: i64 = {v}_p",
+                    f"            let {v}_q: i64 = {v}_p; let {v}_cnt: i64 = 0i64",
+                    f"            while {v}_q < {v}_n {{ let b: i64 = {s_}.byte({v}_q.to_u64()).to_i64(); if (b >= 48i64 && b <= 57i64) || (b >= 65i64 && b <= 90i64) || (b >= 97i64 && b <= 122i64) || b == 46i64 || b == 95i64 || b == 126i64 || b == 43i64 || b == 47i64 || b == 45i64 {{ {v}_cnt = {v}_cnt + 1i64; {v}_q = {v}_q + 1i64 }} else {{ break }} }}",
+                    f"            if {v}_cnt >= 1i64 {{ let {v}_eq: i64 = 0i64; while {v}_q < {v}_n && {s_}.byte({v}_q.to_u64()).to_i64() == 61i64 && {v}_eq < 2i64 {{ {v}_q = {v}_q + 1i64; {v}_eq = {v}_eq + 1i64 }}; {out_}.push({i_}); {out_}.push({v}_q); {out_}.push({i_}); {out_}.push({v}_g1); break }}",
+                    f"        }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                    f"    {out_}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<i64>"
             if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\\\*+?()[]{}|^$"):
                 ac, at = self.expr(node.args[0])
                 if at != "str":
