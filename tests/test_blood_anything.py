@@ -13459,3 +13459,74 @@ func MissPos(s string) bool { return KeepLabel("nothing here") == "[REDACTED]" }
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoKiroEffortPatternsAndParseDigitsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_kiro_effort_patterns_and_parse_digits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module kiroprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var kiroGPT56Re = regexp.MustCompile(`(^|[/.])gpt[/.]5[/.]6([/.]|$)`)
+var kiroClaudeRe = regexp.MustCompile(`(^|[/.])claude(([/.][a-z]+)*)([/.])(\d+)([/.](\d+))?([/.]|$)`)
+
+func parseDigits(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func ResolveKiroEffortPath(model string) string {
+	if model == "" {
+		return ""
+	}
+	normalized := strings.ToLower(strings.ReplaceAll(model, "-", "."))
+	if kiroGPT56Re.MatchString(normalized) {
+		return "reasoning"
+	}
+	if !strings.Contains(normalized, "claude") {
+		return ""
+	}
+	sub := kiroClaudeRe.FindStringSubmatch(normalized)
+	if sub == nil {
+		return ""
+	}
+	major, ok := parseDigits(sub[5])
+	if !ok {
+		return ""
+	}
+	minor := 0
+	hasMinor := false
+	if sub[7] != "" {
+		if m, ok := parseDigits(sub[7]); ok {
+			minor, hasMinor = m, true
+		}
+	}
+	dateSuffixMinor := hasMinor && minor >= 1000
+	if major < 4 || (major == 4 && (!hasMinor || minor <= 5 || dateSuffixMinor)) {
+		return ""
+	}
+	return "output_config"
+}
+
+func KiroReason(s string) bool { return ResolveKiroEffortPath("gpt-5.6") == "reasoning" }
+func KiroClaude(s string) bool { return ResolveKiroEffortPath("claude-opus-4-6") == "output_config" }
+func KiroLegacy(s string) bool { return ResolveKiroEffortPath("claude-opus-4-5") == "" }
+func KiroUnknown(s string) bool { return ResolveKiroEffortPath("provider/model-x") == "" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
