@@ -1090,6 +1090,40 @@ class PyTranslator:
                     lines.append(f"    {out}")
                     lines.append("})")
                     return "\n".join(lines), "str"
+                if isinstance(node.value, ast.Name) and node.value.id in self.constants:
+                    int_map = self.constants[node.value.id]
+                    if (isinstance(int_map, dict) and int_map
+                            and all(isinstance(k, int) and not isinstance(k, bool) for k in int_map)):
+                        key_code, key_type = self.expr(node.slice)
+                        if key_type != "i64":
+                            raise UnsupportedDraft("integer map key must be i64")
+                        vals = list(int_map.values())
+                        if all(isinstance(v, bool) for v in vals):
+                            btype, zero = "bool", "false"
+                        elif all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+                            btype, zero = "i64", "0i64"
+                        elif all(isinstance(v, float) for v in vals):
+                            btype, zero = "f64", "0.0"
+                        elif all(isinstance(v, str) for v in vals):
+                            btype, zero = "str", '""'
+                        else:
+                            raise UnsupportedDraft("unsupported integer map constant type")
+                        out = self.fresh("go_im")
+                        kk = self.fresh("go_ik")
+                        lines = ["({", f"    let {kk}: i64 = {key_code}", f"    let {out}: {blood_type(btype)} = {zero}"]
+                        for k, v in sorted(int_map.items()):
+                            if btype == "bool":
+                                lit = "true" if v else "false"
+                            elif btype == "i64":
+                                lit = f"{v}i64"
+                            elif btype == "f64":
+                                lit = repr(float(v))
+                            else:
+                                lit = blood_literal(v) + ".clone()"
+                            lines.append(f"    if {kk} == {k}i64 {{ {out} = {lit} }}")
+                        lines.append(f"    {out}")
+                        lines.append("})")
+                        return "\n".join(lines), btype
                 st = self.struct_table(node.value)
                 if st is not None:
                     key_code, key_type = self.expr(node.slice)

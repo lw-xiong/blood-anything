@@ -13867,3 +13867,33 @@ class GoFnvTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoClosureSliceParamTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_closure_slice_params(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module closureparams\n\ngo 1.22\n")
+            go_src = 'package app\n\nfunc computeCapacity(tierFlags, capFlags []int) (int, int) {\n\thas := func(flags []int, want int) bool {\n\t\tfor _, flag := range flags {\n\t\t\tif flag == want {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t\treturn false\n\t}\n\tswitch {\n\tcase has(tierFlags, 21):\n\t\treturn 1, 13\n\tcase has(tierFlags, 22):\n\t\treturn 2, 13\n\tcase has(capFlags, 115):\n\t\treturn 4, 12\n\tcase has(tierFlags, 16), has(capFlags, 106):\n\t\treturn 3, 12\n\tcase has(tierFlags, 8), has(capFlags, 19):\n\t\treturn 2, 12\n\tdefault:\n\t\treturn 1, 12\n\t}\n}\n\nfunc C21(s string) int { a, b := computeCapacity([]int{21, 2}, []int{}); return a*100 + b }\nfunc C22(s string) int { a, b := computeCapacity([]int{22}, []int{115}); return a*100 + b }\nfunc C115(s string) int { a, b := computeCapacity([]int{}, []int{115}); return a*100 + b }\nfunc C16(s string) int { a, b := computeCapacity([]int{16}, []int{}); return a*100 + b }\nfunc C106(s string) int { a, b := computeCapacity([]int{}, []int{106}); return a*100 + b }\nfunc C819(s string) int { a, b := computeCapacity([]int{8, 8}, []int{19}); return a*100 + b }\nfunc CDefault(s string) int { a, b := computeCapacity([]int{1}, []int{2}); return a*100 + b }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoIntMapConstantsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_int_map_constant_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module intmap\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "net/http"\n\nvar retryAfterEligibleStatuses = map[int]bool{\n\thttp.StatusTooManyRequests:    true,\n\thttp.StatusServiceUnavailable: true,\n}\n\nfunc isRetryAfterEligibleStatus(status int) bool {\n\treturn retryAfterEligibleStatuses[status]\n}\n\nfunc S429(s string) bool { return isRetryAfterEligibleStatus(429) }\nfunc S503(s string) bool { return isRetryAfterEligibleStatus(503) }\nfunc S400(s string) bool { return isRetryAfterEligibleStatus(400) }\nfunc SZero(s string) bool { return isRetryAfterEligibleStatus(0) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
