@@ -13837,3 +13837,18 @@ class GoAugF64Tests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoMkdirAllTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_mkdir_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module mkdirall\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"os"\n\t"path/filepath"\n)\n\nfunc logDir(baseDir string) string {\n\td := filepath.Join(baseDir, "logs")\n\tif err := os.MkdirAll(d, 0700); err != nil {\n\t\treturn d\n\t}\n\treturn d\n}\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

@@ -2170,6 +2170,12 @@ class PyTranslator:
                     "catch { std.sys.IoError { .. } => ((false, 0i64), false) })",
                     "tuple<fileinfo, bool>",
                 )
+            if name == "__go_mkdir_all" and len(node.args) == 2 and not node.keywords:
+                pc, pt = self.expr(node.args[0])
+                if pt != "str":
+                    raise UnsupportedDraft("os.MkdirAll needs str")
+                self.needs.add("std.sys.Fs")
+                return f"(try {{ std.sys.Fs.make_dir_all(({pc}).clone())?; true }} catch {{ std.sys.IoError {{ .. }} => false }})", "bool"
             if name == "__go_read_link" and len(node.args) == 1 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
                 if pt != "str":
@@ -4482,6 +4488,16 @@ class PyTranslator:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
                 continue
             if isinstance(stmt, ast.Pass):
+                continue
+            if (
+                isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Attribute)
+                and isinstance(stmt.value.func.value, ast.Name)
+                and stmt.value.func.value.id == "log"
+                and stmt.value.func.attr in ("Info", "Warn", "Error", "Debug", "Print", "Println", "Printf")
+            ):
+                lines.append(f"// shortcut: log.{stmt.value.func.attr} statement skipped")
                 continue
             tuple_lines = self.tuple_assign_lines(stmt)
             if tuple_lines is not None:
