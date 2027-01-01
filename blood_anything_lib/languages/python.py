@@ -2021,6 +2021,13 @@ class PyTranslator:
                     "(go_env_v, go_env_ok) })",
                     "tuple<str, bool>",
                 )
+            if name == "__go_hostname" and not node.args and not node.keywords:
+                self.needs.add("std.sys.Env")
+                return (
+                    "(try { (std.sys.Env.hostname()?, true) } "
+                    "catch { std.sys.IoError { .. } => (\"\", false) })",
+                    "tuple<str, bool>",
+                )
             if name == "__go_geteuid" and not node.args and not node.keywords:
                 return "(std.os.current_euid() ?? 0u32).to_i64()", "i64"
             if name == "__go_look_path_str" and len(node.args) == 1 and not node.keywords:

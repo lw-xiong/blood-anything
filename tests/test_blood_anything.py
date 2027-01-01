@@ -13959,3 +13959,18 @@ class GoCrossPackageConstTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoHostnameTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_os_hostname(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module hostprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"os"\n\t"strings"\n)\n\nfunc auditInstanceID() string {\n\tif h, err := os.Hostname(); err == nil && h != "" {\n\t\treturn h\n\t}\n\treturn "9router-go"\n}\n\nfunc openDesignHost() string {\n\tif host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {\n\t\treturn strings.TrimSpace(host)\n\t}\n\treturn "9router"\n}\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

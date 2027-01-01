@@ -2074,10 +2074,10 @@ class GoParser:
                 oargs = self.args()
                 os_map = {"Getenv": "__go_getenv", "LookupEnv": "__go_lookup_env",
                           "UserHomeDir": "__go_user_home_dir", "Geteuid": "__go_geteuid",
-                          "ReadFile": "__go_read_file",
+                          "ReadFile": "__go_read_file", "Hostname": "__go_hostname",
                           "Stat": "__go_stat", "Lstat": "__go_stat", "Readlink": "__go_read_link",
                           "MkdirAll": "__go_mkdir_all"}
-                expected = 0 if oname in ("UserHomeDir", "Geteuid") else 2 if oname == "MkdirAll" else 1
+                expected = 0 if oname in ("UserHomeDir", "Geteuid", "Hostname") else 2 if oname == "MkdirAll" else 1
                 if oname not in os_map or len(oargs) != expected:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 return ast.Call(func=ast.Name(id=os_map[oname], ctx=ast.Load()), args=oargs, keywords=[])
