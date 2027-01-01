@@ -78,12 +78,23 @@ def go_return_blood_type(returns, named=None):
     if not returns:
         return None
     if returns.startswith("(") and returns.endswith(")"):
+        inner = returns[1:-1]
+        candidates = []
+        try:
+            params = parse_go_params(inner)
+            if params:
+                candidates = [(gotype, False) for _, gotype in params]
+        except ValueError:
+            pass
+        if not candidates:
+            for part in go_split_types(inner):
+                bits = part.split()
+                if len(bits) == 2:
+                    part = bits[1]
+                candidates.append((part, True))
         parts = []
-        for part in go_split_types(returns[1:-1]):
-            bits = part.split()
-            if len(bits) == 2:
-                part = bits[1]
-            mapped = go_blood_type(part, named)
+        for gotype, _ in candidates:
+            mapped = go_blood_type(gotype, named)
             if mapped is None:
                 return None
             parts.append(mapped)

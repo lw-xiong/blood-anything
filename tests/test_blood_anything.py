@@ -11961,3 +11961,15 @@ class RoadmapBackendBatchTests(unittest.TestCase):
                 f"pub fn {state['units']['app:pair']['blood_fn']}() -> Vec<i64> {{\n    [1, 2]\n}}\n"
             )
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
+
+class GoGroupedNamedReturnsTests(unittest.TestCase):
+    def test_go_return_type_supports_grouped_named_results(self):
+        self.assertEqual(ba.go_return_blood_type("(agent, root string)"), "tuple<str, str>")
+        self.assertEqual(ba.go_return_blood_type("(first int, second bool)"), "tuple<i64, bool>")
+        self.assertEqual(ba.go_return_blood_type("(updated, skipped []string)"), "tuple<list<str>, list<str>>")
+        self.assertIsNone(ba.go_return_blood_type("(agent, root string, err error)"))
+
+    def test_go_return_type_still_handles_unnamed_results(self):
+        self.assertEqual(ba.go_return_blood_type("(string, bool)"), "tuple<str, bool>")
+        self.assertEqual(ba.go_return_blood_type("[]byte"), "bytes")
