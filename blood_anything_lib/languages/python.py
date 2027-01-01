@@ -253,6 +253,54 @@ class PyTranslator:
                 f"{ok_var} }})"
             )
             return code, "bool"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_new_sha1" and len(node.args) == 2 and not node.keywords:
+            ns_code, ns_type = self.expr(node.args[0])
+            data_code, data_type = self.expr(node.args[1])
+            if ns_type != "str" or data_type != "bytes":
+                raise UnsupportedDraft("uuid.NewSHA1 needs namespace str and name bytes")
+            pfx = self.fresh("go_u5")
+            bb, ns_hex, pb, hh, hx, nn = (pfx+"_b", pfx+"_nh", pfx+"_pb", pfx+"_h", pfx+"_hx", pfx+"_n")
+            return (
+                f"({{ let {bb} = std.bytes.Bytes.new()\n"
+                f"    let {ns_hex}: str = ({ns_code}).replace(\"-\", \"\").lower()\n"
+                f"    let {nn}: u64 = try {{ {bb}.push_hex_decoded({ns_hex})? }} catch {{ std.Malformed {{ .. }} => 0u64 }}\n"
+                f"    let {pb}: Vec<u8> = ({data_code}).clone()\n"
+                f"    {bb}.push_bytes({pb}.view_of())\n"
+                f"    let {hh}: Vec<u8> = std.crypto.sha1({bb}.view_of()).to_vec()\n"
+                f"    {hh}[6u64] = (({hh}[6u64].to_i64() & 15i64) | 80i64).to_u8()\n"
+                f"    {hh}[8u64] = (({hh}[8u64].to_i64() & 63i64) | 128i64).to_u8()\n"
+                f"    let {hx}: str = std.enc.hex_str({hh})\n"
+                f"    \"${{{hx}[0u64..8u64].clone()}}-${{{hx}[8u64..12u64].clone()}}-${{{hx}[12u64..16u64].clone()}}-${{{hx}[16u64..20u64].clone()}}-${{{hx}[20u64..32u64].clone()}}\" }})\n",
+                "str",
+            )
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_parse" and len(node.args) == 1 and not node.keywords:
+            s_code, s_type = self.expr(node.args[0])
+            if s_type != "str":
+                raise UnsupportedDraft("uuid.Parse needs str")
+            pfx = self.fresh("go_up")
+            ss, out, ok, ii, ch, hxok = pfx+"_s", pfx+"_out", pfx+"_ok", pfx+"_i", pfx+"_c", pfx+"_h"
+            code = (
+                f"({{ let {ss}: str = ({s_code}).clone()\n"
+                f"    let {out}: str = \"\"\n"
+                f"    let {ok}: bool = {ss}.len() == 36u64\n"
+                f"    if {ok} {{\n"
+                f"        let {ii}: u64 = 0u64\n"
+                f"        while {ii} < 36u64 {{\n"
+                f"            let {ch}: i64 = {ss}.byte({ii}).to_i64()\n"
+                f"            if {ii} == 8u64 || {ii} == 13u64 || {ii} == 18u64 || {ii} == 23u64 {{\n"
+                f"                if {ch} != 45i64 {{ {ok} = false }}\n"
+                f"            }} else {{\n"
+                f"                let {hxok}: bool = ({ch} >= 48i64 && {ch} <= 57i64) || ({ch} >= 65i64 && {ch} <= 70i64) || ({ch} >= 97i64 && {ch} <= 102i64)\n"
+                f"                if !{hxok} {{ {ok} = false }}\n"
+                f"            }}\n"
+                f"            {ii} = {ii} + 1u64\n"
+                f"        }}\n"
+                f"    }}\n"
+                f"    if {ok} {{ {out} = {ss}.lower() }} else {{ {out} = \"00000000-0000-0000-0000-000000000000\" }}\n"
+                f"    ({out}, {ok})\n"
+                f"}}) "
+            )
+            return code, "tuple<str, bool>"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
             fname = node.func.id
             if fname == "__go_time_now":
@@ -2679,6 +2727,8 @@ class PyTranslator:
                 if method == "count" and len(args) == 1 and args[0][1] == "str":
                     needle = args[0][0]
                     return f"(if {needle}.len() == 0 {{ (std.text.char_count({recv_code}).to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
+                if method == "String" and not args and not node.keywords:
+                    return f"({recv_code}).clone()", "str"
                 raise UnsupportedDraft(f"unsupported string method {method}")
             if recv_type == "i64":
                 method = node.func.attr

@@ -290,6 +290,12 @@ class GoConstEval:
 
 
 def go_const_eval(expr, env):
+    must_parse = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustParse\(\s*("(?:\\.|[^"\\])*")\s*\)', expr.strip())
+    if must_parse:
+        try:
+            return ast.literal_eval(must_parse.group(1))
+        except (SyntaxError, ValueError):
+            return None
     try:
         tokens = tokenize_go(expr)
     except Exception:

@@ -12547,3 +12547,31 @@ class GoTimeMethodTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoUuidTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_uuid_sha1_and_parse_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text(
+                "module uuidprobe\n\ngo 1.22\n\nrequire github.com/google/uuid v1.6.0\n"
+            )
+            (project / "go.sum").write_text(
+                "github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=\n"
+                "github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=\n"
+            )
+            (project / "app.go").write_text(
+                "package app\n\nimport \"github.com/google/uuid\"\n\n"
+                "var ns = uuid.MustParse(\"6f70656e-7069-2d66-7265-6570692d7365\")\n\n"
+                "func AccountID(name string) string { return uuid.NewSHA1(ns, []byte(name)).String() }\n\n"
+                "func IsGeneratedSuffix(suffix string) bool {\n"
+                "\tparsed, err := uuid.Parse(suffix)\n"
+                "\treturn err == nil && parsed.String() == suffix\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
