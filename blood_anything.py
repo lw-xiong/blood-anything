@@ -33,7 +33,7 @@ NAMESPACE = "blood_port"
 STATE_DIR = ".blood-anything"
 STATE_FILE = "state.json"
 SCHEMA = 2
-BLOOD_BACKEND_VERSION = "0.0.28"
+BLOOD_BACKEND_VERSION = "0.0.30"
 MIN_BLOOD_VERSION = (0, 0, 24)
 SUPPORTED_BLOOD_SERIES = (0, 0)
 STDLIB_PROFILES = {
@@ -58,6 +58,16 @@ STDLIB_PROFILES = {
         "text_from_utf8": "std.text.from_utf8_slice",
     },
     "0.0.28": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.29": {
+        "text_push_i64": "std.text.push_i64",
+        "text_push_str": "std.bytes.push_str",
+        "text_from_utf8": "std.text.from_utf8_slice",
+    },
+    "0.0.30": {
         "text_push_i64": "std.text.push_i64",
         "text_push_str": "std.bytes.push_str",
         "text_from_utf8": "std.text.from_utf8_slice",
@@ -122,7 +132,7 @@ def check_compiler():
     parts = tuple(int(part) for part in version.split("."))
     if parts[:2] != SUPPORTED_BLOOD_SERIES or parts < MIN_BLOOD_VERSION:
         raise RuntimeError(
-            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24 through 0.0.28)"
+            f"unsupported Blood compiler {version}; supported Blood series 0.0.x with version >= 0.0.24 (tested 0.0.24 through 0.0.30)"
         )
     return version
 
@@ -435,20 +445,104 @@ def parse_go_params(raw):
     return out
 
 
-def go_blood_type(gotype):
+def go_blood_type(gotype, named=None):
     gotype = gotype.strip()
+    if gotype.startswith("*"):
+        return None
     scalars = {"int": "i64", "int8": "i64", "int16": "i64", "int32": "i64", "int64": "i64",
                "uint": "i64", "uint8": "i64", "uint16": "i64", "uint32": "i64", "uint64": "i64",
-               "uintptr": "i64", "float32": "f64", "float64": "f64", "string": "str", "bool": "bool"}
+               "uintptr": "i64", "float32": "f64", "float64": "f64", "string": "str", "bool": "bool",
+               "byte": "i64", "rune": "i64"}
     if gotype in scalars:
         return scalars[gotype]
+    if gotype in ("[]byte", "[]uint8") or re.match(r"^\[\d+\](byte|uint8)$", gotype):
+        return "bytes"
     if gotype.startswith("[]"):
-        inner = go_blood_type(gotype[2:])
-        return f"list<{inner}>" if inner in ("i64", "f64", "str", "bool") else None
+        inner = go_blood_type(gotype[2:], named)
+        if isinstance(inner, str) and (inner in ("i64", "f64", "str", "bool") or inner.startswith(("list<", "map<"))):
+            return f"list<{inner}>"
+        return None
     if gotype.startswith("map[string]"):
-        inner = go_blood_type(gotype[len("map[string]"):])
-        return f"map<str, {inner}>" if inner in ("i64", "f64", "str", "bool") else None
+        inner = go_blood_type(gotype[len("map[string]"):], named)
+        if isinstance(inner, str) and (inner in ("i64", "f64", "str", "bool") or inner.startswith(("list<", "map<"))):
+            return f"map<str, {inner}>"
+        return None
+    if named and gotype in named:
+        return named[gotype]
     return None
+
+
+def go_split_types(raw):
+    parts, depth, start = [], 0, 0
+    for index, ch in enumerate(raw):
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(raw[start:index].strip())
+            start = index + 1
+    tail = raw[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def go_return_blood_type(returns, named=None):
+    returns = returns.strip()
+    if not returns:
+        return None
+    if returns.startswith("(") and returns.endswith(")"):
+        parts = []
+        for part in go_split_types(returns[1:-1]):
+            bits = part.split()
+            if len(bits) == 2:
+                part = bits[1]
+            mapped = go_blood_type(part, named)
+            if mapped is None:
+                return None
+            parts.append(mapped)
+        if len(parts) < 2 or any("tuple<" in part for part in parts):
+            return None
+        return "tuple<" + ", ".join(parts) + ">"
+    return go_blood_type(returns, named)
+
+
+def go_named_types(project, rel_file):
+    base = (project / rel_file).parent
+    named = {}
+    try:
+        paths = sorted(base.glob("*.go"))
+    except OSError:
+        return named
+    decls = []
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        for match in re.finditer(r"(?m)^\s*type\s+([A-Za-z_]\w*)\s*(=)?\s*([^\n{]+)\s*$", text):
+            decls.append((match.group(1), match.group(3).strip()))
+        for block in re.finditer(r"(?m)^\s*type\s*\((.*?)^\s*\)", text, re.S):
+            for line in block.group(1).splitlines():
+                line = strip_go_line_comment(line).strip()
+                match = re.match(r"^([A-Za-z_]\w*)\s*(=)?\s*([^\n]+)$", line)
+                if match:
+                    decls.append((match.group(1), match.group(3).strip()))
+    for _pass in range(3):
+        changed = False
+        for name, underlying in decls:
+            if name in named:
+                continue
+            mapped = go_blood_type(underlying, named)
+            if mapped is not None:
+                named[name] = mapped
+                changed = True
+        if not changed:
+            break
+    return named
 
 
 def discover_go_units(project):
@@ -463,6 +557,7 @@ def discover_go_units(project):
         except OSError:
             continue
         module = ".".join(rel.with_suffix("").parts)
+        named = go_named_types(project, str(rel))
         for match in GO_FUNC_RE.finditer(source):
             raw_name = match.group(1)
             if raw_name.startswith("_") or raw_name in ("init", "main"):
@@ -472,7 +567,7 @@ def discover_go_units(project):
             except ValueError:
                 continue
             returns = match.group(3).strip()
-            ret_type = None if not returns or returns.startswith("(") else go_blood_type(returns)
+            ret_type = go_return_blood_type(returns, named)
             key = f"{module}:{go_snake(raw_name)}"
             if key in seen:
                 continue
@@ -486,7 +581,7 @@ def discover_go_units(project):
                 "line": source[: match.start()].count("\n") + 1,
                 "language": "go",
                 "params": [name for name, _ in params],
-                "arg_types": [go_blood_type(gotype) for _, gotype in params],
+                "arg_types": [go_blood_type(gotype, named) for _, gotype in params],
                 "go_types": [gotype for _, gotype in params],
                 "return_type": ret_type,
             })
@@ -495,6 +590,20 @@ def discover_go_units(project):
 
 def scan_go_units(project):
     return [{k: unit[k] for k in ("key", "module", "func", "file", "line", "language")} for unit in discover_go_units(project)]
+
+
+def go_sample_fits(gotype, value):
+    gotype = str(gotype).strip()
+    if not isinstance(value, int) or isinstance(value, bool):
+        return True
+    bounds = {"byte": (0, 255), "uint8": (0, 255), "uint16": (0, 65535), "uint32": (0, 4294967295),
+              "uint": (0, 2 ** 64 - 1), "uint64": (0, 2 ** 64 - 1), "uintptr": (0, 2 ** 64 - 1),
+              "int8": (-128, 127), "int16": (-32768, 32767), "int32": (-2 ** 31, 2 ** 31 - 1),
+              "rune": (-2 ** 31, 2 ** 31 - 1)}
+    if gotype in bounds:
+        low, high = bounds[gotype]
+        return low <= value <= high
+    return True
 
 
 def go_value_matches(btype, value):
@@ -569,6 +678,10 @@ def normalize_go_result(btype, value):
         inner = btype[9:-1]
         out = {key: normalize_go_result(inner, item) for key, item in value.items()}
         return out if all(isinstance(key, str) and item is not None for key, item in out.items()) else None
+    parts = tuple_parts(btype)
+    if parts is not None and isinstance(value, list) and len(value) == len(parts):
+        out = [normalize_go_result(part, item) for part, item in zip(parts, value)]
+        return out if all(item is not None for item in out) else None
     return None
 
 
@@ -600,11 +713,12 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
         if any(t is None or not generic_type_supported(t) for t in unit["arg_types"]) or not unit["return_type"] or not generic_type_supported(unit["return_type"]):
             reasons[key] = "unsupported Go signature"
             continue
-        if any(gotype.strip() in ("uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte") for gotype in unit.get("go_types") or []):
-            reasons[key] = "unsupported Go signature"
-            continue
+        go_types = [str(item).strip() for item in (unit.get("go_types") or [])]
         if samples:
-            lists = [samples_for(t) for t in unit["arg_types"]]
+            lists = []
+            for btype, gotype in zip(unit["arg_types"], go_types):
+                values = [value for value in samples_for(btype) if go_sample_fits(gotype, value)]
+                lists.append(values or samples_for(btype))
             combos = list(itertools.product(*lists)) if lists else [()]
             if len(combos) > 24:
                 step = max(1, len(combos) // 24)
@@ -623,6 +737,8 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
                 continue
             seen.add(marker)
             if not all(go_value_matches(t, arg) for t, arg in zip(unit["arg_types"], args)):
+                continue
+            if not all(go_sample_fits(gotype, arg) for gotype, arg in zip(unit.get("go_types") or [], args)):
                 continue
             valid.append(list(args))
         if not valid:
@@ -707,7 +823,15 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
                             arg_lits.append(lit)
                     if not ok:
                         continue
-                    test_lines.append(f'\tbloodCall({json.dumps(unit["key"])}, []interface{{}}{{{", ".join(arg_lits)}}}, func() interface{{}} {{ return {unit["go_name"]}({", ".join(lits)}) }})')
+                    ret_type = unit.get("return_type") or ""
+                    tuple_count = len(tuple_parts(ret_type) or [])
+                    if tuple_count >= 2:
+                        names = ", ".join(f"r{i}" for i in range(tuple_count))
+                        results = ", ".join(f"interface{{}}(r{i})" for i in range(tuple_count))
+                        call_expr = f"func() interface{{}} {{ {names} := {unit['go_name']}({', '.join(lits)}); return []interface{{}}{{{results}}} }}"
+                    else:
+                        call_expr = f"func() interface{{}} {{ return {unit['go_name']}({', '.join(lits)}) }}"
+                    test_lines.append(f'\tbloodCall({json.dumps(unit["key"])}, []interface{{}}{{{", ".join(arg_lits)}}}, {call_expr})')
             test_lines.extend(['\tb, err := json.Marshal(bloodRecs)', '\tif err != nil { t.Fatal(err) }', '\tif err := os.WriteFile(os.Getenv("BLOOD_RECORD_OUT"), b, 0644); err != nil { t.Fatal(err) }', '}', ''])
             recorder_path = pkg_dir / "zz_blood_recorder_test.go"
             write_text(recorder_path, "\n".join(test_lines))
@@ -6376,6 +6500,8 @@ def coerce_map_key(raw, key_type):
 def blood_type(btype):
     if btype == "builder":
         return "std.bytes.Bytes"
+    if btype == "bytes":
+        return "Vec<u8>"
     if btype.startswith("list<") and btype.endswith(">"):
         return f"Vec<{blood_type(btype[5:-1])}>"
     if btype.startswith("option<") and btype.endswith(">"):
@@ -7257,7 +7383,7 @@ def ensure_port_error(port_text):
     return f"namespace {NAMESPACE}\n\n{PORT_ERROR}\n{port_text}"
 
 
-def prepare(project, state, unit, info):
+def prepare(project, state, unit, info, write_tests_now=True):
     ensure_state(state)
     write_package(project)
     port_path = project / "blood/port.blood"
@@ -7295,7 +7421,8 @@ def prepare(project, state, unit, info):
         "method": unit.get("method") or info.get("method"),
         "kind": unit.get("kind") or info.get("kind"),
     }
-    write_tests(project, state)
+    if write_tests_now:
+        write_tests(project, state)
 
 
 def function_body_index(text, start):
@@ -8636,7 +8763,7 @@ def cmd_transfuse(args):
         infos, reasons = record_python_units(project, python_targets, extra, timeout, pin_clock=bool(getattr(args, "pin_clock", False)), seed=getattr(args, "seed", None), env=pin_env)
         for unit in python_targets:
             if unit["key"] in infos:
-                prepare(project, state, unit, infos[unit["key"]])
+                prepare(project, state, unit, infos[unit["key"]], write_tests_now=False)
                 prepared += 1
             else:
                 skipped[unit["key"]] = reasons.get(unit["key"], "skipped")
@@ -8644,7 +8771,7 @@ def cmd_transfuse(args):
     for key, info in js_infos.items():
         if not update_existing and key in state["units"]:
             continue
-        prepare(project, state, info, info)
+        prepare(project, state, info, info, write_tests_now=False)
         prepared += 1
     skipped.update(js_reasons)
     go_infos = {}
@@ -8653,7 +8780,7 @@ def cmd_transfuse(args):
         for key, info in go_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(go_reasons)
     c_infos = {}
@@ -8662,7 +8789,7 @@ def cmd_transfuse(args):
         for key, info in c_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(c_reasons)
     rust_infos = {}
@@ -8671,7 +8798,7 @@ def cmd_transfuse(args):
         for key, info in rust_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(rust_reasons)
     ruby_infos = {}
@@ -8680,7 +8807,7 @@ def cmd_transfuse(args):
         for key, info in ruby_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(ruby_reasons)
     cpp_infos = {}
@@ -8689,7 +8816,7 @@ def cmd_transfuse(args):
         for key, info in cpp_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(cpp_reasons)
     java_infos = {}
@@ -8698,7 +8825,7 @@ def cmd_transfuse(args):
         for key, info in java_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(java_reasons)
     bash_infos = {}
@@ -8707,7 +8834,7 @@ def cmd_transfuse(args):
         for key, info in bash_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(bash_reasons)
     lua_infos = {}
@@ -8716,7 +8843,7 @@ def cmd_transfuse(args):
         for key, info in lua_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(lua_reasons)
     perl_infos = {}
@@ -8725,7 +8852,7 @@ def cmd_transfuse(args):
         for key, info in perl_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(perl_reasons)
     awk_infos = {}
@@ -8734,7 +8861,7 @@ def cmd_transfuse(args):
         for key, info in awk_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(awk_reasons)
     curated_infos = {}
@@ -8745,7 +8872,7 @@ def cmd_transfuse(args):
         for key, info in lang_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, {**next((u for u in curated_units[lang] if u["key"] == key), {}), **info}, info)
+            prepare(project, state, {**next((u for u in curated_units[lang] if u["key"] == key), {}), **info}, info, write_tests_now=False)
             prepared += 1
         skipped.update(lang_reasons)
     g_infos = {}
@@ -8754,7 +8881,7 @@ def cmd_transfuse(args):
         for key, info in g_infos.items():
             if not update_existing and key in state["units"]:
                 continue
-            prepare(project, state, info, info)
+            prepare(project, state, info, info, write_tests_now=False)
             prepared += 1
         skipped.update(g_reasons)
         record_adapter_meta(project, state, adapter)
@@ -10483,6 +10610,11 @@ class PyTranslator:
         self.defaults = dict(defaults or {})
         self.functions = dict(functions or {})
         self.constants = dict(constants or {})
+        self._tmp_counter = 0
+
+    def fresh(self, base):
+        self._tmp_counter += 1
+        return f"{base}{self._tmp_counter}"
 
     def as_f64(self, node, code):
         if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
@@ -10542,6 +10674,29 @@ class PyTranslator:
             raise UnsupportedDraft("slice bound must be i64")
         return f"{code}.to_u64()"
 
+    def constant_code(self, raw):
+        if isinstance(raw, bytes):
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise UnsupportedDraft("binary constant")
+            return f"std.bytes.of_str({blood_literal(text)})", "bytes"
+        value = normalize_structured(raw)
+        btype = type_name(value)
+        if isinstance(value, dict) and isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
+            inner = btype[9:-1]
+            if inner in ("i64", "f64", "bool", "str") and all(isinstance(key, str) for key in value) and all(type_name(item) == inner for item in value.values()):
+                lines = [f"let go_cm = Map.new<str, {blood_type(inner)}>()"]
+                for key, item in value.items():
+                    item_code = blood_literal(item)
+                    if inner == "str":
+                        item_code += ".clone()"
+                    lines.append(f"go_cm.insert({blood_literal(key)}, {item_code})")
+                return "({ " + "; ".join(lines) + "; go_cm })", btype
+        if btype in ("i64", "f64", "str", "bool") or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
+            return blood_literal(value), btype
+        raise UnsupportedDraft("unsupported constant type")
+
     def expr(self, node):
         if isinstance(node, ast.Constant):
             value = node.value
@@ -10560,21 +10715,13 @@ class PyTranslator:
             if node.id in self.types:
                 return node.id, self.types[node.id]
             if node.id in self.constants:
-                value = normalize_structured(self.constants[node.id])
-                btype = type_name(value)
-                if isinstance(value, dict) and isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
-                    inner = btype[9:-1]
-                    if inner in ("i64", "f64", "bool", "str") and all(isinstance(key, str) for key in value) and all(type_name(item) == inner for item in value.values()):
-                        lines = [f"let go_cm = Map.new<str, {blood_type(inner)}>()"]
-                        for key, item in value.items():
-                            item_code = blood_literal(item)
-                            if inner == "str":
-                                item_code += ".clone()"
-                            lines.append(f"go_cm.insert({blood_literal(key)}, {item_code})")
-                        return "({ " + "; ".join(lines) + "; go_cm })", btype
-                if btype in ("i64", "f64", "str", "bool") or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
-                    return blood_literal(value), btype
+                return self.constant_code(self.constants[node.id])
             raise UnsupportedDraft(f"unknown name {node.id}")
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            qualified = f"{node.value.id}.{node.attr}"
+            if qualified in self.constants:
+                return self.constant_code(self.constants[qualified])
+            raise UnsupportedDraft(f"unknown name {node.value.id}")
         if isinstance(node, ast.UnaryOp):
             code, btype = self.expr(node.operand)
             if isinstance(node.op, ast.USub) and btype in ("i64", "f64"):
@@ -10621,8 +10768,8 @@ class PyTranslator:
             if lt == rt and lt in ("i64", "f64"):
                 return f"({left} {op} {right})", lt
             if lt in ("i64", "f64") and rt in ("i64", "f64") and op in ("+", "-", "*"):
-                l = f"({left}.to_f64())" if lt == "i64" else left
-                r = f"({right}.to_f64())" if rt == "i64" else right
+                l = self.as_f64(node.left, left) if lt == "i64" else left
+                r = self.as_f64(node.right, right) if rt == "i64" else right
                 return f"({l} {op} {r})", "f64"
             raise UnsupportedDraft("unsupported binary operand types")
         if isinstance(node, ast.BoolOp):
@@ -10658,6 +10805,11 @@ class PyTranslator:
                 if not sym:
                     raise UnsupportedDraft("unsupported comparison")
                 if isinstance(comparator, ast.Constant) and comparator.value is None:
+                    if isinstance(prev_type, str) and (prev_type.startswith("list<") or prev_type.startswith("map<")):
+                        sym = "==" if isinstance(op, ast.Eq) else "!="
+                        chunks.append(f"({prev_code}.len() {sym} 0u64)")
+                        prev_code, prev_type, prev_node = "true", "bool", comparator
+                        continue
                     if prev_type != "bool":
                         raise UnsupportedDraft("unsupported nil value")
                     right_code, right_type = "true", "bool"
@@ -10697,11 +10849,13 @@ class PyTranslator:
                 raise UnsupportedDraft("empty list type is unknown")
             parts = [self.expr(element) for element in node.elts]
             inner = parts[0][1]
-            if inner.startswith("list<") or any(btype != inner for _, btype in parts):
+            if any(btype != inner for _, btype in parts):
                 raise UnsupportedDraft("unsupported list element types")
             codes = []
             for (code, _btype), element in zip(parts, node.elts):
                 if inner == "str" and not isinstance(element, ast.Constant):
+                    code = f"{code}.clone()"
+                elif isinstance(inner, str) and inner.startswith(("list<", "map<")) and not isinstance(element, ast.Call):
                     code = f"{code}.clone()"
                 codes.append(code)
             return "[" + ", ".join(codes) + "]", f"list<{inner}>"
@@ -10724,18 +10878,72 @@ class PyTranslator:
                 base_code, base_type = self.expr(node.value)
                 if node.slice.step is not None:
                     raise UnsupportedDraft("list slicing is unsupported")
-                lower = "0u64" if node.slice.lower is None else self.slice_bound(node.slice.lower)
-                upper = f"{base_code}.len()" if node.slice.upper is None else self.slice_bound(node.slice.upper)
-                if base_type == "str":
+                is_str = base_type == "str"
+                is_bytes = base_type == "bytes"
+                is_list = isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")
+                if not (is_str or is_bytes or is_list):
+                    raise UnsupportedDraft("list slicing is unsupported")
+                lo_node, hi_node = node.slice.lower, node.slice.upper
+                if self.fails and (lo_node is not None or hi_node is not None):
+                    lo_code, lo_type = self.expr(lo_node) if lo_node is not None else ("0i64", "i64")
+                    hi_code, hi_type = self.expr(hi_node) if hi_node is not None else (f"{base_code}.len().to_i64()", "i64")
+                    if lo_type != "i64" or hi_type != "i64":
+                        raise UnsupportedDraft("slice bounds must be i64")
+                    lv, hv, nv = self.fresh("go_sl_l"), self.fresh("go_sl_h"), self.fresh("go_sl_n")
+                    msg_lo = blood_interp([("text", "runtime error: slice bounds out of range ["), ("expr", lv), ("text", ":]")])
+                    msg_hi = blood_interp([("text", "runtime error: slice bounds out of range [:"), ("expr", hv), ("text", "]")])
+                    msg_pair = blood_interp([("text", "runtime error: slice bounds out of range ["), ("expr", lv), ("text", ":"), ("expr", hv), ("text", "]")])
+                    suffix = "length" if is_str else "capacity"
+                    msg_hi_len = blood_interp([("text", "runtime error: slice bounds out of range [:"), ("expr", hv), ("text", "] with " + suffix + " "), ("expr", nv)])
+                    lines = [
+                        "({",
+                        f"    let {lv}: i64 = {lo_code}",
+                        f"    let {hv}: i64 = {hi_code}",
+                        f"    let {nv}: i64 = {base_code}.len().to_i64()",
+                        f"    if {lv} < 0i64 {{ fail PortError.Failed {{ kind: {msg_lo} }} }}",
+                        f"    if {hv} < 0i64 {{ fail PortError.Failed {{ kind: {msg_hi} }} }}",
+                        f"    if {lv} > {hv} {{ fail PortError.Failed {{ kind: {msg_pair} }} }}",
+                        f"    if {hv} > {nv} {{ fail PortError.Failed {{ kind: {msg_hi_len} }} }}",
+                        f"    if {lv} > {nv} {{ fail PortError.Failed {{ kind: {msg_pair} }} }}",
+                    ]
+                    if is_str:
+                        lines.append(f"    {base_code}[{lv}.to_u64()..{hv}.to_u64()].clone()")
+                    else:
+                        lines.append(f"    {base_code}[{lv}.to_u64()..{hv}.to_u64()].to_vec()")
+                    lines.append("})")
+                    return "\n".join(lines), base_type
+                lower = "0u64" if lo_node is None else self.slice_bound(lo_node)
+                upper = f"{base_code}.len()" if hi_node is None else self.slice_bound(hi_node)
+                if is_str:
                     return f"({base_code}[{lower}..{upper}].clone())", "str"
-                if isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">"):
-                    return f"({base_code}[{lower}..{upper}].to_vec())", base_type
-                raise UnsupportedDraft("list slicing is unsupported")
+                if is_bytes:
+                    return f"({base_code}[{lower}..{upper}].to_vec())", "bytes"
+                return f"({base_code}[{lower}..{upper}].to_vec())", base_type
             base_code, base_type = self.expr(node.value)
-            if base_type == "str":
+            if base_type in ("bytes", "str"):
                 index_code, index_type = self.expr(node.slice)
                 if index_type != "i64":
-                    raise UnsupportedDraft("str index must be i64")
+                    raise UnsupportedDraft("index must be i64")
+                if self.fails:
+                    iv, nv = self.fresh("go_ix_i"), self.fresh("go_ix_n")
+                    msg_neg = blood_interp([("text", "runtime error: index out of range ["), ("expr", iv), ("text", "]")])
+                    msg_hi = blood_interp([("text", "runtime error: index out of range ["), ("expr", iv), ("text", "] with length "), ("expr", nv)])
+                    access = f"{base_code}.byte({iv}.to_u64()).to_i64()" if base_type == "str" else f"{base_code}[{iv}.to_u64()].to_i64()"
+                    return (
+                        f"({{\n    let {iv}: i64 = {index_code}\n    let {nv}: i64 = {base_code}.len().to_i64()\n"
+                        f"    if {iv} < 0i64 {{ fail PortError.Failed {{ kind: {msg_neg} }} }}\n"
+                        f"    if {iv} >= {nv} {{ fail PortError.Failed {{ kind: {msg_hi} }} }}\n"
+                        f"    {access}\n}})",
+                        "i64",
+                    )
+                if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool) and node.slice.value < 0 and base_type == "str":
+                    raise UnsupportedDraft("negative str index")
+                if base_type == "bytes":
+                    if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool):
+                        index_code = f"{node.slice.value}u64"
+                    else:
+                        index_code = f"{index_code}.to_u64()"
+                    return f"({base_code}[{index_code}].to_i64())", "i64"
                 if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool) and node.slice.value < 0:
                     raise UnsupportedDraft("negative str index")
                 index_code = f"{node.slice.value}u64" if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool) else f"{index_code}.to_u64()"
@@ -10782,13 +10990,26 @@ class PyTranslator:
             index_code, index_type = self.expr(node.slice)
             if index_type != "i64":
                 raise UnsupportedDraft("list index must be i64")
+            inner = base_type[5:-1]
+            if self.fails:
+                iv, nv = self.fresh("go_ix_i"), self.fresh("go_ix_n")
+                msg_neg = blood_interp([("text", "runtime error: index out of range ["), ("expr", iv), ("text", "]")])
+                msg_hi = blood_interp([("text", "runtime error: index out of range ["), ("expr", iv), ("text", "] with length "), ("expr", nv)])
+                access = f"{base_code}[{iv}.to_u64()].clone()" if inner == "str" else f"{base_code}[{iv}.to_u64()]"
+                return (
+                    f"({{\n    let {iv}: i64 = {index_code}\n    let {nv}: i64 = {base_code}.len().to_i64()\n"
+                    f"    if {iv} < 0i64 {{ fail PortError.Failed {{ kind: {msg_neg} }} }}\n"
+                    f"    if {iv} >= {nv} {{ fail PortError.Failed {{ kind: {msg_hi} }} }}\n"
+                    f"    {access}\n}})",
+                    inner,
+                )
             if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int) and not isinstance(node.slice.value, bool):
                 index_code = f"{node.slice.value}u64"
             else:
                 index_code = f"{index_code}.to_u64()"
-            if base_type[5:-1] == "str":
+            if inner == "str":
                 return f"({base_code}[{index_code}].clone())", "str"
-            return f"({base_code}[{index_code}])", base_type[5:-1]
+            return f"({base_code}[{index_code}])", inner
         raise UnsupportedDraft(f"unsupported expression {type(node).__name__}")
 
     def string_chunks(self, node, chunks):
@@ -10829,7 +11050,116 @@ class PyTranslator:
             raise UnsupportedDraft("string concatenation needs str operands")
         chunks.append(("expr", code))
 
+    def closure_bind(self, node, arg_codes=None):
+        closure = getattr(node, "go_closure", None) or node
+        params = list(getattr(closure, "go_closure_params", []) or [])
+        if arg_codes is None:
+            arg_codes = [self.expr(arg) for arg in node.args]
+        if len(params) != len(arg_codes):
+            raise UnsupportedDraft("closure argument count mismatch")
+        mapping = {}
+        binds = []
+        for (pname, ptype_text), (code, btype) in zip(params, arg_codes):
+            if btype in ("str", "bytes") or (isinstance(btype, str) and btype.startswith(("list<", "map<"))):
+                code = f"{code}.clone()"
+            ptype = go_blood_type(ptype_text) or btype
+            if ptype != btype and not ({ptype, btype} <= {"i64", "f64"}):
+                raise UnsupportedDraft("closure parameter type mismatch")
+            if ptype == "f64" and btype == "i64":
+                code = f"({code}.to_f64())"
+            fresh = self.fresh("go_cl")
+            mapping[pname] = fresh
+            binds.append((fresh, ptype, code))
+        body = copy.deepcopy(getattr(closure, "go_closure_body", []))
+        module = ast.Module(body=body, type_ignores=[])
+        for sub in ast.walk(module):
+            if isinstance(sub, ast.Name) and sub.id in mapping:
+                sub.id = mapping[sub.id]
+        return body, binds, getattr(closure, "go_closure_ret", "").strip()
+
+    def inline_closure_expr(self, node, arg_codes=None):
+        body, binds, ret_text = self.closure_bind(node, arg_codes=arg_codes)
+        ret_btype = go_return_blood_type(ret_text) if ret_text else None
+        if ret_btype is None:
+            raise UnsupportedDraft("unsupported closure return type")
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        saved_ret = self.ret
+        try:
+            lines = ["({"]
+            for fresh, ptype, code in binds:
+                self.types[fresh] = ptype
+                self.declared.add(fresh)
+                lines.append(f"    let {fresh}: {blood_type(ptype)} = {code}")
+            self.ret = ret_btype
+            items = self.block(body)
+            for _kind, text in items:
+                lines.extend("    " + line for line in text.splitlines())
+            lines.append("})")
+            return "\n".join(lines), ret_btype
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+            self.ret = saved_ret
+
+    def closure_void_lines(self, stmts):
+        out = []
+        body = list(stmts)
+        index = 0
+        while index < len(body):
+            st = body[index]
+            if isinstance(st, ast.Return):
+                if st.value is not None:
+                    raise UnsupportedDraft("unsupported closure return value")
+                return out
+            if (isinstance(st, ast.If) and not st.orelse and len(st.body) == 1
+                    and isinstance(st.body[0], ast.Return) and st.body[0].value is None):
+                cond, cond_type = self.expr(st.test)
+                if cond_type != "bool":
+                    raise UnsupportedDraft("if condition is not bool")
+                rest = self.closure_void_lines(body[index + 1:])
+                inner = "\n".join("    " + line for line in rest) if rest else "    let _: bool = true"
+                out.append(f"if !({cond}) {{\n{inner}\n}}")
+                return out
+            if isinstance(st, ast.If):
+                if any(isinstance(sub, ast.Return) for sub in ast.walk(ast.Module(body=st.body + st.orelse, type_ignores=[]))):
+                    raise UnsupportedDraft("unsupported closure return branch")
+            out.append("\n".join(self.stmt_lines([st])))
+            index += 1
+        return out
+
+    def inline_closure_stmt(self, node):
+        body, binds, ret_text = self.closure_bind(node)
+        if ret_text and go_return_blood_type(ret_text) is not None:
+            code, _btype = self.inline_closure_expr(node)
+            return f"let _ = {code}"
+        saved_types = dict(self.types)
+        saved_declared = set(self.declared)
+        try:
+            lines = []
+            for fresh, ptype, code in binds:
+                self.types[fresh] = ptype
+                self.declared.add(fresh)
+                lines.append(f"let {fresh}: {blood_type(ptype)} = {code}")
+            lines.extend(self.closure_void_lines(body))
+            return "\n".join(lines) if lines else "let _: bool = true"
+        finally:
+            self.types = saved_types
+            self.declared = saved_declared
+
     def call(self, node):
+        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and not node.keywords:
+            qualified = f"{node.func.value.id}.{node.func.attr}"
+            if qualified in self.functions:
+                fn_name, ret_type = self.functions[qualified]
+                parts = []
+                for arg in node.args:
+                    code, btype = self.expr(arg)
+                    if btype in ("str", "list<str>", "map<str, str>") or (isinstance(btype, str) and btype.startswith(("list<", "map<", "option<"))):
+                        parts.append(f"{code}.clone()")
+                    else:
+                        parts.append(code)
+                return f"{fn_name}({', '.join(parts)})", ret_type
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
@@ -10872,6 +11202,502 @@ class PyTranslator:
             raise UnsupportedDraft(f"unsupported math.{method}")
         if isinstance(node.func, ast.Name):
             name = node.func.id
+            if name == "__go_inline_closure" and hasattr(node, "go_closure"):
+                return self.inline_closure_expr(node)
+            if name == "__go_typed_list" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
+                go_type = node.args[0].value
+                btype = go_blood_type(go_type)
+                if btype == "bytes":
+                    if not node.args[1:]:
+                        return "Vec.new<u8>()", "bytes"
+                    var = self.fresh("go_tl")
+                    lines = [f"({{\n    let {var} = Vec.new<u8>()"]
+                    for element in node.args[1:]:
+                        code, etype = self.expr(element)
+                        if etype != "i64":
+                            raise UnsupportedDraft("Go byte literal element type mismatch")
+                        lines.append(f"    {var}.push(({code}).to_u8())")
+                    lines.append(f"    {var}\n}})")
+                    return "\n".join(lines), "bytes"
+                if not (isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">")):
+                    raise UnsupportedDraft("unsupported Go slice type")
+                inner = btype[5:-1]
+                if not node.args[1:]:
+                    return f"Vec.new<{blood_type(inner)}>()", btype
+                var = self.fresh("go_tl")
+                lines = [f"({{\n    let {var} = Vec.new<{blood_type(inner)}>()"]
+                for element in node.args[1:]:
+                    code, etype = self.expr(element)
+                    if etype != inner:
+                        raise UnsupportedDraft("Go slice literal element type mismatch")
+                    if inner == "str" and not isinstance(element, ast.Constant):
+                        code = f"{code}.clone()"
+                    elif isinstance(inner, str) and inner.startswith(("list<", "map<")) and not isinstance(element, ast.Call):
+                        code = f"{code}.clone()"
+                    lines.append(f"    {var}.push({code})")
+                lines.append(f"    {var}\n}})")
+                return "\n".join(lines), btype
+            if name == "__go_slice_conv" and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
+                go_type = node.args[0].value
+                btype = go_blood_type(go_type)
+                source = node.args[1]
+                if isinstance(source, ast.Constant) and source.value is None:
+                    if btype == "bytes":
+                        return "Vec.new<u8>()", "bytes"
+                    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+                        return f"Vec.new<{blood_type(btype[5:-1])}>()", btype
+                    raise UnsupportedDraft("unsupported Go slice type")
+                if btype == "bytes":
+                    code, stype = self.expr(source)
+                    if stype == "bytes":
+                        return f"{code}.clone()", "bytes"
+                    if go_type in ("[]byte", "[]uint8") and stype == "str":
+                        return f"std.bytes.of_str({code})", "bytes"
+                    raise UnsupportedDraft("unsupported Go byte conversion")
+                if not (isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">")):
+                    raise UnsupportedDraft("unsupported Go slice type")
+                inner = btype[5:-1]
+                code, stype = self.expr(source)
+                if stype == btype:
+                    return f"{code}.clone()", btype
+                if go_type == "[]rune" and stype == "str":
+                    return self.expr(ast.Call(func=ast.Name(id="__go_runes", ctx=ast.Load()), args=[source], keywords=[]))
+                raise UnsupportedDraft("unsupported Go slice conversion")
+            if name in ("__go_utf8_count_str", "__go_utf8_valid_str") and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("utf8 helper needs str")
+                if name == "__go_utf8_count_str":
+                    return f"std.text.char_count({c}).to_i64()", "i64"
+                return f"try {{ let _ = std.text.from_utf8(std.bytes.of_str({c}))?; true }} catch {{ std.Malformed {{ .. }} => false }}", "bool"
+            if name in ("__go_utf8_count_bytes", "__go_utf8_valid_bytes") and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "bytes":
+                    raise UnsupportedDraft("utf8 bytes helper needs bytes")
+                if name == "__go_utf8_count_bytes":
+                    return f"std.text.char_count(std.text.from_utf8_lossy({c})).to_i64()", "i64"
+                return f"try {{ let _ = std.text.from_utf8(({c}).clone())?; true }} catch {{ std.Malformed {{ .. }} => false }}", "bool"
+            if name == "__go_path_join" and node.args and not node.keywords:
+                codes = []
+                for a in node.args:
+                    c, t = self.expr(a)
+                    if t != "str":
+                        raise UnsupportedDraft("filepath.Join needs str arguments")
+                    codes.append(c)
+                rv = self.fresh("go_pj")
+                body = [f"let {rv}: str = ({codes[0]}).clone()"]
+                for c in codes[1:]:
+                    body.append(f"{rv} = std.path.join_in(std.path.PathFlavor.Posix, {rv}, {c})")
+                body.append(rv)
+                return "({\n" + "\n".join(body) + "\n})", "str"
+            if name in ("__go_path_base", "__go_path_ext") and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath helper needs str")
+                fn = "file_name_in" if name == "__go_path_base" else "extension_in"
+                fallback = "." if name == "__go_path_base" else ""
+                return f'try {{ std.path.{fn}(std.path.PathFlavor.Posix, {c})? }} catch {{ std.NotFound {{ .. }} => {blood_literal(fallback)} }}', "str"
+            if name == "__go_path_dir" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath.Dir needs str")
+                dv = self.fresh("go_pd")
+                return f'({{ let {dv}: str = try {{ std.path.parent_in(std.path.PathFlavor.Posix, {c})? }} catch {{ std.NotFound {{ .. }} => "." }}; if {dv} == "" {{ "." }} else {{ {dv} }} }})', "str"
+            if name == "__go_path_clean" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath.Clean needs str")
+                return f"std.path.normalize({c})", "str"
+            if name in ("__go_url_query_escape", "__go_url_path_escape") and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("url escape needs str")
+                out = self.fresh("go_url_o")
+                fn = "std.url.encode_form" if name == "__go_url_query_escape" else "std.url.encode_component"
+                reps = [("%7E", "~")] if name == "__go_url_query_escape" else [("%24", "$"), ("%26", "&"), ("%2B", "+"), ("%3A", ":"), ("%3D", "="), ("%40", "@")]
+                expr = out
+                for old_s, new_s in reps:
+                    expr = f"{expr}.replace({blood_literal(old_s)}, {blood_literal(new_s)})"
+                return f'({{ let {out} = ""; {fn}(mut {out}, {s_code}); {expr} }})', "str"
+            if name in ("__go_url_query_unescape", "__go_url_path_unescape") and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("url unescape needs str")
+                sv = self.fresh("go_url_s")
+                ov = self.fresh("go_url_v")
+                kv = self.fresh("go_url_k")
+                prep = f'{s_code}.replace("+", " ")' if name == "__go_url_query_unescape" else s_code
+                return (
+                    f"({{ let {sv}: str = ({prep}).clone(); let {ov}: str = \"\"; "
+                    f"let {kv}: bool = try {{ std.url.decode_component({sv}, mut {ov})?; true }} catch {{ std.Malformed {{ .. }} => false }}; "
+                    f"({ov}, {kv}) }})",
+                    "tuple<str, bool>",
+                )
+            if name == "__go_b64_encode" and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) and not node.keywords:
+                variant = "std.enc.Base64." + str(node.args[0].value)
+                code, btype = self.expr(node.args[1])
+                if btype == "str":
+                    code = f"std.bytes.of_str({code})"
+                elif btype != "bytes":
+                    raise UnsupportedDraft("base64 encode needs bytes")
+                return f"std.enc.base64_str({code}, {variant})", "str"
+            if name == "__go_b64_decode" and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) and not node.keywords:
+                variant = "std.enc.Base64." + str(node.args[0].value)
+                s_code, s_type = self.expr(node.args[1])
+                if s_type != "str":
+                    raise UnsupportedDraft("base64 decode needs str")
+                tv, okv = self.fresh("go_b64_v"), self.fresh("go_b64_k")
+                sb = self.fresh("go_b64_s")
+                return (
+                    f"({{ let {sb}: Vec<u8> = std.bytes.of_str({s_code}); "
+                    f"let {tv}: Vec<u8> = try {{ std.enc.base64_decode_vec({sb}, {variant})? }} catch {{ std.Malformed {{ .. }} => Vec.new<u8>() }}; "
+                    f"let {okv}: bool = try {{ let _ = std.enc.base64_decode_vec({sb}, {variant})?; true }} catch {{ std.Malformed {{ .. }} => false }}; "
+                    f"({tv}, {okv}) }})",
+                    "tuple<bytes, bool>",
+                )
+            if name == "__go_digest" and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
+                kind = node.args[0].value
+                data_code, data_type = self.expr(node.args[1])
+                if data_type == "str":
+                    data_code = f"std.bytes.of_str({data_code})"
+                elif data_type != "bytes":
+                    raise UnsupportedDraft("digest needs bytes")
+                fn = {"sha256": "std.crypto.sha256", "sha1": "std.crypto.sha1", "md5": "std.crypto.md5", "sha512": "std.crypto.sha512"}.get(kind)
+                if fn is None:
+                    raise UnsupportedDraft(f"unsupported digest {kind}")
+                var = self.fresh("go_dg")
+                return f"({{ let {var}: Vec<u8> = {fn}({data_code}).to_vec(); {var} }})", "bytes"
+            if name == "__go_hex_encode" and len(node.args) == 1 and not node.keywords:
+                data_code, data_type = self.expr(node.args[0])
+                if data_type not in ("bytes", "str"):
+                    raise UnsupportedDraft("hex.EncodeToString needs bytes")
+                if data_type == "str":
+                    data_code = f"std.bytes.of_str({data_code})"
+                return f"std.enc.hex_str({data_code})", "str"
+            if name == "__go_hex_decode" and len(node.args) == 1 and not node.keywords:
+                text_code, text_type = self.expr(node.args[0])
+                if text_type != "str":
+                    raise UnsupportedDraft("hex.DecodeString needs str")
+                s = self.fresh("go_hx_s")
+                out = self.fresh("go_hx_o")
+                ok = self.fresh("go_hx_k")
+                i = self.fresh("go_hx_i")
+                a = self.fresh("go_hx_a")
+                b = self.fresh("go_hx_b")
+                ca = self.fresh("go_hx_ca")
+                cb = self.fresh("go_hx_cb")
+                lines = [
+                    "({",
+                    f"    let {s}: str = ({text_code}).clone()",
+                    f"    let {out} = Vec.new<u8>()",
+                    f"    let {ok}: bool = {s}.len() % 2u64 == 0u64",
+                    f"    let {i}: u64 = 0u64",
+                    f"    while {ok} && {i} < {s}.len() {{",
+                    f"        let {ca}: i64 = {s}.byte({i}).to_i64()",
+                    f"        let {cb}: i64 = {s}.byte({i} + 1u64).to_i64()",
+                    f"        let {a}: i64 = (if {ca} >= 48i64 && {ca} <= 57i64 {{ {ca} - 48i64 }} else if {ca} >= 97i64 && {ca} <= 102i64 {{ {ca} - 87i64 }} else if {ca} >= 65i64 && {ca} <= 70i64 {{ {ca} - 55i64 }} else {{ -1i64 }})",
+                    f"        let {b}: i64 = (if {cb} >= 48i64 && {cb} <= 57i64 {{ {cb} - 48i64 }} else if {cb} >= 97i64 && {cb} <= 102i64 {{ {cb} - 87i64 }} else if {cb} >= 65i64 && {cb} <= 70i64 {{ {cb} - 55i64 }} else {{ -1i64 }})",
+                    f"        if {a} < 0i64 || {b} < 0i64 {{ {ok} = false }} else {{ {out}.push(({a} * 16i64 + {b}).to_u8()) }}",
+                    f"        {i} = {i} + 2u64",
+                    "    }",
+                    f"    ({out}, {ok})",
+                    "})",
+                ]
+                return "\n".join(lines), "tuple<bytes, bool>"
+            if name == "__go_ct_compare" and len(node.args) == 2 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                bc, bt = self.expr(node.args[1])
+                if at == "str":
+                    ac, at = f"std.bytes.of_str({ac})", "bytes"
+                if bt == "str":
+                    bc, bt = f"std.bytes.of_str({bc})", "bytes"
+                if at != "bytes" or bt != "bytes":
+                    raise UnsupportedDraft("ConstantTimeCompare needs bytes")
+                x = self.fresh("go_ct_x")
+                y = self.fresh("go_ct_y")
+                r = self.fresh("go_ct_r")
+                i = self.fresh("go_ct_i")
+                return (
+                    f"({{ let {x}: Vec<u8> = ({ac}).clone(); let {y}: Vec<u8> = ({bc}).clone(); "
+                    f"let {r}: i64 = (if {x}.len() == {y}.len() {{ 1 }} else {{ 0 }}); "
+                    f"if {x}.len() == {y}.len() {{ let {i}: u64 = 0u64; while {i} < {x}.len() {{ if {x}[{i}] != {y}[{i}] {{ {r} = 0 }}; {i} = {i} + 1u64 }} }}; {r} }})",
+                    "i64",
+                )
+            if name == "__go_parse_f64" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("ParseFloat needs str")
+                v = self.fresh("go_pf_v")
+                ok = self.fresh("go_pf_k")
+                return (
+                    f"({{ let {v}: f64 = try {{ std.num.parse_f64({s_code})? }} catch {{ std.Malformed {{ .. }} => 0.0 }}; "
+                    f"let {ok}: bool = try {{ let _ = std.num.parse_f64({s_code})?; true }} catch {{ std.Malformed {{ .. }} => false }}; "
+                    f"({v}, {ok}) }})",
+                    "tuple<f64, bool>",
+                )
+            if name == "__go_format_int" and len(node.args) == 2 and not node.keywords:
+                x_code, x_type = self.expr(node.args[0])
+                base_node = node.args[1]
+                if x_type != "i64" or not (isinstance(base_node, ast.Constant) and isinstance(base_node.value, int) and base_node.value in (2, 8, 16)):
+                    raise UnsupportedDraft("FormatInt base")
+                base = base_node.value
+                value = self.fresh("go_fiv")
+                neg = self.fresh("go_fin")
+                q = self.fresh("go_fiq")
+                buf = self.fresh("go_fib")
+                d = self.fresh("go_fid")
+                s = self.fresh("go_fis")
+                i = self.fresh("go_fii")
+                lines = [
+                    "({",
+                    f"        let {value}: i64 = ({x_code})",
+                    f"        let {neg}: bool = {value} < 0i64",
+                    f"        let {q}: i64 = if {neg} {{ -{value} }} else {{ {value} }}",
+                    f"        let {buf} = Vec.new<str>()",
+                    f'        if {q} == 0i64 {{ {buf}.push("0") }}',
+                    f"        while {q} > 0i64 {{",
+                    f"            let {d}: i64 = {q} % {base}i64",
+                    f"            {buf}.push(if {d} < 10i64 {{ std.text.from_scalar((48i64 + {d}).to_u32()) }} else {{ std.text.from_scalar((87i64 + {d}).to_u32()) }})",
+                    f"            {q} = {q} / {base}i64",
+                    "        }",
+                    f'        let {s}: str = ""',
+                    f"        let {i}: i64 = {buf}.len().to_i64() - 1i64",
+                    f"        while {i} >= 0i64 {{",
+                    f'            {s} = "${{{s}}}${{{buf}[{i}.to_u64()].clone()}}"',
+                    f"            {i} = {i} - 1i64",
+                    "        }",
+                    f'        if {neg} {{ "-${{{s}}}" }} else {{ {s} }}',
+                    "    })",
+                ]
+                return "\n".join(lines), "str"
+            if name in ("__go_fields_func", "__go_contains_func") and len(node.args) == 2 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("strings.Func helper needs str")
+                closure_node = node.args[1]
+                src_var = self.fresh("go_ff_s")
+                out_var = self.fresh("go_ff_out")
+                cur_var = self.fresh("go_ff_cur")
+                pair_var = self.fresh("go_ff_pair")
+                ch_var = self.fresh("go_ff_ch")
+                u_var = self.fresh("go_ff_u")
+                code_var = self.fresh("go_ff_c")
+                pred_code, pred_type = self.inline_closure_expr(closure_node, arg_codes=[(code_var, "i64")])
+                if pred_type != "bool":
+                    raise UnsupportedDraft("Func predicate must return bool")
+                if name == "__go_contains_func":
+                    lines = [
+                        "({",
+                        f"    let {src_var}: str = ({s_code}).clone()",
+                        f"    let {out_var}: bool = false",
+                        f"    for {pair_var} in {src_var}.char_indices() {{",
+                        f"        let {u_var}: u32 = {pair_var}.1",
+                        f"        let {code_var}: i64 = {u_var}.to_i64()",
+                        f"        let {ch_var}: bool = {pred_code}",
+                        f"        if {ch_var} {{ {out_var} = true; break }}",
+                        "    }",
+                        f"    {out_var}",
+                        "})",
+                    ]
+                    return "\n".join(lines), "bool"
+                lines = [
+                    "({",
+                    f"    let {src_var}: str = ({s_code}).clone()",
+                    f"    let {out_var} = Vec.new<str>()",
+                    f"    let {cur_var} = std.bytes.Bytes.new()",
+                    f"    for {pair_var} in {src_var}.char_indices() {{",
+                    f"        let {u_var}: u32 = {pair_var}.1",
+                    f"        let {code_var}: i64 = {u_var}.to_i64()",
+                    f"        let {ch_var}: bool = {pred_code}",
+                    f"        if {ch_var} {{",
+                    f"            if {cur_var}.len() > 0u64 {{ {out_var}.push({cur_var}.to_str() ?? \"\"); {cur_var} = std.bytes.Bytes.new() }}",
+                    "        } else {",
+                    f'            let {cur_var}_b = ""',
+                    f"            std.text.push_char(mut {cur_var}_b, std.text.Char({u_var}))",
+                    f"            {cur_var}.push_str({cur_var}_b)",
+                    "        }",
+                    "    }",
+                    f'    if {cur_var}.len() > 0u64 {{ {out_var}.push({cur_var}.to_str() ?? "") }}',
+                    f"    {out_var}",
+                    "})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if name == "__go_fmt_value" and len(node.args) == 1 and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                if btype == "str":
+                    return code, "str"
+                if btype == "i64":
+                    return blood_interp([("expr", code)]), "str"
+                if btype == "bool":
+                    return f'(if {code} {{ "true" }} else {{ "false" }})', "str"
+                if btype == "f64":
+                    v = self.fresh("go_fv")
+                    return f"({{ let {v} = \"\"; std.text.push_f64_shortest(mut {v}, {code}); {v} }})", "str"
+                raise UnsupportedDraft("unsupported %v value")
+            if name == "__go_fmt_int" and len(node.args) == 2 and isinstance(node.args[1], ast.Constant) and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                width = node.args[1].value
+                if btype != "i64" or not isinstance(width, int):
+                    raise UnsupportedDraft("fmt %d needs int")
+                if width == 0:
+                    return blood_interp([("expr", f"({code})")]), "str"
+                v = self.fresh("go_fi_v")
+                s = self.fresh("go_fi_s")
+                d = self.fresh("go_fi_d")
+                n = self.fresh("go_fi_n")
+                pd = self.fresh("go_fi_p")
+                lines = [
+                    "({",
+                    f"    let {v}: i64 = ({code})",
+                    f"    let {s}: str = {blood_interp([('expr', v)])}",
+                    f"    let {d}: str = if {v} < 0i64 {{ {s}[1u64..{s}.len()].clone() }} else {{ {s}.clone() }}",
+                    f"    let {n}: i64 = {width}i64 - {s}.len().to_i64()",
+                    f'    let {pd}: str = if {n} > 0i64 {{ std.text.repeat("0", {n}.to_u64()) }} else {{ "" }}',
+                    f'    if {v} < 0i64 {{ "-${{{pd}}}${{{d}}}" }} else {{ "${{{pd}}}${{{d}}}" }}',
+                    "})",
+                ]
+                return "\n".join(lines), "str"
+            if name == "__go_fmt_hex" and len(node.args) == 3 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[2], ast.Constant) and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                width = node.args[1].value
+                upper = bool(node.args[2].value)
+                if not isinstance(width, int):
+                    raise UnsupportedDraft("fmt %x width")
+                if btype in ("bytes", "str"):
+                    hx = self.fresh("go_fh_s")
+                    lines = ["({" if not upper else "({"]
+                    data = code if btype == "bytes" else f"std.bytes.of_str({code})"
+                    lines = [f"    let {hx}: str = std.enc.hex_str({data})"]
+                    if upper:
+                        lines.append(f"    let {hx}_u: str = {hx}.upper()")
+                        hx = f"{hx}_u"
+                    if width:
+                        n = self.fresh("go_fh_n")
+                        pd = self.fresh("go_fh_p")
+                        lines.append(f"    let {n}: i64 = {width}i64 - {hx}.len().to_i64()")
+                        lines.append(f'    let {pd}: str = if {n} > 0i64 {{ std.text.repeat("0", {n}.to_u64()) }} else {{ "" }}')
+                        lines.append(f'    "${{{pd}}}${{{hx}}}"')
+                    else:
+                        lines.append(f"    {hx}")
+                    lines.append("})")
+                    return "\n".join(lines), "str"
+                if btype != "i64":
+                    raise UnsupportedDraft("fmt %x needs int or bytes")
+                v = self.fresh("go_fx_v")
+                neg = self.fresh("go_fx_n")
+                q = self.fresh("go_fx_q")
+                buf = self.fresh("go_fx_b")
+                dg = self.fresh("go_fx_d")
+                s = self.fresh("go_fx_s")
+                i = self.fresh("go_fx_i")
+                n = self.fresh("go_fx_z")
+                pd = self.fresh("go_fx_p")
+                lines = [
+                    "({",
+                    f"    let {v}: i64 = ({code})",
+                    f"    let {neg}: bool = {v} < 0i64",
+                    f"    let {q}: i64 = if {neg} {{ -{v} }} else {{ {v} }}",
+                    f"    let {buf} = Vec.new<str>()",
+                    f'    if {q} == 0i64 {{ {buf}.push("0") }}',
+                    f"    while {q} > 0i64 {{",
+                    f"        let {dg}: i64 = {q} % 16i64",
+                    f'        {buf}.push(if {dg} < 10i64 {{ std.text.from_scalar((48i64 + {dg}).to_u32()) }} else {{ std.text.from_scalar(({87 if not upper else 55}i64 + {dg}).to_u32()) }})',
+                    f"        {q} = {q} / 16i64",
+                    "    }",
+                    f'    let {s}: str = ""',
+                    f"    let {i}: i64 = {buf}.len().to_i64() - 1i64",
+                    f"    while {i} >= 0i64 {{",
+                    f'        {s} = "${{{s}}}${{{buf}[{i}.to_u64()].clone()}}"',
+                    f"        {i} = {i} - 1i64",
+                    "    }",
+                ]
+                if width:
+                    lines.append(f"    let {n}: i64 = {width}i64 - {s}.len().to_i64() - (if {neg} {{ 1i64 }} else {{ 0i64 }})")
+                    lines.append(f'    let {pd}: str = if {n} > 0i64 {{ std.text.repeat("0", {n}.to_u64()) }} else {{ "" }}')
+                    lines.append(f'    if {neg} {{ "-${{{pd}}}${{{s}}}" }} else {{ "${{{pd}}}${{{s}}}" }}')
+                else:
+                    lines.append(f'    if {neg} {{ "-${{{s}}}" }} else {{ {s} }}')
+                lines.append("})")
+                return "\n".join(lines), "str"
+            if name == "__go_fmt_quote" and len(node.args) == 1 and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                if btype != "str":
+                    raise UnsupportedDraft("fmt %q needs str")
+                return f"std.text.fmt_quoted({code})", "str"
+            if name == "__go_fmt_float" and len(node.args) == 2 and isinstance(node.args[1], ast.Constant) and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                prec = node.args[1].value
+                if btype not in ("i64", "f64") or not isinstance(prec, int) or prec < 0 or prec > 18:
+                    raise UnsupportedDraft("fmt %f needs float")
+                value = code if btype == "f64" else f"({code}.to_f64())"
+                return f"std.text.fmt_f64_fixed_ties_even({value}, {prec}u64)", "str"
+            if name == "__go_fmt_char" and len(node.args) == 1 and not node.keywords:
+                code, btype = self.expr(node.args[0])
+                if btype != "i64":
+                    raise UnsupportedDraft("fmt %c needs int")
+                v = self.fresh("go_fc")
+                return f'({{ let {v} = ""; std.text.push_char(mut {v}, std.text.Char(({code}).to_u32())); {v} }})', "str"
+            if name == "__go_hash_sum" and len(node.args) == 2 and isinstance(node.args[0], ast.Name) and isinstance(node.args[1], ast.Constant) and not node.keywords:
+                hname = node.args[0].id
+                kind = node.args[1].value
+                if self.types.get(hname) != "builder":
+                    raise UnsupportedDraft("hash Sum on unknown hasher")
+                data = f"{hname}.view_of()"
+                if kind == "hmac_sha256":
+                    key_name = f"{hname}_key"
+                    if self.types.get(key_name) != "bytes":
+                        raise UnsupportedDraft("hmac key missing")
+                    digest = f"std.crypto.hmac_sha256({key_name}.view_of(), {data})"
+                else:
+                    fn = {"sha256": "std.crypto.sha256", "sha1": "std.crypto.sha1", "md5": "std.crypto.md5", "sha512": "std.crypto.sha512"}.get(kind)
+                    if fn is None:
+                        raise UnsupportedDraft("unsupported hash algorithm")
+                    digest = f"{fn}({data})"
+                var = self.fresh("go_hs")
+                return f"({{ let {var}: Vec<u8> = {digest}.to_vec(); {var} }})", "bytes"
+            if name == "__go_append" and len(node.args) >= 1 and not node.keywords:
+                base_code, base_type = self.expr(node.args[0])
+                if not (isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")):
+                    raise UnsupportedDraft("append target is not a list")
+                inner = base_type[5:-1]
+                var = self.fresh("go_ap")
+                lines = [f"({{\n    let {var} = ({base_code}).clone()"]
+                for arg in node.args[1:]:
+                    if isinstance(arg, ast.Starred):
+                        spread_code, spread_type = self.expr(arg.value)
+                        if spread_type != base_type:
+                            raise UnsupportedDraft("append spread type mismatch")
+                        item = self.fresh("go_ai")
+                        pushed = f"{item}.clone()" if (inner == "str" or (isinstance(inner, str) and inner.startswith(("list<", "map<")))) else item
+                        lines.append(f"    for {item} in {spread_code} {{\n        {var}.push({pushed})\n    }}")
+                    else:
+                        code, etype = self.expr(arg)
+                        if etype != inner:
+                            raise UnsupportedDraft("append element type mismatch")
+                        if inner == "str" and not isinstance(arg, ast.Constant):
+                            code = f"{code}.clone()"
+                        elif isinstance(inner, str) and inner.startswith(("list<", "map<")) and not isinstance(arg, ast.Call):
+                            code = f"{code}.clone()"
+                        lines.append(f"    {var}.push({code})")
+                lines.append(f"    {var}\n}})")
+                return "\n".join(lines), base_type
+            if name == "__go_copy" and len(node.args) == 2 and not node.keywords:
+                dst_node, src_node = node.args
+                if not isinstance(dst_node, ast.Name):
+                    raise UnsupportedDraft("copy target must be a local list")
+                dst_code, dst_type = self.expr(dst_node)
+                src_code, src_type = self.expr(src_node)
+                if not (isinstance(dst_type, str) and dst_type.startswith("list<") and dst_type.endswith(">")) or dst_type != src_type:
+                    raise UnsupportedDraft("copy needs matching lists")
+                inner = dst_type[5:-1]
+                var = self.fresh("go_cp")
+                item = self.fresh("go_cpi")
+                value = f"{item}.clone()" if (inner == "str" or (isinstance(inner, str) and inner.startswith(("list<", "map<")))) else item
+                return (
+                    f"({{ let {var}: i64 = if {dst_code}.len() < ({src_code}).len() {{ {dst_code}.len().to_i64() }} else {{ ({src_code}).len().to_i64() }}; "
+                    f"for {item} in 0..{var} {{ {dst_code}[{item}.to_u64()] = ({src_code})[{item}.to_u64()].clone() }}; {var} }})",
+                    "i64",
+                )
             if name == "__go_byte" and len(node.args) == 1 and not node.keywords:
                 code, btype = self.expr(node.args[0])
                 if btype == "i64":
@@ -11003,8 +11829,8 @@ class PyTranslator:
                 if lt == "i64" and rt == "i64":
                     return f"({left} / {right})", "i64"
                 if lt in ("i64", "f64") and rt in ("i64", "f64"):
-                    l = f"({left}.to_f64())" if lt == "i64" else left
-                    r = f"({right}.to_f64())" if rt == "i64" else right
+                    l = self.as_f64(node.args[0], left) if lt == "i64" else left
+                    r = self.as_f64(node.args[1], right) if rt == "i64" else right
                     return f"({l} / {r})", "f64"
                 raise UnsupportedDraft("unsupported division")
             if name == "__go_index_byte" and len(node.args) == 2 and not node.keywords:
@@ -11313,19 +12139,31 @@ class PyTranslator:
                 )
             if name == "__go_make_vec_len" and len(node.args) == 2 and not node.keywords and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 btype = node.args[0].value
-                if not (btype.startswith("list<") and btype.endswith(">")):
+                if btype != "bytes" and not (btype.startswith("list<") and btype.endswith(">")):
                     raise UnsupportedDraft("unsupported Go make type")
-                inner = btype[5:-1]
-                zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
-                if zero is None:
-                    raise UnsupportedDraft("unsupported Go make element type")
+                if btype == "bytes":
+                    inner, zero = "u8", "0u8"
+                    elem_type = "bytes"
+                else:
+                    inner = btype[5:-1]
+                    zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
+                    if zero is None:
+                        raise UnsupportedDraft("unsupported Go make element type")
+                    elem_type = btype
                 n_code, n_type = self.expr(node.args[1])
                 if n_type != "i64":
                     raise UnsupportedDraft("Go make length must be i64")
+                v = self.fresh("go_v")
+                iv = self.fresh("go_i")
+                nv = self.fresh("go_n")
+                guard = ""
+                if self.fails:
+                    msg = blood_interp([("text", "runtime error: makeslice: len out of range")])
+                    guard = f"    if {nv} < 0i64 {{ fail PortError.Failed {{ kind: {msg} }} }}\n"
                 return (
-                    f"({{ let go_v = Vec.new<{blood_type(inner)}>(); let go_i: i64 = 0; let go_n: i64 = {n_code}; "
-                    f"while go_i < go_n {{ go_v.push({zero}); go_i = go_i + 1 }}; go_v }})",
-                    btype,
+                    f"({{\n    let {nv}: i64 = {n_code}\n{guard}    let {v} = Vec.new<{inner}>()\n"
+                    f"    let {iv}: i64 = 0\n    while {iv} < {nv} {{ {v}.push({zero}); {iv} = {iv} + 1 }}\n    {v}\n}})",
+                    elem_type,
                 )
             if name in ("__go_cut", "__go_cutprefix", "__go_cutsuffix") and len(node.args) == 2 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
@@ -11352,6 +12190,8 @@ class PyTranslator:
                 )
             if name in ("__go_make_vec", "__go_make_map") and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 btype = node.args[0].value
+                if name == "__go_make_vec" and btype == "bytes":
+                    return "Vec.new<u8>()", "bytes"
                 if name == "__go_make_vec" and btype.startswith("list<") and btype.endswith(">"):
                     return f"Vec.new<{blood_type(btype[5:-1])}>()", btype
                 if name == "__go_make_map" and btype.startswith("map<str, ") and btype.endswith(">"):
@@ -11415,6 +12255,8 @@ class PyTranslator:
                 for code, _btype in args[1:]:
                     expr = f"(if {code} {op} {expr} {{ {code} }} else {{ {expr} }})"
                 return expr, args[0][1]
+            if name == "str" and len(args) == 1 and args[0][1] == "bytes":
+                return f"(std.text.from_utf8_lossy({args[0][0]}))", "str"
             if name == "str" and len(args) == 1 and args[0][1] == "list<i64>":
                 lines = [
                     "{",
@@ -11608,6 +12450,69 @@ class PyTranslator:
                     raise UnsupportedDraft("Builder WriteRune needs i64")
                 r_code = f"({r_code_value}).to_u32()"
             return f"let go_rune_buf = \"\"\nstd.text.push_char(mut go_rune_buf, std.text.Char({r_code}))\n{b_code}.push_str(go_rune_buf)"
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name):
+            builtin = stmt.value.func.id
+            if builtin == "__go_delete" and len(stmt.value.args) == 2 and not stmt.value.keywords:
+                base_code, base_type = self.expr(stmt.value.args[0])
+                if not (isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">")):
+                    raise UnsupportedDraft("delete needs a map")
+                key_code, key_type = self.expr(stmt.value.args[1])
+                if key_type != "str":
+                    raise UnsupportedDraft("map key must be str")
+                return f"let _ = {base_code}.remove({key_code})"
+            if builtin == "__go_sort_slice" and len(stmt.value.args) == 2 and not stmt.value.keywords:
+                target = stmt.value.args[0]
+                if not isinstance(target, ast.Name):
+                    raise UnsupportedDraft("sort.Slice needs a local list")
+                name = target.id
+                base_type = self.types.get(name)
+                if not (isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")):
+                    raise UnsupportedDraft("sort.Slice needs a list")
+                inner = base_type[5:-1]
+                closure_node = stmt.value.args[1]
+                iv = self.fresh("go_ss_i")
+                jv = self.fresh("go_ss_j")
+                lv = self.fresh("go_ss_n")
+                less_var = self.fresh("go_ss_less")
+                tmp = self.fresh("go_ss_t")
+                less_code, less_type = self.inline_closure_expr(closure_node, arg_codes=[(jv, "i64"), (f"({jv} - 1i64)", "i64")])
+                if less_type != "bool":
+                    raise UnsupportedDraft("sort.Slice comparator must return bool")
+                clone = ".clone()" if inner == "str" or (isinstance(inner, str) and inner.startswith(("list<", "map<"))) else ""
+                return (
+                    f"let {lv}: i64 = {name}.len().to_i64()\n"
+                    f"let {iv}: i64 = 1\n"
+                    f"while {iv} < {lv} {{\n"
+                    f"    let {jv}: i64 = {iv}\n"
+                    f"    while {jv} > 0i64 {{\n"
+                    f"        let {less_var}: bool = {less_code}\n"
+                    f"        if !{less_var} {{ break }}\n"
+                    f"        let {tmp}{': ' + blood_type(inner) if inner not in ('i64','f64','bool') else ''} = {name}[({jv} - 1i64).to_u64()]{clone}\n"
+                    f"        {name}[({jv} - 1i64).to_u64()] = {name}[{jv}.to_u64()]{clone}\n"
+                    f"        {name}[{jv}.to_u64()] = {tmp}\n"
+                    f"        {jv} = {jv} - 1i64\n"
+                    f"    }}\n"
+                    f"    {iv} = {iv} + 1i64\n"
+                    f"}}"
+                )
+            if builtin == "__go_inline_closure" and hasattr(stmt.value, "go_closure"):
+                return self.inline_closure_stmt(stmt.value)
+            if builtin == "__go_hash_write" and len(stmt.value.args) == 2 and not stmt.value.keywords:
+                h_code, h_type = self.expr(stmt.value.args[0])
+                if h_type != "builder":
+                    raise UnsupportedDraft("hash Write on unknown hasher")
+                d_code, d_type = self.expr(stmt.value.args[1])
+                if d_type == "str":
+                    d_code = f"std.bytes.of_str({d_code})"
+                elif d_type != "bytes":
+                    raise UnsupportedDraft("hash Write needs bytes")
+                return f"{h_code}.push_bytes({d_code}.view_of())"
+            if builtin == "__go_copy":
+                code, _btype = self.call(stmt.value)
+                return f"let _ = {code}"
+            if builtin == "__go_append":
+                code, _btype = self.call(stmt.value)
+                return f"let _ = {code}"
         if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute)):
             return None
         call = stmt.value
@@ -11701,6 +12606,28 @@ class PyTranslator:
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             name = stmt.targets[0].id
+            if (isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name)
+                    and stmt.value.func.id == "__go_hash_init" and stmt.value.args):
+                kind = stmt.value.args[0].value if isinstance(stmt.value.args[0], ast.Constant) else None
+                lines = [f"let {name} = std.bytes.Bytes.new()"]
+                self.declared.add(name)
+                self.types[name] = "builder"
+                if kind == "hmac_sha256" and len(stmt.value.args) == 2:
+                    key_code, key_type = self.expr(stmt.value.args[1])
+                    if key_type == "str":
+                        key_code = f"std.bytes.of_str({key_code})"
+                    elif key_type == "bytes":
+                        key_code = f"({key_code}).clone()"
+                    else:
+                        raise UnsupportedDraft("hmac key must be bytes")
+                    key_name = f"{name}_key"
+                    self.declared.add(key_name)
+                    self.types[key_name] = "bytes"
+                    lines.append(f"let {key_name}: Vec<u8> = {key_code}")
+                return "\n".join(lines)
+            if name == "_":
+                code, btype = self.expr(stmt.value)
+                return f"let _: {blood_type(btype)} = {code}"
             if isinstance(stmt.value, ast.BinOp) and isinstance(stmt.value.op, ast.Add):
                 left_code, left_type = self.expr(stmt.value.left)
                 right_code, right_type = self.expr(stmt.value.right)
@@ -11884,7 +12811,16 @@ class PyTranslator:
                 self.declared.add(name)
                 self.types[name] = f"map<str, {inner}>"
                 return "\n".join(code_lines)
-            code, btype = self.expr(stmt.value)
+            if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
+                known = self.types.get(name) if name in self.declared else self.ret
+                if isinstance(known, str) and known.startswith("list<") and known.endswith(">"):
+                    code, btype = f"Vec.new<{blood_type(known[5:-1])}>()", known
+                elif isinstance(known, str) and known.startswith("map<str, ") and known.endswith(">"):
+                    code, btype = f"Map.new<str, {blood_type(known[9:-1])}>()", known
+                else:
+                    raise UnsupportedDraft("unsupported nil value")
+            else:
+                code, btype = self.expr(stmt.value)
             if name in self.declared:
                 if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
                     raise UnsupportedDraft("assignment type mismatch")
@@ -11914,6 +12850,14 @@ class PyTranslator:
                 if inner == "str" and not isinstance(stmt.value, ast.Constant):
                     value_code = f"{value_code}.clone()"
                 return f"{name}.insert({key_code}, {value_code})"
+            if map_type == "bytes":
+                index_code, index_type = self.expr(stmt.targets[0].slice)
+                if index_type != "i64":
+                    raise UnsupportedDraft("bytes index must be i64")
+                value_code, value_type = self.expr(stmt.value)
+                if value_type != "i64":
+                    raise UnsupportedDraft("bytes item type mismatch")
+                return f"{name}[{index_code}.to_u64()] = ({value_code}).to_u8()"
             if isinstance(map_type, str) and map_type.startswith("list<") and map_type.endswith(">"):
                 inner = map_type[5:-1]
                 if inner in ("i64", "f64", "bool", "str"):
@@ -11987,6 +12931,8 @@ class PyTranslator:
                     raise UnsupportedDraft("multiple assignment type mismatch")
                 if target.id != "_" and target.id in self.params and self.types.get(target.id) != value_type:
                     raise UnsupportedDraft("multiple assignment type mismatch")
+                if value_type == "str":
+                    value_code = f"{value_code}.clone()"
                 evaluated.append(value_code)
                 value_types.append(value_type)
             lines = []
@@ -12000,17 +12946,18 @@ class PyTranslator:
             for target, tmp, value_type in zip(targets, temps, value_types):
                 if target.id == "_":
                     continue
+                keep = f"{tmp}.clone()" if value_type == "str" else tmp
                 if target.id in self.declared or target.id in self.types:
-                    lines.append(f"{target.id} = {tmp}")
+                    lines.append(f"{target.id} = {keep}")
                 else:
                     self.declared.add(target.id)
                     self.types[target.id] = value_type
-                    lines.append(f"let {target.id}: {blood_type(value_type)} = {tmp}")
+                    lines.append(f"let {target.id}: {blood_type(value_type)} = {keep}")
             return lines
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str") for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:
@@ -12020,7 +12967,8 @@ class PyTranslator:
                     name = target.id
                     if name == "_":
                         continue
-                    field = f"{tmp}.{index}.clone()" if part == "str" else f"{tmp}.{index}"
+                    need_clone = part == "str" or part == "bytes" or (isinstance(part, str) and part.startswith(("list<", "map<")))
+                    field = f"{tmp}.{index}.clone()" if need_clone else f"{tmp}.{index}"
                     if name in self.declared or name in self.types:
                         if self.types.get(name) != part:
                             raise UnsupportedDraft("multiple assignment type mismatch")
@@ -12362,6 +13310,26 @@ class PyTranslator:
         ):
             source = stmt.iter.args[0]
             source_code, source_type = self.expr(source)
+            if source_type == "bytes":
+                target = stmt.target.id
+                ch_var = "go_byte_ch"
+                while ch_var in self.types or ch_var in self.params:
+                    ch_var += "_"
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                try:
+                    self.types[target] = "i64"
+                    self.declared.add(target)
+                    body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                return (
+                    f"for {ch_var} in {source_code} {{\n"
+                    f"    let {target}: i64 = {ch_var}.to_i64()\n"
+                    f"{body}\n"
+                    f"}}"
+                )
             if source_type == "str":
                 target = stmt.target.id
                 ch_var = "go_char"
@@ -12752,6 +13720,10 @@ class PyTranslator:
                 and stmts[index + 1:]
                 and self.terminates(stmt.body)
                 and all(isinstance(s, (ast.If, ast.Return, ast.Raise)) for s in stmts[index + 1:])
+                and all(
+                    not isinstance(s, ast.If) or (self.terminates(s.body) and (not s.orelse or self.terminates(s.orelse)))
+                    for s in stmts[index + 1:]
+                )
                 and not (stmt.orelse and self.terminates(stmt.orelse))
             ):
                 combined = ast.If(test=stmt.test, body=stmt.body, orelse=stmt.orelse + stmts[index + 1:])
@@ -12834,6 +13806,12 @@ class PyTranslator:
                 for target in expanded:
                     if isinstance(target, ast.Name) and target.id in self.params:
                         assigned.add(target.id)
+                    if isinstance(target, (ast.Subscript, ast.Attribute)) and isinstance(target.value, ast.Name) and target.value.id in self.params:
+                        assigned.add(target.value.id)
+            if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and isinstance(sub.func.value, ast.Name)
+                    and sub.func.value.id in self.params
+                    and sub.func.attr in ("insert", "push", "remove", "clear", "sort", "reverse", "extend", "update", "take_or")):
+                assigned.add(sub.func.value.id)
         shadows = []
         for param in source_args:
             name = param.arg
@@ -13435,8 +14413,6 @@ def find_go_function(project, info):
         if normalize(match.group(1)) != normalize(info["func"]):
             continue
         returns = match.group(3).strip()
-        if returns.startswith("("):
-            raise UnsupportedDraft("Go multiple returns are unsupported")
         params = parse_go_param_names(match.group(2))
         start = match.end() - 1
         depth = 0
@@ -13468,7 +14444,7 @@ def find_go_function(project, info):
 
 
 GO_TOKEN_RE = re.compile(
-    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>0[xX][0-9a-fA-F_]+|\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+|\d[\d_]*)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\+\+|--|:=|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}&|^]))"
+    r"(?:(?P<nl>\n)|(?P<skip>[ \t\r]+|//[^\n]*)|(?P<num>0[xX][0-9a-fA-F_]+|\d[\d_]*\.\d[\d_]*(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+|\d[\d_]*)|(?P<str>\"(?:\\.|[^\"\\])*\"|`[^`]*`)|(?P<rune>'(?:\\.|[^'\\])*')|(?P<id>[A-Za-z_]\w*)|(?P<op>\.\.\.|\+\+|--|:=|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|[+\-*/%<>!?:=(),;.\[\]{}&|^]))"
 )
 
 
@@ -13524,6 +14500,8 @@ class GoParser:
         self.param_map = param_map
         self.builder_vars = set()
         self.replacers = {}
+        self.hashers = {}
+        self.closures = {}
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -13811,6 +14789,11 @@ class GoParser:
                 self.accept(";")
                 return ast.Return(value=None)
             expr = self.expression()
+            if self.peek()[1] == ",":
+                values = [expr]
+                while self.accept(","):
+                    values.append(self.expression())
+                expr = ast.Tuple(elts=values, ctx=ast.Load())
             self.accept(";")
             return ast.Return(value=expr)
         if self.accept("break"):
@@ -13865,6 +14848,9 @@ class GoParser:
                 self.accept(";")
                 return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=val) for nm, val in zip(names, init_exprs)]
             expr = init_exprs[0] if init_exprs else None
+            if (len(names) == 1 and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
+                    and expr.func.id == "__go_hash_init"):
+                self.hashers[self.param_map.get(names[0], names[0])] = expr.args[0].value if expr.args else True
             if expr is None:
                 if type_text == "string":
                     expr = ast.Constant(value="")
@@ -13878,7 +14864,7 @@ class GoParser:
                     for nm in names:
                         self.builder_vars.add(nm)
                     expr = ast.Call(func=ast.Name(id="__go_builder_init", ctx=ast.Load()), args=[], keywords=[])
-                elif type_text.startswith("[]") or type_text.startswith("map["):
+                elif type_text.startswith("[]") or type_text.startswith("map[") or type_text.startswith("["):
                     btype = go_blood_type(type_text)
                     if not btype:
                         raise UnsupportedDraft("unsupported Go var type")
@@ -13905,6 +14891,14 @@ class GoParser:
         targets = self.assignment_targets()
         if targets is not None:
             expr = self.expression()
+            if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "__go_hash_init"):
+                self.hashers[targets[0].id] = expr.args[0].value if expr.args else True
+            if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "__go_closure"):
+                self.closures[targets[0].id] = expr
+                self.accept(";")
+                return ast.Pass()
             if len(targets) > 1 and self.accept(","):
                 values = [expr, self.expression()]
                 while self.accept(","):
@@ -13919,6 +14913,7 @@ class GoParser:
             if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
                     and isinstance(expr.func, ast.Name) and expr.func.id == "append"
                     and len(expr.args) == 2 and isinstance(expr.args[0], ast.Name)
+                    and not isinstance(expr.args[1], ast.Starred)
                     and expr.args[0].id == targets[0].id and not expr.keywords):
                 self.accept(";")
                 return ast.Expr(value=ast.Call(func=ast.Attribute(value=targets[0], attr="append", ctx=ast.Load()), args=[expr.args[1]], keywords=[]))
@@ -14027,14 +15022,20 @@ class GoParser:
             return ast.UnaryOp(op=ast.USub(), operand=self.unary())
         if self.accept("+"):
             return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
-        return self.primary()
+        node = self.primary()
+        while self.peek()[1] in ("[", ".", "("):
+            node = self.postfix(node)
+        return node
 
     def args(self):
         self.expect("(")
         values = []
         if not self.accept(")"):
             while True:
-                values.append(self.expression())
+                value = self.expression()
+                if self.accept("..."):
+                    value = ast.Starred(value=value, ctx=ast.Load())
+                values.append(value)
                 if self.accept(")"):
                     break
                 self.expect(",")
@@ -14268,6 +15269,65 @@ class GoParser:
         node.go_map_default = default
         return node
 
+    def raw_until(self, stops):
+        parts = []
+        depth = 0
+        prev_word = False
+        while True:
+            kind, token = self.peek()
+            if token is None:
+                raise UnsupportedDraft("unsupported Go type")
+            if depth == 0 and token in stops:
+                return "".join(parts).strip()
+            if token in ("(", "[", "{"):
+                depth += 1
+            elif token in (")", "]", "}"):
+                depth -= 1
+            is_word = kind in ("id", "num")
+            if parts and is_word and prev_word:
+                parts.append(" ")
+            parts.append(token)
+            prev_word = is_word
+            self.next()
+
+    def func_literal(self):
+        self.expect("(")
+        params_raw = self.raw_until({")"})
+        self.expect(")")
+        ret_text = ""
+        if self.peek()[1] != "{":
+            ret_text = self.raw_until({"{"})
+        self.expect("{")
+        try:
+            params = parse_go_params(params_raw)
+        except ValueError:
+            params = []
+            if params_raw.strip():
+                raise UnsupportedDraft("unsupported Go func literal parameters")
+        saved_map = dict(self.param_map)
+        for name, _gotype in params:
+            self.param_map.pop(name, None)
+        body = []
+        try:
+            while True:
+                self.skip_seps()
+                if self.accept("}"):
+                    break
+                if self.peek()[0] is None:
+                    raise UnsupportedDraft("unterminated function literal")
+                stmt = self.statement()
+                if isinstance(stmt, list):
+                    body.extend(stmt)
+                else:
+                    body.append(stmt)
+        finally:
+            self.param_map = saved_map
+        node = ast.Call(func=ast.Name(id="__go_closure", ctx=ast.Load()), args=[], keywords=[])
+        node.go_closure_params = list(params)
+        node.go_closure_ret = ret_text
+        node.go_closure_body = body
+        return node
+
     def primary(self):
         kind, tok = self.next()
         if kind == "num":
@@ -14364,7 +15424,7 @@ class GoParser:
                 text = call_args[0].value
                 values = call_args[1:]
                 parts, current, index = [], "", 0
-                import re as _re
+                synthetic = lambda fn, args: ast.Call(func=ast.Name(id=fn, ctx=ast.Load()), args=args, keywords=[])
                 while index < len(text):
                     if text[index] != "%":
                         current += text[index]
@@ -14374,17 +15434,50 @@ class GoParser:
                         current += "%"
                         index += 2
                         continue
-                    if index + 1 >= len(text) or text[index + 1] not in "sdfv":
+                    index += 1
+                    flags = ""
+                    while index < len(text) and text[index] in "-+#0 ":
+                        flags += text[index]
+                        index += 1
+                    width_text = ""
+                    while index < len(text) and text[index].isdigit():
+                        width_text += text[index]
+                        index += 1
+                    prec_text = ""
+                    if index < len(text) and text[index] == ".":
+                        index += 1
+                        while index < len(text) and text[index].isdigit():
+                            prec_text += text[index]
+                            index += 1
+                    if index >= len(text):
                         raise UnsupportedDraft("unsupported fmt.Sprintf verb")
-                    verb = text[index + 1]
+                    verb = text[index]
+                    index += 1
+                    if verb not in "svdqxfXc":
+                        raise UnsupportedDraft("unsupported fmt.Sprintf verb")
+                    if flags not in ("", "0") or (verb not in ("d", "x", "X", "f") and (width_text or prec_text)):
+                        raise UnsupportedDraft("unsupported fmt.Sprintf verb")
                     if not values:
                         raise UnsupportedDraft("missing fmt.Sprintf value")
                     if current:
                         parts.append(ast.Constant(value=current))
                         current = ""
                     value = values.pop(0)
-                    parts.append(value if verb == "s" else ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[value], keywords=[]))
-                    index += 2
+                    if verb == "s":
+                        parts.append(value)
+                    elif verb == "v":
+                        parts.append(synthetic("__go_fmt_value", [value]))
+                    elif verb == "d":
+                        parts.append(synthetic("__go_fmt_int", [value, ast.Constant(value=int(width_text or "0"))]))
+                    elif verb in ("x", "X"):
+                        parts.append(synthetic("__go_fmt_hex", [value, ast.Constant(value=int(width_text or "0")), ast.Constant(value=verb == "X")]))
+                    elif verb == "q":
+                        parts.append(synthetic("__go_fmt_quote", [value]))
+                    elif verb == "f":
+                        prec = int(prec_text) if prec_text else 6
+                        parts.append(synthetic("__go_fmt_float", [value, ast.Constant(value=prec)]))
+                    elif verb == "c":
+                        parts.append(synthetic("__go_fmt_char", [value]))
                 if current:
                     parts.append(ast.Constant(value=current))
                 if values:
@@ -14395,6 +15488,7 @@ class GoParser:
                 for part in parts[1:]:
                     result = ast.BinOp(left=result, op=ast.Add(), right=part)
                 return result
+
             if tok == "math" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
@@ -14444,6 +15538,16 @@ class GoParser:
                     bits_ok = isinstance(bits, ast.Constant) and isinstance(bits.value, int) and not isinstance(bits.value, bool) and bits.value in (0, 64)
                     if base_ok and bits_ok:
                         return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "ParseFloat" and len(args) == 2:
+                    bits = args[1]
+                    if isinstance(bits, ast.Constant) and bits.value in (32, 64) and not isinstance(bits.value, bool):
+                        return ast.Call(func=ast.Name(id="__go_parse_f64", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "FormatInt" and len(args) == 2:
+                    base = args[1]
+                    if isinstance(base, ast.Constant) and isinstance(base.value, int) and base.value in (2, 8, 10, 16):
+                        if base.value == 10:
+                            return ast.Call(func=ast.Name(id="str", ctx=ast.Load()), args=[args[0]], keywords=[])
+                        return ast.Call(func=ast.Name(id="__go_format_int", ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
@@ -14510,6 +15614,8 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_replace_one", ctx=ast.Load()), args=[args[0], args[1], args[2]], keywords=[])
                 if name == "ContainsAny" and len(args) == 2:
                     return ast.Call(func=ast.Name(id="__go_contains_any", ctx=ast.Load()), args=args, keywords=[])
+                if name in ("FieldsFunc", "ContainsFunc") and len(args) == 2 and isinstance(args[1], ast.Call) and isinstance(args[1].func, ast.Name) and args[1].func.id == "__go_closure":
+                    return ast.Call(func=ast.Name(id="__go_fields_func" if name == "FieldsFunc" else "__go_contains_func", ctx=ast.Load()), args=args, keywords=[])
                 if name in ("LastIndex", "LastIndexByte") and len(args) == 2:
                     needle = args[1]
                     if name == "LastIndexByte":
@@ -14552,7 +15658,145 @@ class GoParser:
                 sort_args = self.args()
                 if method in ("Strings", "Ints") and len(sort_args) == 1:
                     return ast.Call(func=ast.Attribute(value=sort_args[0], attr="sort", ctx=ast.Load()), args=[], keywords=[])
+                if method in ("Slice", "SliceStable") and len(sort_args) == 2 and isinstance(sort_args[1], ast.Call) and isinstance(sort_args[1].func, ast.Name) and sort_args[1].func.id == "__go_closure":
+                    node = ast.Call(func=ast.Name(id="__go_sort_slice", ctx=ast.Load()), args=sort_args, keywords=[])
+                    return node
                 raise UnsupportedDraft(f"unsupported sort.{method}")
+            if mapped_name := self.param_map.get(tok, tok):
+                if mapped_name in self.hashers and self.peek()[1] == ".":
+                    self.next()
+                    mk, method = self.next()
+                    if mk != "id" or self.peek()[1] != "(":
+                        raise UnsupportedDraft("unsupported hash method")
+                    margs = self.args()
+                    kind = self.hashers[mapped_name]
+                    hasher_node = ast.Name(id=mapped_name, ctx=ast.Load())
+                    if method == "Write" and len(margs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_hash_write", ctx=ast.Load()), args=[hasher_node, margs[0]], keywords=[])
+                    if method == "Sum" and len(margs) == 1 and isinstance(margs[0], ast.Constant) and margs[0].value is None:
+                        return ast.Call(func=ast.Name(id="__go_hash_sum", ctx=ast.Load()), args=[hasher_node, ast.Constant(value=kind)], keywords=[])
+                    raise UnsupportedDraft(f"unsupported hash method {method}")
+            if tok == "utf8" and self.peek()[1] == ".":
+                self.next()
+                _, uname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported utf8.{uname}")
+                uargs = self.args()
+                umap = {"RuneCountInString": "__go_utf8_count_str", "RuneCount": "__go_utf8_count_bytes",
+                        "ValidString": "__go_utf8_valid_str", "Valid": "__go_utf8_valid_bytes"}
+                if uname not in umap or len(uargs) != 1:
+                    raise UnsupportedDraft(f"unsupported utf8.{uname}")
+                return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
+            if tok == "filepath" and self.peek()[1] == ".":
+                self.next()
+                _, fname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported filepath.{fname}")
+                fargs = self.args()
+                fmap = {"Join": "__go_path_join", "Base": "__go_path_base", "Dir": "__go_path_dir",
+                        "Ext": "__go_path_ext", "Clean": "__go_path_clean"}
+                if fname not in fmap or (fname != "Join" and len(fargs) != 1):
+                    raise UnsupportedDraft(f"unsupported filepath.{fname}")
+                return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
+            if tok == "url" and self.peek()[1] == ".":
+                self.next()
+                _, uname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported url.{uname}")
+                uargs = self.args()
+                url_map = {"QueryEscape": "__go_url_query_escape", "PathEscape": "__go_url_path_escape",
+                           "QueryUnescape": "__go_url_query_unescape", "PathUnescape": "__go_url_path_unescape"}
+                if uname not in url_map or len(uargs) != 1:
+                    raise UnsupportedDraft(f"unsupported url.{uname}")
+                return ast.Call(func=ast.Name(id=url_map[uname], ctx=ast.Load()), args=uargs, keywords=[])
+            if tok == "runtime" and self.peek()[1] == ".":
+                self.next()
+                _, rname = self.next()
+                runtime_constants = {"GOOS": "linux", "GOARCH": "amd64", "Compiler": "gc"}
+                if rname in runtime_constants and self.peek()[1] != "(":
+                    return ast.Constant(value=runtime_constants[rname])
+                raise UnsupportedDraft(f"unsupported runtime.{rname}")
+            if tok in ("sha256", "sha512", "sha1", "md5") and self.peek()[1] == ".":
+                self.next()
+                _, cname = self.next()
+                const_map = {("sha256", "Size"): 32, ("sha1", "Size"): 20, ("md5", "Size"): 16, ("sha512", "Size"): 64,
+                             ("sha256", "BlockSize"): 64, ("md5", "BlockSize"): 64, ("sha1", "BlockSize"): 64}
+                if (tok, cname) in const_map and self.peek()[1] != "(":
+                    return ast.Constant(value=const_map[(tok, cname)])
+                cargs = self.args()
+                if cname == "New" and not cargs:
+                    return ast.Call(func=ast.Name(id="__go_hash_init", ctx=ast.Load()), args=[ast.Constant(value=tok)], keywords=[])
+                if cname in ("Sum256", "Sum512", "Sum", "Sum512_256", "Sum384", "Sum224") and len(cargs) == 1:
+                    kind = {"Sum": tok, "Sum256": "sha256", "Sum512": "sha512", "Sum384": "sha512_384", "Sum224": "sha512_224", "Sum512_256": "sha512_256"}.get(cname, tok)
+                    return ast.Call(func=ast.Name(id="__go_digest", ctx=ast.Load()), args=[ast.Constant(value=kind), cargs[0]], keywords=[])
+                raise UnsupportedDraft(f"unsupported {tok}.{cname}")
+            if tok == "hmac" and self.peek()[1] == ".":
+                self.next()
+                _, hname = self.next()
+                if hname != "New" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported hmac.{hname}")
+                self.expect("(")
+                akind, algo = self.next()
+                self.expect(".")
+                bk, ctor = self.next()
+                if akind != "id" or bk != "id" or ctor != "New" or algo not in ("sha256",):
+                    raise UnsupportedDraft("unsupported hmac hash algorithm")
+                self.expect(",")
+                key_node = self.expression()
+                self.expect(")")
+                return ast.Call(func=ast.Name(id="__go_hash_init", ctx=ast.Load()), args=[ast.Constant(value="hmac_sha256"), key_node], keywords=[])
+            if tok == "subtle" and self.peek()[1] == ".":
+                self.next()
+                _, sname = self.next()
+                if sname != "ConstantTimeCompare" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported subtle.{sname}")
+                sargs = self.args()
+                if len(sargs) != 2:
+                    raise UnsupportedDraft("subtle.ConstantTimeCompare needs two arguments")
+                return ast.Call(func=ast.Name(id="__go_ct_compare", ctx=ast.Load()), args=sargs, keywords=[])
+            if tok == "base64" and self.peek()[1] == ".":
+                self.next()
+                ekind, encoding = self.next()
+                if ekind != "id" or not self.accept("."):
+                    raise UnsupportedDraft("unsupported base64 selector")
+                mkind, method = self.next()
+                if mkind != "id" or self.peek()[1] != "(":
+                    raise UnsupportedDraft("unsupported base64 method")
+                variants = {"StdEncoding": "Standard", "RawStdEncoding": "StandardNoPad",
+                            "URLEncoding": "Url", "RawURLEncoding": "UrlNoPad"}
+                if encoding not in variants:
+                    raise UnsupportedDraft("unsupported base64 encoding")
+                bargs = self.args()
+                if method == "EncodeToString" and len(bargs) == 1:
+                    return ast.Call(func=ast.Name(id="__go_b64_encode", ctx=ast.Load()), args=[ast.Constant(value=variants[encoding]), bargs[0]], keywords=[])
+                if method == "DecodeString" and len(bargs) == 1:
+                    return ast.Call(func=ast.Name(id="__go_b64_decode", ctx=ast.Load()), args=[ast.Constant(value=variants[encoding]), bargs[0]], keywords=[])
+                raise UnsupportedDraft(f"unsupported base64.{method}")
+            if tok == "hex" and self.peek()[1] == ".":
+                self.next()
+                _, hxname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported hex.{hxname}")
+                hxargs = self.args()
+                if hxname == "EncodeToString" and len(hxargs) == 1:
+                    return ast.Call(func=ast.Name(id="__go_hex_encode", ctx=ast.Load()), args=hxargs, keywords=[])
+                if hxname == "DecodeString" and len(hxargs) == 1:
+                    return ast.Call(func=ast.Name(id="__go_hex_decode", ctx=ast.Load()), args=hxargs, keywords=[])
+                raise UnsupportedDraft(f"unsupported hex.{hxname}")
+            if tok == "func" and self.peek()[1] == "(":
+                return self.func_literal()
+            mapped_raw = self.param_map.get(tok, tok)
+            if mapped_raw in self.closures and self.peek()[1] == "(":
+                cargs = self.args()
+                node = ast.Call(func=ast.Name(id="__go_inline_closure", ctx=ast.Load()), args=cargs, keywords=[])
+                node.go_closure = self.closures[mapped_raw]
+                return node
+            if tok == "append" and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id="__go_append", ctx=ast.Load()), args=self.args(), keywords=[])
+            if tok == "copy" and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id="__go_copy", ctx=ast.Load()), args=self.args(), keywords=[])
+            if tok == "delete" and self.peek()[1] == "(":
+                return ast.Call(func=ast.Name(id="__go_delete", ctx=ast.Load()), args=self.args(), keywords=[])
             mapped_name = self.param_map.get(tok, tok)
             if mapped_name in self.replacers and self.peek()[1] == ".":
                 self.next()
@@ -14564,16 +15808,83 @@ class GoParser:
                 raise UnsupportedDraft("unsupported Go replacer method")
             return self.postfix(ast.Name(id=mapped_name, ctx=ast.Load()))
         if tok == "[":
-            if (self.peek() == ("op", "]") and self.i + 2 < len(self.tokens)
-                    and self.tokens[self.i + 1] == ("id", "rune")
-                    and self.tokens[self.i + 2] == ("op", "(")):
-                self.next()
-                self.next()
-                self.next()
-                value = self.expression()
-                self.expect(")")
-                return ast.Call(func=ast.Name(id="__go_runes", ctx=ast.Load()), args=[value], keywords=[])
-            return self.slice_literal()
+            if self.accept("]"):
+                type_parts = []
+                depth = 0
+                while True:
+                    kind, token = self.peek()
+                    if token is None:
+                        raise UnsupportedDraft("unsupported Go slice type")
+                    if depth == 0 and token in ("(", "{"):
+                        break
+                    if token in ("[", "("):
+                        depth += 1
+                    elif token in ("]", ")"):
+                        depth -= 1
+                    type_parts.append(self.next()[1])
+                go_type = "[]" + "".join(type_parts)
+                if self.peek()[1] == "(":
+                    args = self.args()
+                    if len(args) != 1:
+                        raise UnsupportedDraft("unsupported Go slice conversion")
+                    if go_type == "[]rune":
+                        return ast.Call(func=ast.Name(id="__go_runes", ctx=ast.Load()), args=args, keywords=[])
+                    return ast.Call(func=ast.Name(id="__go_slice_conv", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + args, keywords=[])
+                self.expect("{")
+                elts = []
+                while True:
+                    self.skip_seps()
+                    if self.accept("}"):
+                        break
+                    elts.append(self.slice_element())
+                    self.skip_seps()
+                    if not self.accept(","):
+                        self.skip_seps()
+                        self.expect("}")
+                        break
+                return ast.Call(func=ast.Name(id="__go_typed_list", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + elts, keywords=[])
+            size_parts = []
+            depth = 0
+            while True:
+                kind, token = self.peek()
+                if token is None:
+                    raise UnsupportedDraft("unsupported Go array type")
+                if depth == 0 and token == "]":
+                    self.next()
+                    break
+                if token in ("[", "(", "{"):
+                    depth += 1
+                elif token in ("]", ")", "}"):
+                    depth -= 1
+                size_parts.append(self.next()[1])
+            type_parts = []
+            depth = 0
+            while True:
+                kind, token = self.peek()
+                if token is None or (depth == 0 and token in ("{", "(")):
+                    break
+                if token in ("[", "(", "{"):
+                    depth += 1
+                elif token in ("]", ")", "}"):
+                    depth -= 1
+                type_parts.append(self.next()[1])
+            go_type = "[" + "".join(size_parts) + "]" + "".join(type_parts)
+            if self.peek()[1] == "(":
+                args = self.args()
+                return ast.Call(func=ast.Name(id="__go_slice_conv", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + args, keywords=[])
+            self.expect("{")
+            elts = []
+            while True:
+                self.skip_seps()
+                if self.accept("}"):
+                    break
+                elts.append(self.slice_element())
+                self.skip_seps()
+                if not self.accept(","):
+                    self.skip_seps()
+                    self.expect("}")
+                    break
+            return ast.Call(func=ast.Name(id="__go_typed_list", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + elts, keywords=[])
         if tok == "(":
             expr = self.expression()
             self.expect(")")
@@ -15430,13 +16741,25 @@ class GoConstEval:
                     self.next()
                 self.expect("op", "]")
             tkind, tname = self.next()
-            if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64"):
+            if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64", "byte", "uint8", "rune"):
                 raise ValueError("bad slice type")
+            if self.peek() == ("op", "("):
+                self.next()
+                value = self.add()
+                self.expect("op", ")")
+                if tname in ("byte", "uint8") and isinstance(value, str):
+                    return value.encode("utf-8")
+                if tname in ("byte", "uint8", "int", "int64", "rune") and isinstance(value, int):
+                    return value
+                raise ValueError("bad slice conversion")
             self.expect("op", "{")
             items = []
             while not self.accept("op", "}"):
                 item = self.add()
-                if isinstance(item, (list, dict)) or isinstance(item, bool) and tname not in ("bool",):
+                if tname in ("byte", "uint8"):
+                    if not isinstance(item, int) or isinstance(item, bool):
+                        raise ValueError("bad byte element")
+                elif isinstance(item, (list, dict)) or isinstance(item, bool) and tname not in ("bool",):
                     if not (tname == "bool" and isinstance(item, bool)):
                         raise ValueError("nested slice element")
                 items.append(item)
@@ -15512,6 +16835,149 @@ def go_source_constants(text, base=None):
 
 
 GO_LOOKUP_CACHE = {}
+GO_PROJECT_INDEX = {}
+
+
+def go_module_path(project):
+    try:
+        text = (project / "go.mod").read_text()
+    except OSError:
+        return ""
+    match = re.search(r"(?m)^\s*module\s+(\S+)", text)
+    return match.group(1) if match else ""
+
+
+def go_file_imports(project, rel_file):
+    try:
+        text = (project / rel_file).read_text(errors="replace")
+    except OSError:
+        return {}
+    specs = []
+    for block in re.finditer(r"(?m)^import\s*\((.*?)^\)", text, re.S):
+        for line in block.group(1).splitlines():
+            line = strip_go_line_comment(line).strip()
+            if line:
+                specs.append(line)
+    for single in re.finditer(r'(?m)^import\s+((?:[A-Za-z_.]\w*\s+)?"[^"]+")', text):
+        specs.append(single.group(1).strip())
+    imports = {}
+    for spec in specs:
+        match = re.match(r'^(?:([A-Za-z_.]\w*)\s+)?"([^"]+)"$', spec)
+        if not match:
+            continue
+        alias, path = match.group(1), match.group(2)
+        if alias in ("_", "."):
+            continue
+        if not alias:
+            alias = path.rstrip("/").split("/")[-1]
+        imports[alias] = path
+    return imports
+
+
+def go_import_dir(module_path, import_path):
+    if module_path and (import_path == module_path or import_path.startswith(module_path + "/")):
+        return import_path[len(module_path):].strip("/").replace(".", "/")
+    return None
+
+
+def go_package_names(project, rel_dir, source_cache):
+    names = {}
+    directory = project / rel_dir if rel_dir else project
+    try:
+        paths = sorted(directory.glob("*.go"))
+    except OSError:
+        return names
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        key = path.as_posix()
+        if key in source_cache:
+            text = source_cache[key]
+        else:
+            try:
+                text = path.read_text(errors="replace")
+            except OSError:
+                continue
+            source_cache[key] = text
+        for match in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(", text):
+            names[path.name] = names.get(path.name, {})
+            names[path.name][match.group(1)] = match.group(1)
+    return names
+
+
+def go_package_index(project):
+    try:
+        stamp = os.path.getmtime(project / STATE_DIR / STATE_FILE)
+    except OSError:
+        stamp = None
+    key = (str(project), stamp)
+    if key in GO_PROJECT_INDEX:
+        return GO_PROJECT_INDEX[key]
+    module_path = go_module_path(project)
+    source_cache = {}
+    functions = {}
+    try:
+        state_units = load_state(project).get("units", {})
+    except BaseException:
+        state_units = {}
+    file_lines = {}
+    package_dirs = set()
+    for unit in state_units.values():
+        if unit.get("backend") != "go":
+            continue
+        rel_file = str(unit.get("file", ""))
+        rel_dir = Path(rel_file).parent.as_posix()
+        if rel_dir == ".":
+            rel_dir = ""
+        package_dirs.add(rel_dir)
+        try:
+            lines = file_lines.get(rel_file)
+            if lines is None:
+                lines = (project / rel_file).read_text(errors="replace").splitlines()
+                file_lines[rel_file] = lines
+            line = lines[unit["line"] - 1] if 0 < unit["line"] <= len(lines) else ""
+        except (OSError, KeyError, TypeError):
+            line = ""
+        match = re.match(r"\s*func\s+([A-Za-z_]\w*)\s*\(", line)
+        if not match:
+            continue
+        go_name = match.group(1)
+        functions.setdefault(rel_dir, {})[go_name] = (unit.get("blood_fn"), unit.get("return_type"))
+    constants = {}
+    for rel_dir in package_dirs:
+        directory = project / rel_dir if rel_dir else project
+        decls = []
+        try:
+            paths = sorted(directory.glob("*.go"))
+        except OSError:
+            paths = []
+        for path in paths:
+            if path.name.endswith("_test.go"):
+                continue
+            cache_key = path.as_posix()
+            text = source_cache.get(cache_key)
+            if text is None:
+                try:
+                    text = path.read_text(errors="replace")
+                except OSError:
+                    continue
+                source_cache[cache_key] = text
+            decls.extend(go_decl_candidates(text))
+        known = {}
+        for _pass in range(6):
+            changed = False
+            for name, expr in decls:
+                if name in known:
+                    continue
+                value = go_const_eval(expr, known)
+                if value is not None:
+                    known[name] = value
+                    changed = True
+            if not changed:
+                break
+        constants[rel_dir] = known
+    GO_PROJECT_INDEX[key] = (module_path, functions, constants)
+    return GO_PROJECT_INDEX[key]
 
 
 def go_module_lookups(project, info):
@@ -15522,51 +16988,21 @@ def go_module_lookups(project, info):
     key = (str(project), info.get("module"), stamp)
     if key in GO_LOOKUP_CACHE:
         return GO_LOOKUP_CACHE[key]
-    functions = {}
-    constants = {}
-    directory = (project / info["file"]).parent
-    texts = {}
-    for path in sorted(directory.glob("*.go")):
-        if path.name.endswith("_test.go"):
+    module_path, package_functions, package_constants = go_package_index(project)
+    rel_file = str(info.get("file", ""))
+    rel_dir = Path(rel_file).parent.as_posix()
+    if rel_dir == ".":
+        rel_dir = ""
+    functions = dict(package_functions.get(rel_dir, {}))
+    constants = dict(package_constants.get(rel_dir, {}))
+    for alias, import_path in go_file_imports(project, rel_file).items():
+        target_dir = go_import_dir(module_path, import_path)
+        if target_dir is None or target_dir not in package_functions:
             continue
-        try:
-            texts[path.name] = path.read_text(errors="replace")
-        except OSError:
-            continue
-    names_by_file = {
-        name: {re.sub(r"[^a-z0-9]", "", m.group(1).lower()): m.group(1)
-               for m in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(", text)}
-        for name, text in texts.items()
-    }
-    try:
-        state_units = load_state(project).get("units", {})
-    except BaseException:
-        state_units = {}
-    for unit in state_units.values():
-        if unit.get("module") != info.get("module"):
-            continue
-        file_name = Path(str(unit.get("file", ""))).name
-        normalized = re.sub(r"[^a-z0-9]", "", str(unit.get("func", "")).lower())
-        go_name = names_by_file.get(file_name, {}).get(normalized)
-        if go_name:
-            functions[go_name] = (unit.get("blood_fn"), unit.get("return_type"))
-    decls = []
-    for text in texts.values():
-        decls.extend(go_decl_candidates(text))
-    known = {}
-    for _pass in range(4):
-        changed = False
-        for name, expr in decls:
-            if name in known:
-                continue
-            value = go_const_eval(expr, known)
-            if value is not None:
-                known[name] = value
-                changed = True
-        if not changed:
-            break
-    for name, value in known.items():
-        constants.setdefault(name, value)
+        for go_name, value in package_functions[target_dir].items():
+            functions[f"{alias}.{go_name}"] = value
+        for name, value in package_constants.get(target_dir, {}).items():
+            constants[f"{alias}.{name}"] = value
     GO_LOOKUP_CACHE[key] = (functions, constants)
     return functions, constants
 
@@ -15577,7 +17013,7 @@ def draft_unit(project, info):
         simple = isinstance(btype, str) and (btype in ("i64", "f64", "str", "bool") or (btype.startswith("list<") and btype.endswith(">") and btype[5:-1] in ("i64", "f64", "str", "bool")) or (btype.startswith("map<str, ") and btype.endswith(">") and btype[9:-1] in ("i64", "f64", "str", "bool")) or (tuple_parts(btype) is not None and all(part in ("i64", "f64", "str", "bool") for part in tuple_parts(btype))))
         if not simple:
             return None, "unsupported parameter type"
-    if info.get("errors") and backend != "python":
+    if info.get("errors") and backend != "python" and not (backend == "go" and str(info.get("file", "")).endswith(".go")):
         return None, "functions with recorded exceptions need manual fails"
     return_type = info.get("return_type")
     list_return = isinstance(return_type, str) and return_type.startswith("list<") and return_type.endswith(">") and return_type[5:-1] in ("i64", "f64", "str", "bool")
@@ -15749,7 +17185,7 @@ def draft_unit(project, info):
             type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
             type_map["__fn_name__"] = info["blood_fn"]
             functions, constants = go_module_lookups(project, info)
-            code = PyTranslator(type_map, info["return_type"], functions=functions, constants=constants).translate(template)
+            code = PyTranslator(type_map, info["return_type"], fails=bool(info.get("errors")), functions=functions, constants=constants).translate(template)
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None
