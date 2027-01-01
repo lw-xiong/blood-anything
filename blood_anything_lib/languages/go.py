@@ -26,6 +26,45 @@ def parse_go_param_names(raw):
     return names
 
 
+def go_named_result_decls(returns):
+    text = returns.strip()
+    if not (text.startswith("(") and text.endswith(")")):
+        return []
+    inner = text[1:-1].strip()
+    if not inner:
+        return []
+    parts = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(inner):
+        if ch in "[({\"":
+            depth += 1
+        elif ch in "])}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(inner[start:idx].strip())
+            start = idx + 1
+    parts.append(inner[start:].strip())
+    if not any(" " in part for part in parts):
+        return []
+    pending = []
+    decls = []
+    simple_types = {"string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16",
+                    "uint32", "uint64", "byte", "rune", "float32", "float64", "uintptr"}
+    for part in parts:
+        bits = part.split(None, 1)
+        if len(bits) == 1:
+            pending.append(bits[0])
+            continue
+        names = pending + [bits[0]]
+        type_text = bits[1].strip()
+        pending = []
+        if type_text in simple_types or type_text.startswith(("[]", "map[", "[")):
+            for name in names:
+                decls.append((name, type_text))
+    return decls
+
+
 def find_go_function(project, info):
     source = (project / info["file"]).read_text(errors="replace")
     for match in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*([^{]*)\{", source):
@@ -57,7 +96,14 @@ def find_go_function(project, info):
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    return params, source[start + 1:i]
+                    body = source[start + 1:i]
+                    decls = [name for name, type_text in go_named_result_decls(returns)
+                             if re.search(r"\b" + re.escape(name) + r"\b", body)]
+                    if decls:
+                        prefix = "".join(f"var {name} {type_text};\n" for name, type_text in go_named_result_decls(returns)
+                                         if name in decls)
+                        body = prefix + body
+                    return params, body
             i += 1
         raise UnsupportedDraft("unterminated Go function")
     raise UnsupportedDraft("Go function not found")
