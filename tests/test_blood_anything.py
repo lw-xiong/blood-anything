@@ -8481,6 +8481,50 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_os_environment_helpers_and_capability_propagation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"os\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func FeatureOn() bool {\n"
+                "\tv := strings.ToLower(strings.TrimSpace(os.Getenv(\"FEATURE_FLAG\")))\n"
+                "\treturn v != \"0\" && v != \"false\" && v != \"off\"\n"
+                "}\n"
+                "\n"
+                "func EnvOr(name string, def string) string {\n"
+                "\tif v, ok := os.LookupEnv(name); ok && v != \"\" { return v }\n"
+                "\treturn def\n"
+                "}\n"
+                "\n"
+                "func Caller() bool { return !FeatureOn() }\n"
+                "\n"
+                "func HomeCfg() string {\n"
+                "\thome, err := os.UserHomeDir()\n"
+                "\tif err != nil { return \"/fallback\" }\n"
+                "\treturn home + \"/.config\"\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["app:caller", "app:env_or", "app:feature_on", "app:home_cfg"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            port = (project / "blood/port.blood").read_text()
+            self.assertEqual(len(ba.env_needing_functions(port)), 4)
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+            self.assertIn("provide { std.sys.Host }", (project / "blood/port_tests.blood").read_text())
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
