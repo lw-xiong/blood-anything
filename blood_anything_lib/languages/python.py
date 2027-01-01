@@ -3683,6 +3683,34 @@ class PyTranslator:
             if map_type == "i64":
                 synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Constant(value=0), source], keywords=[]), body=stmt.body)
                 return self.for_text(synthetic)
+            if map_type == "json":
+                target = stmt.target.id
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                try:
+                    self.types[target] = "str"
+                    body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                pfx = self.fresh("go_jk")
+                v, arr, n, i = pfx + "_v", pfx + "_ks", pfx + "_n", pfx + "_i"
+                return (
+                    f"let {v}: std.json.Value = {map_code}\n"
+                    f"let {arr}: Vec<str> = Vec.new<str>()\n"
+                    f"match {v} {{\n"
+                    f"    std.json.Value.Object {{ keys, values }} => {{\n"
+                    f"        let {n}: u64 = keys.len()\n"
+                    f"        let {i}: u64 = 0u64\n"
+                    f"        while {i} < {n} {{\n"
+                    f"            {arr}.push(keys.get({i}).clone())\n"
+                    f"            {i} = {i} + 1u64\n"
+                    f"        }}\n"
+                    f"    }},\n"
+                    f"    _ => {{}},\n"
+                    f"}}\n"
+                    f"for {target} in {arr} {{\n{body}\n}}"
+                )
             synthetic = ast.For(target=stmt.target, iter=ast.Call(func=ast.Name(id="range", ctx=ast.Load()), args=[ast.Call(func=ast.Name(id="len", ctx=ast.Load()), args=[source], keywords=[])], keywords=[]), body=stmt.body)
             return self.for_text(synthetic)
         if (
