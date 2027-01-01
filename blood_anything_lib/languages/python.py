@@ -3943,6 +3943,8 @@ class PyTranslator:
                 if self.types.get(name) != btype and not ({self.types.get(name), btype} <= {"i64", "f64"}):
                     raise UnsupportedDraft("assignment type mismatch")
                 return f"{name} = {code}"
+            if isinstance(stmt.value, ast.Name) and (btype == "str" or (isinstance(btype, str) and btype.startswith(("list<", "map<")))):
+                code = f"{code}.clone()"
             self.declared.add(name)
             self.types[name] = btype
             return f"let {name}: {blood_type(btype)} = {code}"
@@ -5044,7 +5046,9 @@ class PyTranslator:
                 lines.append(("stmt", self.raise_text(stmt)))
                 continue
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
-                raise UnsupportedDraft("unsupported call statement")
+                code, ctype = self.expr(stmt.value)
+                lines.append(("stmt", code))
+                continue
             raise UnsupportedDraft(f"unsupported statement {type(stmt).__name__}")
         return lines
 

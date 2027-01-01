@@ -13530,3 +13530,44 @@ func KiroUnknown(s string) bool { return ResolveKiroEffortPath("provider/model-x
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoHtmlBlockRegexReplaceTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_html_block_and_tag_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module htmlrxprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import (
+	"regexp"
+	"strings"
+)
+
+var scriptRe = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)
+var styleRe = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
+var tagRe = regexp.MustCompile(`<[^>]*>`)
+var wsRe = regexp.MustCompile(`\s+`)
+
+func miniMaxCodePlainReplyText(raw string) string {
+	head := raw
+	if strings.HasPrefix(head, "<") {
+		head = styleRe.ReplaceAllString(head, " ")
+		head = scriptRe.ReplaceAllString(head, " ")
+		head = tagRe.ReplaceAllString(head, " ")
+	}
+	return strings.TrimSpace(wsRe.ReplaceAllString(head, " "))
+}
+
+func CaseTags(s string) bool { return miniMaxCodePlainReplyText("<b>Hi</b> <script>x</script> tail") == "Hi tail" }
+func CaseCaseFold(s string) bool { return miniMaxCodePlainReplyText("<STYLE a=1>X</sTyLe>Y") == "X Y" }
+func CaseNoClose(s string) bool { return miniMaxCodePlainReplyText("<script>x") == "<script>x" }
+func CasePlain(s string) bool { return miniMaxCodePlainReplyText("A  B\nC") == "A B C" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

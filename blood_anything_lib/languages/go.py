@@ -1114,17 +1114,26 @@ class GoParser:
     def slice_element(self):
         if self.peek()[1] == "{":
             self.next()
-            elts = []
+            elts, keys, vals = [], [], []
+            is_map = None
             while True:
                 self.skip_seps()
                 if self.accept("}"):
-                    return ast.List(elts=elts, ctx=ast.Load())
-                elts.append(self.slice_element())
+                    return ast.Dict(keys=keys, values=vals) if is_map else ast.List(elts=elts, ctx=ast.Load())
+                first = self.expression()
+                if self.accept(":"):
+                    is_map = True
+                    keys.append(first)
+                    vals.append(self.expression())
+                else:
+                    if is_map:
+                        raise UnsupportedDraft("mixed Go composite literal")
+                    elts.append(first)
                 self.skip_seps()
                 if self.accept(","):
                     continue
                 self.expect("}")
-                return ast.List(elts=elts, ctx=ast.Load())
+                return ast.Dict(keys=keys, values=vals) if is_map else ast.List(elts=elts, ctx=ast.Load())
         return self.expression()
 
     def slice_literal(self):
@@ -1993,9 +2002,11 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported json.{jname}")
                 jargs = self.args()
                 if jname == "Marshal":
-                    if len(jargs) != 1:
+                    if len(jargs) not in (1, 2):
                         raise UnsupportedDraft("unsupported json.Marshal arity")
-                    return ast.Call(func=ast.Name(id="__go_json_marshal", ctx=ast.Load()), args=jargs, keywords=[])
+                    return ast.Call(func=ast.Name(id="__go_json_marshal", ctx=ast.Load()), args=jargs[:1], keywords=[])
+                if jname == "Deterministic" and len(jargs) == 1:
+                    return ast.Constant(value=None)
                 if jname == "Unmarshal" and len(jargs) >= 2:
                     target = jargs[1]
                     if not (isinstance(target, ast.Call) and isinstance(target.func, ast.Name)
@@ -2229,9 +2240,22 @@ class GoParser:
                         raise UnsupportedDraft("unsupported Go slice type")
                     if depth == 0 and token in ("(", "{"):
                         break
-                    if token in ("[", "("):
+                    if depth == 0 and token == "struct" and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1][1] == "{":
+                        type_parts.append(self.next()[1])
+                        brace_depth = 0
+                        while True:
+                            _, bt = self.next()
+                            type_parts.append(bt)
+                            if bt == "{":
+                                brace_depth += 1
+                            elif bt == "}":
+                                brace_depth -= 1
+                            if brace_depth == 0:
+                                break
+                        continue
+                    if token in ("[", "(", "{"):
                         depth += 1
-                    elif token in ("]", ")"):
+                    elif token in ("]", ")", "}"):
                         depth -= 1
                     type_parts.append(self.next()[1])
                 go_type = "[]" + "".join(type_parts)

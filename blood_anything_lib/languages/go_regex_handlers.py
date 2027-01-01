@@ -1127,3 +1127,51 @@ def find_pattern(attr, pattern, self, node):
     if handler is None:
         return None
     return handler(self, node)
+
+
+def _ascii_ci_cond(s_, pos, lit):
+    conds = []
+    for idx, ch in enumerate(lit):
+        b = f"{s_}.byte(({pos} + {idx}i64).to_u64()).to_i64()"
+        conds.append(f"(if {b} >= 65i64 && {b} <= 90i64 {{ {b} + 32i64 }} else {{ {b} }}) == {ord(ch.lower())}i64")
+    return "(" + " && ".join(conds) + ")"
+
+
+def _tag_block_replace_blood(sc, rc, pfx, tag):
+    s_, r_, out_, i_, n_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_n"
+    open_lit = "<" + tag
+    close_lit = "</" + tag + ">"
+    olen, clen = len(open_lit), len(close_lit)
+    lines = [
+        f"({{ let {s_}: str = ({sc}).clone()",
+        f"    let {r_}: str = ({rc}).clone()",
+        f"    let {out_} = std.bytes.Bytes.new()",
+        f"    let {n_}: i64 = {s_}.len().to_i64()",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} < {n_} {{",
+        f"        if {i_} + {olen}i64 <= {n_} && {_ascii_ci_cond(s_, i_, open_lit)} {{",
+        f"            let {pfx}_j: i64 = {i_} + {olen}i64",
+        f"            while {pfx}_j < {n_} && {s_}.byte({pfx}_j.to_u64()).to_i64() != 62i64 {{ {pfx}_j = {pfx}_j + 1i64 }}",
+        f"            if {pfx}_j < {n_} {{",
+        f"                let {pfx}_k: i64 = {pfx}_j + 1i64",
+        f"                while {pfx}_k + {clen}i64 <= {n_} && !{_ascii_ci_cond(s_, pfx+'_k', close_lit)} {{ {pfx}_k = {pfx}_k + 1i64 }}",
+        f"                if {pfx}_k + {clen}i64 <= {n_} {{ {out_}.push_str({r_}.clone()); {i_} = {pfx}_k + {clen}i64 }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+        f"            }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+        f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+        f"    }}",
+        f"    ({out_}.to_str() ?? \"\")",
+        f"}})",
+    ]
+    return "\n".join(lines)
+
+
+def replace_script_block(self, sc, rc, pfx):
+    return _tag_block_replace_blood(sc, rc, pfx, "script"), "str"
+
+
+def replace_style_block(self, sc, rc, pfx):
+    return _tag_block_replace_blood(sc, rc, pfx, "style"), "str"
+
+
+REPLACE_HANDLERS[r"(?is)<script[^>]*>.*?</script>"] = replace_script_block
+REPLACE_HANDLERS[r"(?is)<style[^>]*>.*?</style>"] = replace_style_block
