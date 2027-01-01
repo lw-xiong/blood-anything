@@ -13897,3 +13897,18 @@ class GoIntMapConstantsTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoConstAppendTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_const_append_and_spread(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module constappend\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "strings"\n\nvar EffortLevels = []string{"minimal", "low", "medium", "high", "xhigh", "max"}\nvar ProviderThinkingModes = append([]string{"auto", "on", "off", "none"}, EffortLevels...)\n\nfunc normalizeProviderThinkingMode(mode string) (string, bool) {\n\tm := strings.ToLower(strings.TrimSpace(mode))\n\tif m == "" {\n\t\treturn "", false\n\t}\n\tfor _, allowed := range ProviderThinkingModes {\n\t\tif m == allowed {\n\t\t\treturn m, true\n\t\t}\n\t}\n\treturn "", false\n}\n\nfunc NHigh(s string) string { m, ok := normalizeProviderThinkingMode("HIGH"); if !ok { return "!" }; return m }\nfunc NOff(s string) string { m, ok := normalizeProviderThinkingMode(" off "); if !ok { return "!" }; return m }\nfunc NMin(s string) string { m, ok := normalizeProviderThinkingMode("minimal"); if !ok { return "!" }; return m }\nfunc NBad(s string) string { m, ok := normalizeProviderThinkingMode("invalid"); if !ok { return "!" }; return m }\nfunc NEmpty(s string) bool { _, ok := normalizeProviderThinkingMode(""); return ok }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

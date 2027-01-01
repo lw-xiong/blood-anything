@@ -240,6 +240,21 @@ class GoConstEval:
                 return int(cleaned, 10)
             except ValueError:
                 return float(cleaned)
+        if kind == "id" and text == "append" and self.accept("op", "("):
+            base = self.add()
+            if not isinstance(base, list):
+                raise ValueError("append base")
+            out = list(base)
+            while self.accept("op", ","):
+                item = self.add()
+                if self.accept("op", "..."):
+                    if not isinstance(item, list):
+                        raise ValueError("append spread")
+                    out.extend(item)
+                else:
+                    out.append(item)
+            self.expect("op", ")")
+            return out
         if kind == "id" and text != "map":
             if text == "true":
                 return True
