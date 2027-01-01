@@ -433,6 +433,17 @@ def go_const_eval(expr, env):
             return ast.literal_eval(raw)
         except (SyntaxError, ValueError):
             return None
+    iife_set = re.fullmatch(
+        r'func\(\)\s+map\[string\]bool\s*\{\s*\w+\s*:=\s*make\(.*?\)\s*'
+        r'for\s+_,\s*(\w+)\s*:=\s*range\s+([A-Za-z_]\w*)\s*\{\s*\w+\[\1\]\s*=\s*true\s*\}\s*'
+        r'return\s+\w+\s*\}\(\)',
+        expr.strip(), re.S,
+    )
+    if iife_set:
+        source = env.get(iife_set.group(2))
+        if isinstance(source, list) and all(isinstance(x, str) for x in source):
+            return {x: True for x in source}
+        return None
     must_parse = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustParse\(\s*("(?:\\.|[^"\\])*")\s*\)', expr.strip())
     if must_parse:
         try:
