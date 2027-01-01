@@ -13202,3 +13202,45 @@ func NetlifyClean(s string) bool { return dashRe.ReplaceAllString(invalidRe.Repl
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexMiscBatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_misc_regex_patterns_and_replacements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxmiscprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+var mdRe = regexp.MustCompile(`[A-Za-z0-9_]$`)
+var geminiRe = regexp.MustCompile(`(?i)(?:^|/)gemini-(?:3|4|helium)(?:$|[-.(])`)
+var unicodeRe = regexp.MustCompile(`(^|[^\\])(\\\\)*\\[pP]\{`)
+var grokRe = regexp.MustCompile(`<tool(?:_call)?$|<tool_call[^>]*$`)
+var parenRe = regexp.MustCompile(`\s*(\([^()]*\)|\[[^\[\]]*\])\s*$`)
+var deepRe = regexp.MustCompile(`\([^()]+\)\s*$`)
+var cliRe = regexp.MustCompile(`claude-cli/\d+\.\d+\.\d+`)
+var gitRe = regexp.MustCompile(`^(?:On branch |Your branch |Changes |Untracked files:|nothing to commit|\s*[MADRCU?!]{1,2}\s+\S)`)
+
+func MDOk(s string) bool { return mdRe.MatchString("abc_") }
+func MDNo(s string) bool { return !mdRe.MatchString("abc!") }
+func GeminiHit(s string) bool { return geminiRe.MatchString("models/gemini-3.1") }
+func GeminiMiss(s string) bool { return !geminiRe.MatchString("gemini-2") }
+func UnicodeHit(s string) bool { return unicodeRe.MatchString(`\p{L}`) }
+func UnicodeMiss(s string) bool { return !unicodeRe.MatchString("abc") }
+func GrokHit(s string) bool { return grokRe.MatchString("x<tool_call") }
+func GrokMiss(s string) bool { return !grokRe.MatchString("<tool_call>") }
+func ParenStrip(s string) bool { return parenRe.ReplaceAllString("claude-sonnet (x)", "") == "claude-sonnet" }
+func DeepStrip(s string) bool { return deepRe.ReplaceAllString("deepseek-chat (max)", "") == "deepseek-chat" }
+func CliRepl(s string) bool { return cliRe.ReplaceAllString("ua claude-cli/1.2.3 x", "claude-cli/9.9.9") == "ua claude-cli/9.9.9 x" }
+func GitHit(s string) bool { return gitRe.MatchString("On branch main") }
+func GitModHit(s string) bool { return gitRe.MatchString(" M file.go") }
+func GitMiss(s string) bool { return !gitRe.MatchString("hello") }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
