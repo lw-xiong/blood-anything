@@ -12473,3 +12473,30 @@ class GoLexicalScopeTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoSwitchCaseScopeTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_switch_cases_declare_independent_block_locals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module switchscope\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"os\"\n\n"
+                "func Config(provider string) string {\n"
+                "\tswitch provider {\n"
+                "\tcase \"a\":\n"
+                "\t\tif v := os.Getenv(\"A\"); v != \"\" { return v }\n"
+                "\t\treturn \"fallbackA\"\n"
+                "\tcase \"b\":\n"
+                "\t\tif v := os.Getenv(\"B\"); v != \"\" { return v }\n"
+                "\t\treturn \"fallbackB\"\n"
+                "\t}\n"
+                "\treturn \"\"\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

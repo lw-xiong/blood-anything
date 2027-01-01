@@ -4310,6 +4310,15 @@ class PyTranslator:
         return False
 
     def branch(self, stmts):
+        saved_declared = set(self.declared)
+        saved_types = dict(self.types)
+        try:
+            return self._branch(stmts)
+        finally:
+            self.declared = saved_declared
+            self.types = saved_types
+
+    def _branch(self, stmts):
         if len(stmts) == 1 and isinstance(stmts[0], ast.Raise):
             return self.raise_text(stmts[0])
         if len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse:
