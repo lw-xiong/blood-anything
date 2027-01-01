@@ -431,7 +431,7 @@ class PyTranslator:
                 f"}}) "
             )
             return code, "tuple<str, bool>"
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_parse_duration", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
             fname = node.func.id
             if fname == "__go_time_now":
                 if len(node.args) != 0:
@@ -456,6 +456,45 @@ class PyTranslator:
                 if sec_type != "i64" or nsec_type != "i64":
                     raise UnsupportedDraft("time.Unix needs i64 arguments")
                 return f"((({sec_code}) * 1000000000i64) + ({nsec_code}))", "time"
+            if fname == "__go_time_parse_duration":
+                if len(node.args) != 1:
+                    raise UnsupportedDraft("time.ParseDuration needs one argument")
+                arg_code, arg_type = self.expr(node.args[0])
+                if arg_type != "str":
+                    raise UnsupportedDraft("time.ParseDuration value must be str")
+                v = self.fresh("go_pd")
+                s_ = v + "_s"
+                unit_checks = [
+                    ("ms", 1000000), ("us", 1000), ("ns", 1), ("s", 1000000000),
+                    ("m", 60000000000), ("h", 3600000000000),
+                ]
+                unit_lines = []
+                for idx, (suffix, mult) in enumerate(unit_checks):
+                    slen = len(suffix)
+                    cond = f"{v}_i + {slen}i64 == {v}_n"
+                    for pos, ch in enumerate(suffix):
+                        cond += f" && {s_}.byte(({v}_i + {pos}i64).to_u64()).to_i64() == {ord(ch)}i64"
+                    kw = "if" if idx == 0 else "else if"
+                    unit_lines.append(f"if {cond} {{ {v}_unit = {mult}i64 }}")
+                unit_chain = " else ".join(unit_lines)
+                code = (
+                    f"({{ let {s_}: str = ({arg_code}).clone(); let {v}_n: i64 = {s_}.len().to_i64(); "
+                    f"let {v}_i: i64 = 0i64; let {v}_neg: bool = false; "
+                    f"if {v}_n > 0i64 && ({s_}.byte(0u64).to_i64() == 43i64 || {s_}.byte(0u64).to_i64() == 45i64) {{ "
+                    f"{v}_neg = {s_}.byte(0u64).to_i64() == 45i64; {v}_i = 1i64 }}; "
+                    f"let {v}_int: i64 = 0i64; let {v}_digits: i64 = 0i64; "
+                    f"while {v}_i < {v}_n && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ "
+                    f"{v}_int = {v}_int * 10i64 + ({s_}.byte({v}_i.to_u64()).to_i64() - 48i64); {v}_digits = {v}_digits + 1i64; {v}_i = {v}_i + 1i64 }}; "
+                    f"let {v}_frac: i64 = 0i64; let {v}_scale: i64 = 1i64; "
+                    f"if {v}_i < {v}_n && {s_}.byte({v}_i.to_u64()).to_i64() == 46i64 {{ {v}_i = {v}_i + 1i64; "
+                    f"while {v}_i < {v}_n && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ "
+                    f"{v}_frac = {v}_frac * 10i64 + ({s_}.byte({v}_i.to_u64()).to_i64() - 48i64); {v}_scale = {v}_scale * 10i64; {v}_digits = {v}_digits + 1i64; {v}_i = {v}_i + 1i64 }} }}; "
+                    f"let {v}_unit: i64 = 0i64; {unit_chain}; "
+                    f"let {v}_ok: bool = {v}_digits > 0i64 && {v}_unit > 0i64; "
+                    f"let {v}_total: i64 = {v}_int * {v}_unit + (({v}_frac * {v}_unit) / {v}_scale); "
+                    f"if {v}_neg {{ {v}_total = 0i64 - {v}_total }}; ({v}_total, {v}_ok) }})"
+                )
+                return code, "tuple<i64, bool>"
             if fname == "__go_time_parse":
                 if len(node.args) != 2 or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str):
                     raise UnsupportedDraft("time.Parse needs a constant layout")

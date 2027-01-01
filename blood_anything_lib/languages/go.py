@@ -2124,7 +2124,8 @@ class GoParser:
                     return ast.Constant(value=time_constants[tname])
                 if self.peek()[1] == "(":
                     targs = self.args()
-                    time_calls = {"Parse": "__go_time_parse", "UnixMicro": "__go_time_unix_micro",
+                    time_calls = {"Parse": "__go_time_parse", "ParseDuration": "__go_time_parse_duration",
+                                  "UnixMicro": "__go_time_unix_micro",
                                   "UnixMilli": "__go_time_unix_milli", "Now": "__go_time_now",
                                   "Since": "__go_time_since", "Until": "__go_time_until",
                                   "Unix": "__go_time_unix"}

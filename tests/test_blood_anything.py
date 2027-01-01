@@ -13612,3 +13612,43 @@ func escapesResolved(linkPath, baseResolved string) bool {
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+
+class GoTimeParseDurationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_time_parse_duration_and_normalize_timestamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module durprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import (
+	"strings"
+	"time"
+)
+
+func geminiWebNormalizeTimestamp(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	if seconds, err := time.ParseDuration(trimmed + "s"); err == nil {
+		return time.Unix(int64(seconds.Seconds()), 0).UTC().Format(time.RFC3339)
+	}
+	if _, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return trimmed
+	}
+	return trimmed
+}
+
+func DurationFixed(s string) string { return geminiWebNormalizeTimestamp("123") }
+func DurationFrac(s string) string { return geminiWebNormalizeTimestamp("1.5") }
+func DurationBad(s string) string { return geminiWebNormalizeTimestamp("abc") }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
