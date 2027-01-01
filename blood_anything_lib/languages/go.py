@@ -1481,6 +1481,7 @@ class GoParser:
                 raise UnsupportedDraft("unsupported Go struct literal")
             if tok == "map" and self.peek()[1] == "[":
                 depth = 1
+                key_parts = []
                 self.next()
                 while self.peek()[1] is not None:
                     _, token = self.next()
@@ -1490,6 +1491,9 @@ class GoParser:
                         depth -= 1
                         if depth == 0:
                             break
+                    if depth > 0:
+                        key_parts.append(token)
+                value_parts = []
                 value_struct = False
                 while True:
                     kind, token = self.peek()
@@ -1502,19 +1506,27 @@ class GoParser:
                         self.next()
                         self.next()
                         value_struct = True
+                        value_parts.append("struct{}")
                         continue
                     if kind == "id" or token in ("*", ".", "[", "]"):
-                        self.next()
+                        value_parts.append(self.next()[1])
                         continue
                     raise UnsupportedDraft("unsupported Go map type")
+                simple_map = {"string": "str", "int": "i64", "int64": "i64", "int32": "i64",
+                              "float64": "f64", "bool": "bool"}
+                map_key = simple_map.get("".join(key_parts))
+                map_val = simple_map.get("".join(value_parts))
+                map_attr = f"map<{map_key}, {map_val}>" if map_key and map_val else None
+                if value_struct:
+                    map_attr = "map<str, bool>"
                 self.expect("{")
                 keys, values = [], []
                 while True:
                     self.skip_seps()
                     if self.accept("}"):
                         node = ast.Dict(keys=keys, values=values)
-                        if value_struct:
-                            node._go_map_type = "map<str, bool>"
+                        if map_attr:
+                            node._go_map_type = map_attr
                         return node
                     keys.append(self.expression())
                     self.expect(":")
@@ -1524,8 +1536,8 @@ class GoParser:
                         self.skip_seps()
                         self.expect("}")
                         node = ast.Dict(keys=keys, values=values)
-                        if value_struct:
-                            node._go_map_type = "map<str, bool>"
+                        if map_attr:
+                            node._go_map_type = map_attr
                         return node
             if tok == "make" and self.peek()[1] == "(":
                 return self.make_call()

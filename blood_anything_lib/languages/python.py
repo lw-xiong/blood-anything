@@ -192,6 +192,7 @@ class PyTranslator:
         self.defaults = dict(defaults or {})
         self.functions = dict(functions or {})
         self.constants = dict(constants or {})
+        self.float_maps = {}
         self._tmp_counter = 0
 
     def fresh(self, base):
@@ -1019,6 +1020,9 @@ class PyTranslator:
                 codes.append(code)
             return "[" + ", ".join(codes) + "]", f"list<{inner}>"
         if isinstance(node, ast.Dict):
+            explicit_map = getattr(node, "_go_map_type", None)
+            if not node.keys and explicit_map:
+                return f"Map.new<{blood_type(explicit_map[9:-1])}>()", explicit_map
             if not node.keys:
                 raise UnsupportedDraft("empty map literal type is unknown")
             entries = []
@@ -1061,6 +1065,19 @@ class PyTranslator:
             return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
             if not isinstance(node.slice, ast.Slice):
+                if isinstance(node.value, ast.Name) and node.value.id in self.float_maps:
+                    key_code, key_type = self.expr(node.slice)
+                    if key_type != "f64":
+                        raise UnsupportedDraft("float map key must be f64")
+                    out = self.fresh("go_fm")
+                    lines = ["({", f"    let {out}: str = \"\""]
+                    for fkey, val_code, val_node in self.float_maps[node.value.id]:
+                        if not isinstance(val_node, ast.Constant):
+                            val_code = f"{val_code}.clone()"
+                        lines.append(f"    if ({key_code}) == {fkey} {{ {out} = {val_code} }}")
+                    lines.append(f"    {out}")
+                    lines.append("})")
+                    return "\n".join(lines), "str"
                 st = self.struct_table(node.value)
                 if st is not None:
                     key_code, key_type = self.expr(node.slice)
@@ -4108,6 +4125,25 @@ class PyTranslator:
                     self.types[name] = self.ret
                     return f"let {name} = Map.new<str, {blood_type(self.ret[9:-1])}>()"
                 raise UnsupportedDraft("empty map literal")
+            if isinstance(stmt.value, ast.Dict) and name not in self.declared and getattr(stmt.value, "_go_map_type", None) == "map<f64, str>":
+                fentries = []
+                for key_node, value_node in zip(stmt.value.keys, stmt.value.values):
+                    if key_node is None:
+                        raise UnsupportedDraft("dict unpacking is unsupported")
+                    kc, kt = self.expr(key_node)
+                    if kt not in ("f64", "i64"):
+                        raise UnsupportedDraft("float map key must be numeric")
+                    fk = self.as_f64(key_node, kc) if kt == "i64" else kc
+                    vc, vt = self.expr(value_node)
+                    if vt != "str":
+                        raise UnsupportedDraft("float map value must be str")
+                    fentries.append((fk, vc, value_node))
+                if not fentries:
+                    raise UnsupportedDraft("empty float map")
+                self.float_maps[name] = fentries
+                self.declared.add(name)
+                self.types[name] = "floatmap"
+                return f"let {name}: i64 = 0i64"
             if isinstance(stmt.value, ast.Dict) and name not in self.declared:
                 entries = []
                 inner = None

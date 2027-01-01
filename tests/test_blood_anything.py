@@ -13717,3 +13717,18 @@ class GoTimeDateAndUtcMidnightTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoFloatMapLiteralTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_float_map_literal_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module floatmap\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"encoding/base64"\n\t"encoding/json"\n\t"strings"\n)\n\nfunc grokPlanFromToken(accessToken string) string {\n\tparts := strings.Split(accessToken, ".")\n\tif len(parts) < 2 {\n\t\treturn ""\n\t}\n\tpayload, err := base64.RawURLEncoding.DecodeString(parts[1])\n\tif err != nil {\n\t\treturn ""\n\t}\n\tvar m map[string]any\n\tif err := json.Unmarshal(payload, &m); err != nil {\n\t\treturn ""\n\t}\n\ttiers := map[float64]string{\n\t\t0: "Free", 1: "SuperGrok", 2: "X Basic", 3: "X Premium",\n\t\t4: "X Premium Plus", 5: "SuperGrok Heavy", 6: "SuperGrok Lite",\n\t}\n\tif t, ok := m["tier"].(float64); ok {\n\t\treturn tiers[t]\n\t}\n\treturn ""\n}\n\nfunc Tier0(s string) string { return grokPlanFromToken("x.eyJ0aWVyIjowfQ") }\nfunc Tier1(s string) string { return grokPlanFromToken("x.eyJ0aWVyIjoxfQ") }\nfunc Tier5(s string) string { return grokPlanFromToken("x.eyJ0aWVyIjo1fQ") }\nfunc TierFrac(s string) string { return grokPlanFromToken("x.eyJ0aWVyIjoxLjV9") }\nfunc TierMissing(s string) string { return grokPlanFromToken("x.eyJ4IjoxfQ") }\nfunc TierString(s string) string { return grokPlanFromToken("x.eyJ0aWVyIjoiMSJ9") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
