@@ -138,6 +138,45 @@ def http_parse_time_expr(ac, pfx):
     return "({\n" + "\n".join(lines) + "\n})"
 
 
+def time_ns_from_civil_expr(pfx, y, mo, d, hh, mi, ss, ns="0i64"):
+    return (
+        "({\n"
+        f"    let {pfx}_yy: i64 = ({y})\n"
+        f"    let {pfx}_mm: i64 = ({mo})\n"
+        f"    if {pfx}_mm <= 2i64 {{ {pfx}_yy = {pfx}_yy - 1i64 }}\n"
+        f"    let {pfx}_era: i64 = (if {pfx}_yy >= 0i64 {{ {pfx}_yy / 400i64 }} else {{ ({pfx}_yy - 399i64) / 400i64 }})\n"
+        f"    let {pfx}_yoe: i64 = {pfx}_yy - {pfx}_era * 400i64\n"
+        f"    let {pfx}_mp: i64 = {pfx}_mm + (if {pfx}_mm > 2i64 {{ -3i64 }} else {{ 9i64 }})\n"
+        f"    let {pfx}_doy: i64 = (153i64 * {pfx}_mp + 2i64) / 5i64 + ({d}) - 1i64\n"
+        f"    let {pfx}_days: i64 = {pfx}_era * 146097i64 + ({pfx}_yoe * 365i64 + {pfx}_yoe / 4i64 - {pfx}_yoe / 100i64 + {pfx}_doy) - 719468i64\n"
+        f"    ({pfx}_days * 86400i64 + ({hh}) * 3600i64 + ({mi}) * 60i64 + ({ss})) * 1000000000i64 + ({ns})\n"
+        "})"
+    )
+
+
+def time_civil_from_ns_expr(base, field, pfx):
+    if field not in ("y", "m", "d"):
+        raise ValueError(field)
+    chosen = {"y": f"{pfx}_y", "m": f"{pfx}_m", "d": f"{pfx}_d"}[field]
+    return (
+        "({\n"
+        f"    let {pfx}_ns: i64 = ({base})\n"
+        f"    let {pfx}_days: i64 = (if {pfx}_ns >= 0i64 {{ {pfx}_ns / 86400000000000i64 }} else {{ ({pfx}_ns - 86399999999999i64) / 86400000000000i64 }})\n"
+        f"    let {pfx}_z: i64 = {pfx}_days + 719468i64\n"
+        f"    let {pfx}_era: i64 = (if {pfx}_z >= 0i64 {{ {pfx}_z / 146097i64 }} else {{ ({pfx}_z - 146096i64) / 146097i64 }})\n"
+        f"    let {pfx}_doe: i64 = {pfx}_z - {pfx}_era * 146097i64\n"
+        f"    let {pfx}_yoe: i64 = ({pfx}_doe - {pfx}_doe / 1460i64 + {pfx}_doe / 36524i64 - {pfx}_doe / 146096i64) / 365i64\n"
+        f"    let {pfx}_y: i64 = {pfx}_yoe + {pfx}_era * 400i64\n"
+        f"    let {pfx}_doy: i64 = {pfx}_doe - (365i64 * {pfx}_yoe + {pfx}_yoe / 4i64 - {pfx}_yoe / 100i64)\n"
+        f"    let {pfx}_mp: i64 = (5i64 * {pfx}_doy + 2i64) / 153i64\n"
+        f"    let {pfx}_d: i64 = {pfx}_doy - (153i64 * {pfx}_mp + 2i64) / 5i64 + 1i64\n"
+        f"    let {pfx}_m: i64 = {pfx}_mp + (if {pfx}_mp < 10i64 {{ 3i64 }} else {{ -9i64 }})\n"
+        f"    if {pfx}_m <= 2i64 {{ {pfx}_y = {pfx}_y + 1i64 }}\n"
+        f"    {chosen}\n"
+        "})"
+    )
+
+
 class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -525,7 +564,7 @@ class PyTranslator:
                 f"}}) "
             )
             return code, "tuple<str, bool>"
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_parse_duration", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_parse_duration", "__go_time_date", "__go_time_unix_micro", "__go_time_unix_milli", "__go_time_now", "__go_time_since", "__go_time_until", "__go_time_unix") and not node.keywords:
             fname = node.func.id
             if fname == "__go_time_now":
                 if len(node.args) != 0:
@@ -550,6 +589,16 @@ class PyTranslator:
                 if sec_type != "i64" or nsec_type != "i64":
                     raise UnsupportedDraft("time.Unix needs i64 arguments")
                 return f"((({sec_code}) * 1000000000i64) + ({nsec_code}))", "time"
+            if fname == "__go_time_date":
+                if len(node.args) != 8:
+                    raise UnsupportedDraft("time.Date needs eight arguments")
+                vals = []
+                for arg in node.args[:7]:
+                    code, typ = self.expr(arg)
+                    if typ != "i64":
+                        raise UnsupportedDraft("time.Date needs integer fields")
+                    vals.append(code)
+                return time_ns_from_civil_expr(self.fresh("go_td"), vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6]), "time"
             if fname == "__go_time_parse_duration":
                 if len(node.args) != 1:
                     raise UnsupportedDraft("time.ParseDuration needs one argument")
@@ -615,6 +664,22 @@ class PyTranslator:
             return f"(({value_code}) * {factor})", "time"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
             method = node.func.attr
+            if method in ("Year", "Month", "Day") and not node.args:
+                base_code, base_type = self.expr(node.func.value)
+                if base_type == "time":
+                    field = {"Year": "y", "Month": "m", "Day": "d"}[method]
+                    return time_civil_from_ns_expr(base_code, field, self.fresh("go_tc")), "i64"
+            if method == "AddDate" and len(node.args) == 3:
+                base_code, base_type = self.expr(node.func.value)
+                if base_type == "time":
+                    # shortcut: AddDate only shifts whole days (years/months must be zero).
+                    for arg in node.args[:2]:
+                        if not (isinstance(arg, ast.Constant) and arg.value == 0):
+                            raise UnsupportedDraft("time.AddDate years/months unsupported")
+                    c, t = self.expr(node.args[2])
+                    if t != "i64":
+                        raise UnsupportedDraft("time.AddDate needs integer days")
+                    return f"(({base_code}) + ({c}) * 86400000000000i64)", "time"
             if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After", "Add", "Unix", "UnixMilli", "UnixMicro", "UnixNano", "IsZero", "Zone"):
                 base_code, base_type = self.expr(node.func.value)
                 if base_type == "time":

@@ -2124,6 +2124,7 @@ class GoParser:
                     "RFC3339": "RFC3339", "RFC3339Nano": "RFC3339Nano",
                     "Nanosecond": 1, "Microsecond": 1000, "Millisecond": 1000000,
                     "Second": 1000000000, "Minute": 60000000000, "Hour": 3600000000000,
+                    "UTC": "UTC",
                 }
                 if tname in time_constants and self.peek()[1] != "(":
                     return ast.Constant(value=time_constants[tname])
@@ -2135,7 +2136,7 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_time_local_string", ctx=ast.Load()), args=[], keywords=[])
                 if self.peek()[1] == "(":
                     targs = self.args()
-                    time_calls = {"Parse": "__go_time_parse", "ParseDuration": "__go_time_parse_duration",
+                    time_calls = {"Parse": "__go_time_parse", "ParseDuration": "__go_time_parse_duration", "Date": "__go_time_date",
                                   "UnixMicro": "__go_time_unix_micro",
                                   "UnixMilli": "__go_time_unix_milli", "Now": "__go_time_now",
                                   "Since": "__go_time_since", "Until": "__go_time_until",

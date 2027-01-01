@@ -13702,3 +13702,18 @@ class GoHttpParseTimeTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoTimeDateAndUtcMidnightTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_time_date_and_next_utc_midnight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module utcmidnight\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"time"\n)\n\nfunc nextUtcMidnight() string {\n\ttomorrow := time.Now().UTC().AddDate(0, 0, 1)\n\treturn time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 0, 0, 0, 0, time.UTC).Format(time.RFC3339)\n}\n\nfunc DateParts(s string) bool {\n\tt := time.Date(2024, 11, 6, 8, 49, 37, 0, time.UTC)\n\treturn t.Year() == 2024 && t.Month() == 11 && t.Day() == 6 && t.AddDate(0, 0, 1).Day() == 7\n}\n\nfunc NextMidnight(s string) string { return nextUtcMidnight() }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
