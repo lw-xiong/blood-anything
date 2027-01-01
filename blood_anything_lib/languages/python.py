@@ -203,10 +203,15 @@ def _rx_simple_class_match(pattern, ac, pfx):
         lines.append("    }")
         lines.append(f"    {ok_}\n}})")
         return "\n".join(lines)
-    if all(t[1] == 1 and t[2] == 1 for t in toks):
-        lines.append(f"    let {ok_}: bool = {s_}.len() == {len(toks)}u64")
-        for idx, t in enumerate(toks):
-            lines.append(f"    if {ok_} {{ let {b_}: i64 = {s_}.byte({idx}u64).to_i64(); if !{_rx_byte_cond(t[0], b_)} {{ {ok_} = false }} }}")
+    if all(t[1] == t[2] and t[1] is not None for t in toks):
+        total = sum(t[1] for t in toks)
+        lines.append(f"    let {ok_}: bool = {s_}.len() == {total}u64")
+        offset = 0
+        for t in toks:
+            for k in range(t[1]):
+                idx = offset + k
+                lines.append(f"    if {ok_} {{ let {b_}: i64 = {s_}.byte({idx}u64).to_i64(); if !{_rx_byte_cond(t[0], b_)} {{ {ok_} = false }} }}")
+            offset += t[1]
         lines.append(f"    {ok_}\n}})")
         return "\n".join(lines)
     return None
@@ -1362,6 +1367,42 @@ class PyTranslator:
                 f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_i: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() {{ let b: i64 = {s_}.byte({pfx}_i.to_u64()).to_i64(); if b == 13i64 || b == 10i64 || b == 34i64 {{ {pfx}_ok = true }}; {pfx}_i = {pfx}_i + 1i64 }}; {pfx}_ok }})",
                 "bool",
             )
+        if pattern == r"[A-Za-z0-9_-]{32,}":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_run: i64 = 0i64; let {pfx}_i: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() {{ let b: i64 = {s_}.byte({pfx}_i.to_u64()).to_i64(); if (b >= 48i64 && b <= 57i64) || (b >= 65i64 && b <= 90i64) || (b >= 97i64 && b <= 122i64) || b == 95i64 || b == 45i64 {{ {pfx}_run = {pfx}_run + 1i64; if {pfx}_run >= 32i64 {{ {pfx}_ok = true }} }} else {{ {pfx}_run = 0i64 }}; {pfx}_i = {pfx}_i + 1i64 }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"(?i)unmet dependency|\binvalid\b|\bextraneous\b|\bmissing\b|\bdeduped\b":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone().lower(); std.text.contains({s_}, \"unmet dependency\") || std.text.contains({s_}, \"invalid\") || std.text.contains({s_}, \"extraneous\") || std.text.contains({s_}, \"missing\") || std.text.contains({s_}, \"deduped\") }})",
+                "bool",
+            )
+        if pattern == r"^\s*\d+\|":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_i: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && ({s_}.byte({pfx}_i.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_i.to_u64()).to_i64() == 9i64) {{ {pfx}_i = {pfx}_i + 1i64 }}; let {pfx}_st: i64 = {pfx}_i; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_i > {pfx}_st && {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() == 124i64 {{ {pfx}_ok = true }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"(?m)^HTTP/\d(?:\.\d)? \d{3}":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_i: i64 = 0i64; while {pfx}_i + 10i64 <= {s_}.len().to_i64() {{ if ({pfx}_i == 0i64 || {s_}.byte(({pfx}_i - 1i64).to_u64()).to_i64() == 10i64) && {s_}[{pfx}_i.to_u64()..({pfx}_i + 5i64).to_u64()].clone() == \"HTTP/\" {{ let b5: i64 = {s_}.byte(({pfx}_i + 5i64).to_u64()).to_i64(); if b5 >= 48i64 && b5 <= 57i64 {{ let mut_j: i64 = {pfx}_i + 6i64; if mut_j < {s_}.len().to_i64() && {s_}.byte(mut_j.to_u64()).to_i64() == 46i64 {{ if mut_j + 1i64 < {s_}.len().to_i64() {{ let bd: i64 = {s_}.byte((mut_j + 1i64).to_u64()).to_i64(); if bd >= 48i64 && bd <= 57i64 {{ mut_j = mut_j + 2i64 }} else {{ mut_j = mut_j + 2i64 }} }} }}; if mut_j < {s_}.len().to_i64() && {s_}.byte(mut_j.to_u64()).to_i64() == 32i64 {{ let mut_k: i64 = mut_j + 1i64; let mut_n: i64 = 0i64; while mut_k < {s_}.len().to_i64() && mut_n < 3i64 {{ let bd2: i64 = {s_}.byte(mut_k.to_u64()).to_i64(); if bd2 >= 48i64 && bd2 <= 57i64 {{ mut_n = mut_n + 1i64; mut_k = mut_k + 1i64 }} else {{ mut_n = -1i64; break }} }}; if mut_n == 3i64 {{ {pfx}_ok = true }} }} }} }}; {pfx}_i = {pfx}_i + 1i64 }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"^v?\d+(\.\d+)*$":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = true; let {pfx}_i: i64 = 0i64; if {s_}.len() > 0u64 && {s_}.byte(0u64).to_i64() == 118i64 {{ {pfx}_i = 1i64 }}; let {pfx}_st: i64 = {pfx}_i; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_i == {pfx}_st {{ {pfx}_ok = false }}; while {pfx}_ok && {pfx}_i < {s_}.len().to_i64() {{ if {s_}.byte({pfx}_i.to_u64()).to_i64() != 46i64 {{ {pfx}_ok = false; break }}; {pfx}_i = {pfx}_i + 1i64; let st2: i64 = {pfx}_i; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_i == st2 {{ {pfx}_ok = false }} }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"^[a-z]\d+(\.\d+)*$":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = {s_}.len() >= 2u64; let {pfx}_i: i64 = 1i64; if {pfx}_ok {{ let b0: i64 = {s_}.byte(0u64).to_i64(); if b0 < 97i64 || b0 > 122i64 {{ {pfx}_ok = false }} }}; let {pfx}_st: i64 = {pfx}_i; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_i == {pfx}_st {{ {pfx}_ok = false }}; while {pfx}_ok && {pfx}_i < {s_}.len().to_i64() {{ if {s_}.byte({pfx}_i.to_u64()).to_i64() != 46i64 {{ {pfx}_ok = false; break }}; {pfx}_i = {pfx}_i + 1i64; let st2: i64 = {pfx}_i; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_i == st2 {{ {pfx}_ok = false }} }}; {pfx}_ok }})",
+                "bool",
+            )
         simple_matcher = _rx_simple_class_match(pattern, ac, pfx)
         if simple_matcher is not None:
             return simple_matcher, "bool"
@@ -1572,6 +1613,107 @@ class PyTranslator:
             return "\n".join(lines), "str"
         if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
             return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
+        if pattern == r"[^a-z0-9-]":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_, b_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_b"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                f"        if ({b_} >= 48i64 && {b_} <= 57i64) || ({b_} >= 97i64 && {b_} <= 122i64) || {b_} == 45i64 {{ {out_}.push_byte({s_}.byte({i_}.to_u64())) }} else {{ {out_}.push_str({r_}.clone()) }}",
+                f"        {i_} = {i_} + 1i64",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
+        if pattern == r"-+":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_, b_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_b"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                f"        if {b_} == 45i64 {{ {out_}.push_str({r_}.clone()); while {i_} < {s_}.len().to_i64() && {s_}.byte({i_}.to_u64()).to_i64() == 45i64 {{ {i_} = {i_} + 1i64 }} }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
+        if pattern == r"\x1b\[[0-9;]*m":
+            pfx = self.fresh("go_rr")
+            s_, out_, i_ = pfx+"_s", pfx+"_o", pfx+"_i"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        if {s_}.byte({i_}.to_u64()).to_i64() == 27i64 && {i_} + 1i64 < {s_}.len().to_i64() && {s_}.byte(({i_} + 1i64).to_u64()).to_i64() == 91i64 {{",
+                f"            let {pfx}_j: i64 = {i_} + 2i64; let {pfx}_ok: bool = true",
+                f"            while {pfx}_j < {s_}.len().to_i64() {{ let b: i64 = {s_}.byte({pfx}_j.to_u64()).to_i64(); if b == 109i64 {{ break }}; if b < 48i64 || b > 57i64 {{ if b != 59i64 {{ {pfx}_ok = false; break }} }}; {pfx}_j = {pfx}_j + 1i64 }}",
+                f"            if {pfx}_ok && {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 109i64 {{ {i_} = {pfx}_j + 1i64 }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
+        if pattern == r"!\[[^\]]*\]\([^)]*\)":
+            pfx = self.fresh("go_rr")
+            s_, out_, i_ = pfx+"_s", pfx+"_o", pfx+"_i"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        if {s_}.byte({i_}.to_u64()).to_i64() == 33i64 && {i_} + 2i64 < {s_}.len().to_i64() && {s_}.byte(({i_} + 1i64).to_u64()).to_i64() == 91i64 {{",
+                f"            let {pfx}_j: i64 = {i_} + 2i64; while {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() != 93i64 {{ {pfx}_j = {pfx}_j + 1i64 }};",
+                f"            if {pfx}_j + 1i64 < {s_}.len().to_i64() && {s_}.byte(({pfx}_j + 1i64).to_u64()).to_i64() == 40i64 {{ {pfx}_j = {pfx}_j + 2i64; while {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() != 41i64 {{ {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_j < {s_}.len().to_i64() {{ {i_} = {pfx}_j + 1i64 }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }} }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
+        if pattern == r"(?i)^(SEARCH|WEB_SEARCH|SEARCHING)\s*":
+            pfx = self.fresh("go_rr")
+            s_, out_, i_ = pfx+"_s", pfx+"_o", pfx+"_i"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {pfx}_low: str = {s_}.lower()",
+                f"    let {i_}: i64 = 0i64",
+                f"    if std.text.starts_with({pfx}_low, \"search\") {{ {i_} = 6i64 }} else {{ if std.text.starts_with({pfx}_low, \"web_search\") {{ {i_} = 10i64 }} else {{ if std.text.starts_with({pfx}_low, \"searching\") {{ {i_} = 9i64 }} }} }}",
+                f"    while {i_} < {s_}.len().to_i64() && ({s_}.byte({i_}.to_u64()).to_i64() == 32i64 || {s_}.byte({i_}.to_u64()).to_i64() == 9i64 || {s_}.byte({i_}.to_u64()).to_i64() == 10i64 || {s_}.byte({i_}.to_u64()).to_i64() == 13i64) {{ {i_} = {i_} + 1i64 }}",
+                f"    while {i_} < {s_}.len().to_i64() {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
+        if pattern == r"\[citation:(\d+)\]":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i"
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        if {i_} + 10i64 <= {s_}.len().to_i64() && {s_}[{i_}.to_u64()..({i_} + 10i64).to_u64()].clone() == \"[citation:\" {{",
+                f"            let {pfx}_j: i64 = {i_} + 10i64; let {pfx}_st: i64 = {pfx}_j",
+                f"            while {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_j.to_u64()).to_i64() <= 57i64 {{ {pfx}_j = {pfx}_j + 1i64 }}",
+                f"            if {pfx}_j > {pfx}_st && {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 93i64 {{",
+                f"                let {pfx}_dig: str = {s_}[{pfx}_st.to_u64()..{pfx}_j.to_u64()].clone()",
+                f"                let {pfx}_k: i64 = 0i64",
+                f"                while {pfx}_k < {r_}.len().to_i64() {{ if {r_}.byte({pfx}_k.to_u64()).to_i64() == 36i64 && {pfx}_k + 1i64 < {r_}.len().to_i64() && {r_}.byte(({pfx}_k + 1i64).to_u64()).to_i64() == 49i64 {{ {out_}.push_str({pfx}_dig.clone()); {pfx}_k = {pfx}_k + 2i64 }} else {{ {out_}.push_byte({r_}.byte({pfx}_k.to_u64())); {pfx}_k = {pfx}_k + 1i64 }} }}",
+                f"                {i_} = {pfx}_j + 1i64",
+                f"            }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")",
+                f"}})",
+            ]), "str"
         raise UnsupportedDraft("unsupported regex replacement")
 
     def call(self, node):

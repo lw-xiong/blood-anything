@@ -13156,3 +13156,49 @@ func GoBuildHit(s string) bool { return goBuildRe.MatchString("go: downloading x
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexPatternsAndReplacementsBatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_more_regex_patterns_and_replacements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxmoreprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+var versionRe = regexp.MustCompile(`^v?\d+(\.\d+)*$`)
+var letterDigitRe = regexp.MustCompile(`^[a-z]\d+(\.\d+)*$`)
+var longRe = regexp.MustCompile(`[A-Za-z0-9_-]{32,}`)
+var readNumRe = regexp.MustCompile(`^\s*\d+\|`)
+var sessionRe = regexp.MustCompile(`^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$`)
+var descRe = regexp.MustCompile(`^[0-9a-f]{9}f[c-f][0-9a-f]$`)
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+var imageRe = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+var searchRe = regexp.MustCompile(`(?i)^(SEARCH|WEB_SEARCH|SEARCHING)\s*`)
+var citRe = regexp.MustCompile(`\[citation:(\d+)\]`)
+var invalidRe = regexp.MustCompile(`[^a-z0-9-]`)
+var dashRe = regexp.MustCompile(`-+`)
+
+func VersionHit(s string) bool { return versionRe.MatchString("v1.2.3") }
+func VersionMiss(s string) bool { return !versionRe.MatchString("v1.") }
+func LetterDigitHit(s string) bool { return letterDigitRe.MatchString("a12.3") }
+func LongTokenHit(s string) bool { return longRe.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") }
+func LongTokenMiss(s string) bool { return !longRe.MatchString("short") }
+func ReadNumHit(s string) bool { return readNumRe.MatchString("  12|abc") }
+func SessionHit(s string) bool { return sessionRe.MatchString("ses_0123456789abABCDEFGHIJKLMN") }
+func DescHit(s string) bool { return descRe.MatchString("012345678fcd") }
+func AnsiClean(s string) bool { return ansiRe.ReplaceAllString("a\x1b[31mb", "") == "ab" }
+func ImageStrip(s string) bool { return imageRe.ReplaceAllString("x![alt](u)y", "") == "xy" }
+func SearchClean(s string) bool { return searchRe.ReplaceAllString("SEARCH foo", "") == "foo" }
+func CitationOne(s string) bool { return citRe.ReplaceAllString("a[citation:7]b", "[$1]") == "a[7]b" }
+func CitationDrop(s string) bool { return citRe.ReplaceAllString("a[citation:7]b", "") == "ab" }
+func NetlifyClean(s string) bool { return dashRe.ReplaceAllString(invalidRe.ReplaceAllString("a__b", "-"), "-") == "a-b" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
