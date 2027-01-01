@@ -1,6 +1,6 @@
 # Roadmap
 
-Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and verifies each port against the original. The current 0.3.1 baseline has 18 built-in backends (13 compiler-backed plus PHP, C#, Kotlin, Swift and PowerShell curated probes), 17 draft/probe backends, 55+ CLI commands and a 540+ test suite. [docs/roadmap-research.md](docs/roadmap-research.md) records the competitor evidence and gap analysis behind this roadmap.
+Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and verifies each port against the original. The current 0.3.2 baseline has 18 built-in backends (13 compiler-backed plus PHP, C#, Kotlin, Swift and PowerShell curated probes), 17 draft/probe backends, 55+ CLI commands and a 585-test suite. The 0.3.2 real-project audit on the local 9router-go copy ported 986 of 1,521 Go units (64.8%); the remaining gaps are tracked below before the next minor release. [docs/roadmap-research.md](docs/roadmap-research.md) records the competitor evidence and gap analysis behind this roadmap.
 
 ## Now — practical migration of real projects
 
@@ -10,6 +10,17 @@ Blood Anything turns code into [Blood](https://github.com/anomalyco/blood) and v
 - [x] **Dependency-aware drafting.** Extract and copy helpers, constants, type declarations and imports used by a target function; draft constructors/methods and simple class/struct/enum translation; translate try/catch or `Result`, match/switch and basic closures; report an exact unresolved dependency instead of emitting a wrong body. Test against multi-function source files.
 - [x] **Contract inference and reviewable gates.** Add `contracts --infer` to propose `requires`/`ensures` clauses from recordings, `contracts --accept` to freeze reviewed clauses, contract checks in `gate`, hash-reviewed known-failure exceptions (`gate --accept-known-failures`), `gate --base <ref>` to reject weaker gates, and bounded arithmetic `prove` checks. Verify with planted wrong ports and surviving mutants.
 - [x] **Real-world corpus, status and capability matrix.** Expand `corpus/` with open-source functions per backend, publish `docs/STATUS.md` with measured pass/case counts, generate the per-backend type/API capability matrix from tests, and gate the corpus in CI. Use the matrix to catch documentation drift.
+
+## Open gaps — real-project Go and JS depth (next minor release)
+
+The 0.3.2 9router-go audit left 535 Go stubs and 161 JS stubs. Close every translator, recorder, dependency and test-harness gap here before releasing the next minor version (0.4.0); keep a short exclusion list only for code that mutates host state outside any replayable boundary.
+
+- [ ] **Go language constructs for service code.** Support struct literals and fields, `map[string]any`/interface assertions, named struct/pointer/method types, multiple assignment and append variants, `defer`, `sync.Mutex`/`Once`/atomic counters, and guarded mutable package state. Closes the `unsupported Go var type`, `unsupported Go statement`, `unsupported Go expression`, `unsupported call statement`, `bad Go selector` and `unsupported nil value` reasons.
+- [ ] **Go effect and stdlib APIs with capability wiring.** Map `os` file/stat/home/env helpers, `time` parse/format/clock calls, `rand`/`uuid`, `net/http`/`context`, `regexp`, crypto/hash helpers, `fmt.Fprintf`, `strconv` formatting, `url.Values` and `filepath` symlink helpers onto Blood stdlib calls or deterministic shims, propagating `needs` clauses and generated `provide` layers.
+- [ ] **Deterministic effect-gating harness.** Add seeded random, fixed clock/timezone and filesystem/env fixtures to recording and generated tests so time/uuid/rand/file/network units gate deterministically instead of being skipped or flaky.
+- [ ] **Cross-package dependency closure.** Resolve the remaining `unresolved dependency` reasons (constants, package functions, struct types, helper methods) with dependency-aware Go drafting and transitive capability/type propagation.
+- [ ] **JS/TS draft parser coverage.** Support the remaining JS methods, calls, statements, regex/template tokens and object/array patterns until every recordable JS unit in the 9router-go copy drafts and gates.
+- [ ] **Real-project verification and audit.** Refresh the 9router-go copy, draft every remaining Go/JS unit, run the full gate and unit suite, record before/after counts in docs, and release the next minor version only when all items above are checked.
 
 ## Next — rollout, safety and language coverage
 
