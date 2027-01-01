@@ -6,6 +6,209 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2027-01-01
+
+### fix: honor Python source encoding during discovery, recording and drafting
+- Parse source bytes so Python applies its own encoding rules, including UTF-8 BOMs and declared encodings.
+- Preserve non-ASCII literals and skip invalid encoding declarations instead of silently misreading them.
+- Regression tests cover BOM, Latin-1 identifiers, CP1251 literals and invalid encoding declarations.
+
+### fix: make PyPI publish idempotent
+- Pass `skip-existing: true` to the publish action so re-running a tag build after PyPI already holds that version exits green instead of failing with `400 File already exists`.
+
+### fix: skip a hanging Python unit instead of aborting transfuse
+- Enforce the per-unit recorder timeout with a `SIGALRM` alarm in the Python worker, so a function that blocks forever is recorded as skipped with `recorder timed out after Ns` and the remaining units still record.
+- Scale the worker subprocess timeout with the unit count so one timed-out unit never kills the whole `transfuse` run before state is saved.
+- Regression test records a spinning function alongside a normal one and asserts the normal unit records and the hanging one is reported as timed out.
+
+### fix: isolate JS recording per module
+- Spawn one node recorder process per module instead of one for the whole project, so a file that calls `process.exit` or prints at import time is reported as skipped (`import failed: recorder exited with code N`) instead of killing the whole `transfuse` run before state is saved.
+- A module that times out or emits unreadable output is likewise skipped.
+- Regression test records a module that exits with code 2 on import alongside a normal module and asserts the normal unit still records.
+
+### fix: reject mixed unknown list/map results in JS, Ruby and Lua recorders
+- Only coerce `list<unknown>`/`map<unknown>` results to a concrete return type when the concrete type is a list/map of the same container kind, so an empty object beside integer records is reported as `mixed return types` instead of generating a Blood test literal that crashes `write_tests`.
+- Regression test records a JS function that returns `{}` for one argument and a number for others.
+
+### fix: kill the whole process group when a Bash recording times out
+- Run Bash recording in its own session and `killpg` on timeout so a background child holding the output pipes cannot hang the recorder forever.
+- Regression test records a function that starts a background `sleep` and asserts the call returns promptly.
+
+### fix: skip units whose source function cannot be located when drafting
+- Catch `UnsupportedDraft` from the JS/Go/C source lookup in `draft_unit` so a recorded re-export or unsupported signature is reported as a skipped reason instead of aborting `draft` for every unit.
+- Regression test drafts a project whose entry module re-exports a function from a sibling file.
+
+### fix: run only the extracted Bash function instead of sourcing the whole script
+- Bash recording now emits only the target function definition (`bash_function_definition`) and calls it, so scripts with top-level side effects (installers, benchmarks that start servers) are not executed while recording.
+- A function whose definition cannot be extracted is skipped with `function definition not found`.
+- Regression test records a script with a top-level file write and asserts the marker file is never created.
+
+### fix: kill descendant processes of a timed-out Python unit
+- On the per-unit `SIGALRM` timeout, walk `/proc` descendants and `SIGKILL` them before skipping the unit, so a sampled function that spawns servers (e.g. `benchmark.run_perf_test:benchmark_run` starting `go run benchmark/mock_upstream.go`) leaves no orphaned listeners.
+- Regression test times out a function that spawns a background `sleep` and asserts the child is gone.
+
+### feat: record Go packages inside the real module workspace
+- Copy the project into a temp workspace (skipping .git, node_modules, venv dirs, *_test.go and C/C++/ObjC sources) instead of building a stdlib-only `bloodrec` module per file: internal module imports, external dependencies, //go:embed assets and the project's go.mod version now resolve.
+- Write one recorder test per package directory and run `go test` once per directory; timeout skips that package via process-group kill instead of aborting `transfuse`.
+- Filter files with `go list -f '{{join .GoFiles "\n"}}'` and skip GOOS-excluded files as `file not built on this platform`.
+- Dedupe snake_case unit keys (deepSeekBrowserHeaders/DeepSeekBrowserHeaders) so one collision cannot break a package's recorder test, and skip unsigned (uint*/byte/uintptr) signatures before sampling.
+- Regression test records a project with an internal import, an embedded file and a go.mod at the installed toolchain version.
+
+### feat: expand Go draft parser coverage
+- Parse postfix selectors, calls and indexes, so nested calls, receiver methods and in-module function calls draft instead of stopping at the first unsupported token.
+- Translate `switch` statements (tag and tagless), `if`/`switch` init statements, multi-target assignments and swaps, `for range n`, and nested slice literals (`[]T{...}`).
+- Map `slices.Contains`/`Sort`/`Clone`, whitespace `strings.TrimRight`/`TrimLeft`, and accept hex, exponent and underscore numeric literals plus newlines inside calls and brackets.
+- Resolve in-module recorded function calls and literal `const`/`var` values from the same package directory when drafting.
+
+### feat: draft Go string slices, map literals and append
+- Parse Go slice expressions (`s[:n]`, `s[n:]`, `s[a:b]`) in postfix position and translate string slicing to Blood `s[start..end].clone()` (list slicing stays unsupported).
+- Parse `map[K]V{...}` literals into map assignments and rewrite `x = append(x, v)` statements to Blood `x.push(v)`.
+
+### feat: draft Go map/str subscripts and string parameter shadows
+- Shadow reassigned `str`, list and map parameters with a cloned local (`let s = s.clone()`) instead of rejecting them, so helpers that rewrite their string argument draft.
+- Translate string indexing `s[i]` to `s.byte(i).to_i64()` and `map[K]V` subscript reads to `m.get(k) ?? zero` with Go zero-value defaults.
+- Fold string `const` names into Blood interpolations, and reject `[]T(...)`/`map[K]V(...)` type conversions cleanly instead of consuming the rest of the function body.
+
+### feat: draft Go make, zero declarations, shifts and rune loops
+- Translate `make([]T, 0[, cap])` and `make(map[string]T[, size])` to `Vec.new<T>()`/`Map.new<str, T>()`.
+- Draft zero-value `var` declarations (string, bool, integer, float, slice and map types) and `& | ^ << >>` bitwise/shift expressions on `i64` pairs.
+- Support descending `for i := n; i >= 0; i--` loops, `for { }` infinite loops (emitted as Blood `loop { }`) and Go rune iteration `for _, r := range s` over strings (`s.chars()` with `u32`→`i64` conversion).
+- Fix `PyTranslator.block` to return its accumulated lines after a trailing loop statement.
+
+### feat: draft Go strings.Cut tuples and multi-line case lists
+- Follow Go semicolon-insertion rules when tokenizing: only insert `;` after literals, identifiers (not keywords), `return`/`break`/`continue`/`fallthrough`, `)`, `]`, `}` and `++`/`--`. Multi-line `case` lists, wrapped expressions and line-continuation layouts now parse.
+- Draft `strings.Cut`, `strings.CutPrefix` and `strings.CutSuffix` as Blood tuple expressions (`__go_cut`, `__go_cutprefix`, `__go_cutsuffix`) returning `tuple<str, str, bool>`/`tuple<str, bool>`.
+- Allow `str` components in tuple destructuring (cloning field access) and skip `_` blank targets.
+- Map `strings.IndexByte(s, c)` for ASCII rune literals to `s.find(chr)`.
+
+### feat: draft Go make lengths, trim cutsets, list slices and nil returns
+- Escape control characters in `blood_literal` as `\xHH`; `safe_str` accepts them and Go/JS string unescaping handles `\xHH`, `\uHHHH`, `\a\b\f\v` (unlocks `"key\x1f"` style separators).
+- Draft `make([]T, n)` as a zero-filled `Vec.new<T>()` loop block and `strings.TrimRight`/`TrimLeft` with a single-character cutset as `strip_suffix`/`strip_prefix` loop blocks.
+- Translate Go list slicing `xs[a:b]` to Blood `xs[a..b].to_vec()`, and `return nil` for slice/map return types to `Vec.new`/`Map.new`.
+
+### feat: draft Go strings.Builder and tuple assignments inside loops
+- Share tuple-destructuring lowering between block and loop bodies (new `PyTranslator.tuple_assign_lines`), so `k, v, ok := strings.Cut(...)` inside `for`/`if` bodies drafts instead of failing with `unsupported loop statement`.
+- Draft `var b strings.Builder` as a `std.bytes.Bytes` local: `WriteString`→`push_str`, `WriteByte`→`push_byte` (byte-exact for UTF-8 input), `WriteRune`→`std.text.push_char` + `push_str`, `String()`→`to_str() ?? ""`, `Len()`→`len().to_i64()`, `Grow` no-op, `Reset`→new buffer.
+- Add the `builder` internal type mapping to `std.bytes.Bytes`, a `str.clone()` expression method, and string `push` statement handling for UTF-8-safe str mutation.
+
+### feat: draft Go strings.LastIndex, nested interpolations and local const
+- Allow expressions containing quotes or braces inside Blood string interpolations (drop the quote/brace rejection in `string_chunks`), so `"[" + strings.TrimSuffix(s, "/") + "]"` and flag/status helpers draft.
+- Draft `strings.LastIndex` and `strings.LastIndexByte` as a `__go_last_index` block expression scanning byte offsets with `is_char_boundary` guards (matches Go byte-offset results and avoids `utf8_boundary` traps on multibyte text).
+- Draft local `const name = expr` declarations inside Go functions.
+
+### feat: draft Go strconv.Atoi, multi-statement tail-if branches, list element writes and ContainsAny
+- Draft `strconv.Atoi(s)` as a `__go_atoi` block expression returning a `(i64, bool)` tuple: full int64 range with overflow rejection, sign handling, and a `bool` ok flag. `err == nil` / `err != nil` comparisons on that flag lower to `true` comparisons in `Compare`.
+- Extend `PyTranslator.branch()` to accept multi-statement branch bodies whose last entry is an expression, so tail `if` blocks with locals draft.
+- Draft list element assignment `xs[i] = value` for scalar and `str` lists in `assign_text`.
+- Draft `strings.ContainsAny(s, chars)` as a `__go_contains_any` codepoint scan.
+
+### feat: draft Go CutLast/IndexAny/ContainsRune, multi-rune Trim cutsets, Replace(..., -1), parallel new locals and general for conditions
+- Draft `strings.CutLast` (tuple `(str, str, bool)`), `strings.IndexAny` (byte-offset scan via `char_indices`), `strings.ContainsRune`, and `strings.Replace(s, old, new, -1)` as `str.replace`.
+- Draft `strings.TrimRight`/`TrimLeft` with any cutset (not just one rune) through `__go_trim_cut_right`/`__go_trim_cut_left`, using `char_indices` byte offsets and UTF-8 width from the codepoint.
+- Parallel tuple assignment now infers and declares new scalar/string locals (`x, y := a, b`, `host, path := "", ""`) instead of requiring existing types.
+- Draft C-style Go `for i := start; cond; i++/i--` loops with arbitrary boolean conditions as `while` loops with init and post statements (skipped when the body contains `continue`, where post semantics would differ).
+
+### feat: draft Go map comma-ok reads
+- Wrap two-target subscript assignments `v, ok := m[k]` in a `__go_index2` synthetic returning `(value, bool)` via `if m.contains(k) { (m.get(k) ?? zero, true) } else { (zero, false) }`; works in plain assignment and `if v, ok := m[k]; ok` init form.
+- Annotate the i64 zero literal as `0i64` in the tuple so Blood can infer the tuple element type without a binding annotation.
+
+### feat: draft Go package-level slice/map/constant-expression lookups
+- Replace the line-oriented scalar constant scan with a token-based evaluator (`go_decl_candidates` + `GoConstEval`): supports escaped and raw strings, int/float/bool literals, unary signs, `+` string/number concatenation, `[]T{...}` and `[...]T{...}` list literals, and `map[string]T{...}` literals across multi-line declarations and grouped `var (...)`/`const (...)` blocks.
+- Resolve package-level constant references across all files of a module in iterative passes (forward references such as `const flag = base + "Flag"` resolve once `base` is known).
+- Render map constants as inline `Map.new` block expressions (with cloned string values) and list constants as array literals in `PyTranslator` name lookups.
+
+### feat: draft Go math.Round/IsNaN/IsInf, math.MaxInt64 and arithmetic constants
+- Extend `GoConstEval` with multiplicative, division (Go truncation), modulo, shift and bitwise operators, so package constants such as `var maxBytes = 256 << 10` resolve.
+- Draft `math.Round(x)` as Blood `f64.round()` (half away from zero, matching Go), `math.IsNaN(x)` as a `x != x` guard block, and `math.IsInf(x, sign)` as max-f64 comparisons switched by `sign`.
+- Map `math.MaxInt64`/`MinInt64`/`MaxInt32`/`MinInt32`/`MaxUint32` selectors to integer constants.
+- Emit `float(<int constant>)` as `((Ni64).to_f64())` so the literal is typed instead of rejected as `untyped_literal` in comparisons.
+
+### feat: draft Go integer division, grouped local const, one-shot Replace, SplitAfter and slices.Index
+- Lower Go `/` to `__go_div`: integer operands produce integer division (Blood i64 `/` truncates toward zero, matching Go for negative operands), mixed or float operands convert to f64 division.
+- Coerce untyped integer constant returns in `f64` functions to float literals (`return -1` → `-1.0`), matching Go untyped-constant rules.
+- Parse grouped local `const ( name = expr ... )` blocks inside functions.
+- Draft `strings.Replace(s, old, new, 1)` via `__go_replace_one` (first occurrence only), `strings.SplitAfter` with a non-empty constant separator, `slices.Index` for scalar/str lists, and `strings.IndexByte` with variable byte arguments via a byte-exact scan.
+
+### feat: draft Go multi-name var declarations and strconv.ParseInt base 10
+- Parse multi-name `var a, b int` declarations (zero-value defaults or paired initializers) and emit one assignment per name; single-name behavior is unchanged.
+- Draft `strconv.ParseInt(s, 10, 64)` (and bitSize `0`) through the existing `__go_atoi` `(i64, bool)` lowering; other bases or bit sizes stay unsupported.
+
+### feat: draft Go strings.NewReplacer and trailing commas in call arguments
+- Track local `name := strings.NewReplacer(old, new, ...)` bindings in `GoParser` and rewrite `name.Replace(s)` (and inline `strings.NewReplacer(...).Replace(s)`) to a `__go_replacer` single-pass scanner: left-to-right, first matching pair in argument order, no overlapping matches, UTF-8 boundary checks with `std.bytes.Bytes` output. Empty `old` strings are rejected.
+- Accept a trailing comma before `)` in `GoParser.args()`, fixing multi-line calls such as `strings.NewReplacer(\n "&amp;", "&",\n)`.
+
+### feat: draft Go strings.Map with simple rune callbacks
+- Parse `strings.Map(func(r rune) rune { ... }, s)` callbacks in `GoParser`: `if cond { return val }` chains, tagless `switch { case conds: return val; default: return val }`, and a trailing `return val` fallback; result values must be the rune itself or a valid rune constant (negative values drop the rune).
+- Lower to a per-rune scan over `.chars()` with `std.text.push_char`/`std.text.Char` into `std.bytes.Bytes`; conditions may reference captured constants (e.g. `strings.ContainsRune(const, r)`).
+
+### feat: draft Go []rune conversions and rune-slice to string
+- Draft `[]rune(s)` as `__go_runes`: a `Vec<i64>` of codepoints from `.chars()`, so `len`, indexing, slicing and loops work on rune units (UTF-8 safe by construction, matching Go rune semantics).
+- Draft `string(runesList)` as a `Vec<i64>` → `std.bytes.Bytes` conversion emitting U+FFFD for invalid rune values (Go's `utf8.EncodeRune` behaviour on out-of-range/surrogates), then `to_str()`.
+- Let `string_chunks` delegate non-i64 `str(...)` conversions to full call translation, so `string(runes[:n]) + "…"` interpolation drafts.
+
+### feat: draft nil returns in non-tail branches and Go for loops with empty post
+- Lower `return nil` for list/map return types inside imperative if/loop bodies (`stmt_lines`), matching the existing tail-return path; `Vec.new<T>()` / `Map.new<str, T>()` are emitted.
+- Draft C-style `for init; cond; { ... }` loops with an omitted post statement as init + `while cond` (safe for `continue` since the empty post is a no-op).
+
+### feat: draft Go string index/rune range loops, sort.Strings/Ints and byte/rune conversions
+- Lower `for i, r := range s` over strings to `char_indices()` pairs: `i` is the byte offset, `r` the rune codepoint (both i64), matching Go.
+- Map `sort.Strings(xs)` and `sort.Ints(xs)` statements to in-place Vec `.sort()` (ascending order).
+- Add `byte(x)` and `rune(x)` conversions: `__go_byte` keeps the low 8 bits (`& 255i64`), `__go_rune` wraps to signed int32 via a low-32-bit mask and sign adjustment, matching Go conversion wrapping.
+
+### feat: broaden Go draft translation and support Blood 0.0.30
+- Support Blood 0.0.30 in the backend version list, stdlib profiles, docs, CI matrices and tests.
+- Draft more Go idioms: cross-file function/constant lookup, named types, multi-value returns, byte/rune and slice conversions, map/slice literals, closures (including `strings.FieldsFunc`, `strings.ContainsFunc`, `sort.Slice`, `sort.SliceStable`), panic-to-`PortError` failures, and pure stdlib calls for sha256/md5/sha1/sha512/hmac, constant-time compare, encoding/hex, encoding/base64, strconv, fmt Sprintf verbs, net/url escaping and path/filepath helpers.
+- Avoid quadratic test rendering during `transfuse` preparation by writing `blood/port_tests.blood` once per batch instead of after every unit.
+- Verified with Go snippet gates and the new Go closure/sort/crypto/url/path gate test.
+
+### feat: draft Go fixed-size array vars, byte-pair ranges and bitwise compound assignments
+- Translate `var xs [N]T` declarations into zero-initialized Blood vectors and map `[N]T` in Go type conversion.
+- Handle `for i, b := range bytes` pairs by indexing the byte vector and exposing byte values as `i64`.
+- Parse and emit compound bitwise assignments (`&=`, `|=`, `^=`, `<<=`, `>>=`) for integer locals.
+- Verified with the new Go gate test covering fixed arrays, byte range loops and bitwise assignment.
+
+### feat: draft Go bitwise not, compound /= and %=, and typed literal ranges
+- Translate unary `^x` into Blood bitwise not for integers and zero-initialize fixed arrays through existing `make_vec_len` support.
+- Parse compound `%=` and `/=` (including split-token forms) and emit modulo/division assignments for integer locals.
+- Type integer literal range bounds as `i64` so `for i := range 6` loop variables match the translator's `i64` tracking.
+- Verified with Go snippet gates and the Go feature test suite.
+
+### feat: draft Go path package helpers and exact path.Ext edge cases
+- Map `path.Base`, `path.Dir`, `path.Ext`, `path.Clean` and `path.Join` to the existing POSIX path helpers.
+- Compute `path.Ext`/`filepath.Ext` from the final dot after the last slash so edge inputs like `.` match Go.
+- Verified with the new path-package gate test and existing Go feature tests.
+
+### feat: add Go string IndexFunc, strconv ParseBool/FormatUint, filepath slash/abs and utf8.RuneLen
+- Lower `strings.IndexFunc` closures to a byte-index scan and support `strconv.FormatUint` base-10 plus `strconv.ParseBool` error tuples.
+- Map `filepath.ToSlash`/`FromSlash` as identity on POSIX, `filepath.IsAbs` to the path flavor predicate, and `utf8.RuneLen` to UTF-8 length rules.
+- Verified with the new Go helper gate test.
+
+### feat: draft strings.Compare and cmp.Compare
+- Lower `strings.Compare` and `cmp.Compare` into a three-way comparison expression for ordered strings and numbers.
+- Verified with the new Go compare gate test.
+
+### feat: draft Go unicode helpers, rune escape literals and constant index assignments
+- Map `unicode.IsLetter`, `unicode.IsDigit`, `unicode.IsSpace`, `unicode.ToUpper` and `unicode.ToLower` to Blood text character helpers.
+- Decode `\x`, `\u`, `\U`, octal and extra single-character rune escapes in Go tokens.
+- Emit typed `u64` indexes for constant list/bytes assignment targets.
+- Verified with the new Go unicode/rune gate test.
+
+### feat: draft Go net/url.Parse fields, Hostname/Port and query accessors
+- Translate `url.Parse` into a `(scheme, host, path, raw query, fragment)` tuple with `bool` ok status.
+- Draft `URL.Scheme/Host/Path/RawQuery/Fragment`, `URL.IsAbs()`, `Hostname()`, `Port()`, and `Query().Get/Has`.
+- Verified with the new Go net/url gate test.
+
+### feat: draft Go os.Getenv, LookupEnv and UserHomeDir with capability wiring
+- Translate Go environment reads to `std.os.env`, marking functions and transitive callers `needs { std.sys.Env }`.
+- Wrap generated tests for environment-needing functions in `provide { std.sys.Host }`.
+- Verified with the new Go environment helper and capability propagation gate test.
+
+### fix: resolve Go `[...]T{...}` constant arrays in package constant evaluation
+- Accept the tokenizer's single `...` token inside array type brackets in `GoConstEval.atom`.
+- Restores drafting of functions that iterate package-level fixed-array constants.
+- Verified by `test_go_draft_package_params_slice_and_map_constants`.
+
+
 ## [0.3.1] - 2026-12-30
 
 ### docs: research the next roadmap and correct capability claims
@@ -3140,7 +3343,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CI on Linux and macOS, release artifacts, GitHub Pages site, and agent skill.
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates, support guide, roadmap, citation file.
 
-[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/lw-xiong/blood-anything/compare/v0.3.2...HEAD
 [0.2.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.1.0
 [0.2.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.1
@@ -3182,3 +3385,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.37]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.2.37
 [0.3.0]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.0
 [0.3.1]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.1
+[0.3.2]: https://github.com/lw-xiong/blood-anything/releases/tag/v0.3.2

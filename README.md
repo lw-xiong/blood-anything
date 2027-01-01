@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/92c53b70-9ff9-4110-96d5-97cc9335decf
 
 [Download the 20-second film (MP4, with sound)](docs/assets/hero-film.mp4?raw=true) · [Meet Hem](docs/assets/mascot.svg)
 
-[![Version](https://img.shields.io/badge/version-v0.3.1-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
+[![Version](https://img.shields.io/badge/version-v0.3.2-c1121f)](https://github.com/lw-xiong/blood-anything/releases)
 [![PyPI](https://img.shields.io/pypi/v/blood-anything?color=c1121f)](https://pypi.org/project/blood-anything/)
 [![MIT license](https://img.shields.io/badge/license-MIT-c1121f)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)](pyproject.toml)
