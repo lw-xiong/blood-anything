@@ -1132,8 +1132,56 @@ class PyTranslator:
             self.types = saved_types
             self.declared = saved_declared
 
+    def regex_match_code(self, pattern, arg_node):
+        ac, at = self.expr(arg_node)
+        if at != "str":
+            raise UnsupportedDraft("regex MatchString needs str")
+        pfx = self.fresh("go_rx")
+        if pattern == r"^\d+\.\d+\.\d+$":
+            s_, parts_, i_, part_, j_, b_ = pfx+"_s", pfx+"_p", pfx+"_i", pfx+"_x", pfx+"_j", pfx+"_b"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {parts_} = std.text.split({s_}, \".\")\n"
+                f"    let {i_}: i64 = {parts_}.len().to_i64()\n"
+                f"    let {pfx}_ok: bool = {i_} == 3i64\n"
+                f"    let {pfx}_k: i64 = 0i64\n"
+                f"    while {pfx}_ok && {pfx}_k < {i_} {{\n"
+                f"        let {part_}: str = {parts_}[{pfx}_k.to_u64()].clone()\n"
+                f"        if {part_}.len() == 0u64 {{ {pfx}_ok = false }}\n"
+                f"        let {j_}: i64 = 0i64\n"
+                f"        while {pfx}_ok && {j_} < {part_}.len().to_i64() {{\n"
+                f"            let {b_}: i64 = {part_}.byte({j_}.to_u64()).to_i64()\n"
+                f"            if {b_} < 48i64 || {b_} > 57i64 {{ {pfx}_ok = false }}\n"
+                f"            {j_} = {j_} + 1i64\n"
+                f"        }}\n"
+                f"        {pfx}_k = {pfx}_k + 1i64\n"
+                f"    }}\n"
+                f"    {pfx}_ok\n"
+                f"}})",
+                "bool",
+            )
+        if pattern == r"^[a-zA-Z0-9_.\-]+$":
+            s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {pfx}_ok: bool = {s_}.len() > 0u64\n"
+                f"    let {i_}: i64 = 0i64\n"
+                f"    while {pfx}_ok && {i_} < {s_}.len().to_i64() {{\n"
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()\n"
+                f"        if !(({b_} >= 48i64 && {b_} <= 57i64) || ({b_} >= 65i64 && {b_} <= 90i64) || ({b_} >= 97i64 && {b_} <= 122i64) || {b_} == 95i64 || {b_} == 46i64 || {b_} == 45i64) {{ {pfx}_ok = false }}\n"
+                f"        {i_} = {i_} + 1i64\n"
+                f"    }}\n"
+                f"    {pfx}_ok\n"
+                f"}})",
+                "bool",
+            )
+        raise UnsupportedDraft("unsupported regex pattern")
+
     def call(self, node):
         if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and not node.keywords:
+            pat = self.constants.get(node.func.value.id)
+            if isinstance(pat, str) and node.func.attr == "MatchString" and len(node.args) == 1:
+                return self.regex_match_code(pat, node.args[0])
             qualified = f"{node.func.value.id}.{node.func.attr}"
             if qualified in self.functions:
                 fn_name, ret_type = self.functions[qualified]
@@ -1506,6 +1554,43 @@ class PyTranslator:
                 if name == "__go_bytes_equal":
                     return "(" + ac + " == " + bc + ")", "bool"
                 return "std.text.contains(" + ac + ", " + bc + ")", "bool"
+            if name == "__go_utf8_decode_str" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("utf8.DecodeRuneInString needs str")
+                v = self.fresh("go_ud")
+                s_, r_, n_, b0, b1, b2, b3 = (v+"_s", v+"_r", v+"_n", v+"_b0", v+"_b1", v+"_b2", v+"_b3")
+                return (
+                    f"({{ let {s_}: str = ({ac}).clone()\n"
+                    f"    let {r_}: i64 = 65533i64\n"
+                    f"    let {n_}: i64 = 0i64\n"
+                    f"    if {s_}.len() > 0u64 {{\n"
+                    f"        let {b0}: i64 = {s_}.byte(0u64).to_i64()\n"
+                    f"        if {b0} < 128i64 {{ {r_} = {b0}; {n_} = 1i64 }}\n"
+                    f"        else {{\n"
+                    f"            if ({b0} & 224i64) == 192i64 && {s_}.len() >= 2u64 {{\n"
+                    f"                let {b1}: i64 = {s_}.byte(1u64).to_i64()\n"
+                    f"                {r_} = (({b0} & 31i64) << 6i64) | ({b1} & 63i64); {n_} = 2i64\n"
+                    f"            }} else {{\n"
+                    f"                if ({b0} & 240i64) == 224i64 && {s_}.len() >= 3u64 {{\n"
+                    f"                    let {b1}: i64 = {s_}.byte(1u64).to_i64()\n"
+                    f"                    let {b2}: i64 = {s_}.byte(2u64).to_i64()\n"
+                    f"                    {r_} = (({b0} & 15i64) << 12i64) | (({b1} & 63i64) << 6i64) | ({b2} & 63i64); {n_} = 3i64\n"
+                    f"                }} else {{\n"
+                    f"                    if ({b0} & 248i64) == 240i64 && {s_}.len() >= 4u64 {{\n"
+                    f"                        let {b1}: i64 = {s_}.byte(1u64).to_i64()\n"
+                    f"                        let {b2}: i64 = {s_}.byte(2u64).to_i64()\n"
+                    f"                        let {b3}: i64 = {s_}.byte(3u64).to_i64()\n"
+                    f"                        {r_} = (({b0} & 7i64) << 18i64) | (({b1} & 63i64) << 12i64) | (({b2} & 63i64) << 6i64) | ({b3} & 63i64); {n_} = 4i64\n"
+                    f"                    }} else {{ {n_} = 1i64 }}\n"
+                    f"                }}\n"
+                    f"            }}\n"
+                    f"        }}\n"
+                    f"    }}\n"
+                    f"    ({r_}, {n_})\n"
+                    f"}})",
+                    "tuple<i64, i64>",
+                )
             if name == "__go_bytes_index_byte" and len(node.args) == 2 and not node.keywords:
                 ac, at = self.expr(node.args[0])
                 bc, bt = self.expr(node.args[1])
@@ -3713,7 +3798,7 @@ class PyTranslator:
             value_types = []
             for target, value in zip(targets, stmt.value.elts):
                 value_code, value_type = self.expr(value)
-                if value_type not in ("i64", "f64", "bool", "str"):
+                if not (value_type in ("i64", "f64", "bool", "str", "bytes") or (isinstance(value_type, str) and value_type.startswith(("list<", "map<")))):
                     raise UnsupportedDraft("unsupported multiple assignment target")
                 if isinstance(target, ast.Name):
                     if target.id != "_" and target.id in self.declared and self.types.get(target.id) != value_type:
@@ -3726,7 +3811,7 @@ class PyTranslator:
                     base_type = self.types.get(target.value.id)
                     if not (isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")) or base_type[5:-1] != value_type:
                         raise UnsupportedDraft("multiple assignment type mismatch")
-                if value_type == "str":
+                if value_type == "str" or (isinstance(value_type, str) and value_type.startswith(("list<", "map<"))):
                     value_code = f"{value_code}.clone()"
                 evaluated.append(value_code)
                 value_types.append(value_type)

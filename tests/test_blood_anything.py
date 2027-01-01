@@ -12910,3 +12910,26 @@ class GoStructTableAndHelperBatchTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoIotaUtf8RegexTupleBatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_iota_utf8_decode_regex_semver_and_list_tuple_assign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module iotaregexprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"regexp\"\n\t\"strconv\"\n\t\"strings\"\n\t\"unicode/utf8\"\n)\n\n"
+                "type Mode int\nconst (\n\tModeAll Mode = iota\n\tModeConnected\n\tModeCatalog\n)\n\n"
+                "var semverRE = regexp.MustCompile(`^\\d+\\.\\d+\\.\\d+$`)\n"
+                "var nameRE = regexp.MustCompile(`^[a-zA-Z0-9_.\\-]+$`)\n\n"
+                "func ModeName(m Mode) string { switch m { case ModeConnected: return \"connected\"; case ModeCatalog: return \"catalog\"; default: return \"all\" } }\n"
+                "func FirstRune(s string) (int, int) { r, n := utf8.DecodeRuneInString(s); return int(r), n }\n"
+                "func IsName(s string) bool { return nameRE.MatchString(s) }\n"
+                "func Newer(a, b string) bool { if !semverRE.MatchString(a) || !semverRE.MatchString(b) { return false }; pa, pb := strings.Split(a, \".\"), strings.Split(b, \".\"); for i := 0; i < 3; i++ { x, _ := strconv.Atoi(pa[i]); y, _ := strconv.Atoi(pb[i]); if x != y { return x > y } }; return false }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

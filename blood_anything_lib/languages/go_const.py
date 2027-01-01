@@ -78,6 +78,9 @@ def go_decl_candidates(text):
             i += 1
             continue
         if re.match(r"^(?:const|var)\s*\($", raw):
+            is_const = raw.startswith("const")
+            prev_raw = None
+            iota_val = 0
             i += 1
             while i < len(lines):
                 s = strip_go_line_comment(lines[i]).strip()
@@ -90,9 +93,19 @@ def go_decl_candidates(text):
                 match = re.match(r"^([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", s)
                 if match:
                     expr, i = go_gather_expr(lines, i, match.group(2))
+                    if is_const:
+                        prev_raw = expr
+                        expr = re.sub(r"\biota\b", str(iota_val), expr)
                     out.append((match.group(1), expr))
+                elif is_const and prev_raw is not None:
+                    implicit = re.match(r"^([A-Za-z_]\w*)\b", s)
+                    if implicit:
+                        out.append((implicit.group(1), re.sub(r"\biota\b", str(iota_val), prev_raw)))
+                    i += 1
                 else:
                     i += 1
+                    continue
+                iota_val += 1
             continue
         match = re.match(r"^(?:const|var)\s+([A-Za-z_]\w*)\s*(?:[^=]*?)\s*=\s*(.*)$", raw)
         if match:
@@ -339,6 +352,15 @@ class GoConstEval:
 
 
 def go_const_eval(expr, env):
+    must_compile = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustCompile\(\s*(`[^`]*`|"(?:\\.|[^"\\])*")\s*\)', expr.strip())
+    if must_compile:
+        raw = must_compile.group(1)
+        if raw.startswith("`"):
+            return raw[1:-1]
+        try:
+            return ast.literal_eval(raw)
+        except (SyntaxError, ValueError):
+            return None
     must_parse = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustParse\(\s*("(?:\\.|[^"\\])*")\s*\)', expr.strip())
     if must_parse:
         try:

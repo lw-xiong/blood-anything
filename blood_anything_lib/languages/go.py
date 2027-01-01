@@ -1880,7 +1880,8 @@ class GoParser:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 uargs = self.args()
                 umap = {"RuneCountInString": "__go_utf8_count_str", "RuneCount": "__go_utf8_count_bytes",
-                        "ValidString": "__go_utf8_valid_str", "Valid": "__go_utf8_valid_bytes", "RuneLen": "__go_utf8_runelen"}
+                        "ValidString": "__go_utf8_valid_str", "Valid": "__go_utf8_valid_bytes", "RuneLen": "__go_utf8_runelen",
+                        "DecodeRuneInString": "__go_utf8_decode_str"}
                 if uname not in umap or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
