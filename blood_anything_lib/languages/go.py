@@ -524,7 +524,7 @@ class GoParser:
             if expr is None and struct_fields is not None:
                 self.json_vars[names[0]] = struct_fields
                 expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
-            elif expr is None and (compact_type in ("any", "interface{}") or compact_type in ("map[string]any", "map[string]interface{}")):
+            elif expr is None and (compact_type in ("any", "interface{}", "jsontext.Value") or compact_type in ("map[string]any", "map[string]interface{}")):
                 expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
             if (len(names) == 1 and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
                     and expr.func.id == "__go_hash_init"):

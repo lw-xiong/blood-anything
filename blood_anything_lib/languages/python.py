@@ -363,7 +363,7 @@ class PyTranslator:
         if isinstance(node, ast.Constant):
             value = node.value
             if value is None:
-                raise UnsupportedDraft("unsupported nil value")
+                return "Map.new()", "map<str, str>"
             if isinstance(value, bool):
                 return ("true" if value else "false"), "bool"
             if isinstance(value, int):
@@ -476,6 +476,11 @@ class PyTranslator:
                     if isinstance(prev_type, str) and (prev_type.startswith("list<") or prev_type.startswith("map<")):
                         sym = "==" if isinstance(op, ast.Eq) else "!="
                         chunks.append(f"({prev_code}.len() {sym} 0u64)")
+                        prev_code, prev_type, prev_node = "true", "bool", comparator
+                        continue
+                    if prev_type == "json":
+                        test = f"std.json.Value.is_null({prev_code})"
+                        chunks.append(test if isinstance(op, ast.Eq) else f"!{test}")
                         prev_code, prev_type, prev_node = "true", "bool", comparator
                         continue
                     if prev_type != "bool":
@@ -1190,6 +1195,8 @@ class PyTranslator:
                             .replace("@PARTS@", jv + "_p").replace("@FIRST@", jv + "_f").replace("@KEY@", qk)
                             .replace("@VAL@", qv).replace("@EK@", jv + "_ek").replace("@EV@", jv + "_ev"))
                     return code, "tuple<bytes, bool>"
+                if vt == "json":
+                    return f"(std.bytes.of_str({self.json_sorted_encode(vc)}), true)", "tuple<bytes, bool>"
                 raise UnsupportedDraft("unsupported json.Marshal type")
             if name == "__go_read_file" and len(node.args) == 1 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
@@ -2631,6 +2638,11 @@ class PyTranslator:
             builtin = stmt.value.func.id
             if builtin == "__go_delete" and len(stmt.value.args) == 2 and not stmt.value.keywords:
                 base_code, base_type = self.expr(stmt.value.args[0])
+                key_code, key_type = self.expr(stmt.value.args[1])
+                if base_type == "json":
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    return f"{base_code} = {self.json_delete_expr(base_code, key_code)}"
                 if not (isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">")):
                     raise UnsupportedDraft("delete needs a map")
                 key_code, key_type = self.expr(stmt.value.args[1])
@@ -2779,6 +2791,103 @@ class PyTranslator:
                 return f"{name}.sort()\n{name}.reverse()"
             return f"{name}.sort()"
         raise UnsupportedDraft(f"unsupported list method {method}")
+
+    def json_sorted_encode(self, vc):
+        p = self.fresh("go_je")
+        keys, values = p + "_keys", p + "_values"
+        m, n, i, k, vv, ks, b, obj, entry = (p + "_m", p + "_n", p + "_i", p + "_k",
+                                              p + "_vv", p + "_ks", p + "_b", p + "_o", p + "_e")
+        return (
+            f"({{\n"
+            f"    let {p}_v: std.json.Value = {vc}\n"
+            f"    let {obj}: std.json.Value = match {p}_v {{\n"
+            f"        std.json.Value.Object {{ keys, values }} => {{\n"
+            f"            let {m}: Map<str, std.json.Value> = Map.new<str, std.json.Value>()\n"
+            f"            let {n}: u64 = keys.len()\n"
+            f"            let {i}: u64 = 0u64\n"
+            f"            while {i} < {n} {{\n"
+            f"                {m}.insert(keys.get({i}).clone(), values.get({i}).clone())\n"
+            f"                {i} = {i} + 1u64\n"
+            f"            }}\n"
+            f"            let {ks}: Vec<str> = Vec.new<str>()\n"
+            f"            for {k} in {m}.keys() {{ {ks}.push({k}.clone()) }}\n"
+            f"            {ks}.sort()\n"
+            f"            let {b} = std.json.object()\n"
+            f"            for {k} in {ks} {{\n"
+            f"                let {vv}: std.json.Value = {m}.get({k}.clone()) ?? std.json.Value.Null\n"
+            f"                {b}.push({k}.clone(), {vv})\n"
+            f"            }}\n"
+            f"            {b}.finish()\n"
+            f"        }},\n"
+            f"        _ => {p}_v,\n"
+            f"    }}\n"
+            f"    std.json.Value.encode({obj})\n"
+            f"}})"
+        )
+
+    def json_set_expr(self, base_code, key_code, value_code, value_type):
+        p = self.fresh("go_js")
+        bv, nv, k, i, n, obj, b, keys, values = (p + "_v", p + "_nv", p + "_k", p + "_i",
+                                                  p + "_n", p + "_o", p + "_b", p + "_keys", p + "_values")
+        if value_type == "json":
+            convert = f"let {nv}: std.json.Value = {value_code}"
+        elif value_type in ("str", "bool"):
+            convert = (f"let {nv}: std.json.Value = try {{ std.json.Value.parse(std.json.encode({value_code}))? }} "
+                       f"catch {{ std.json.Bad {{ .. }} => std.json.Value.Null }}")
+        elif value_type == "i64":
+            convert = f"let {nv}: std.json.Value = std.json.Value.from_i64({value_code})"
+        elif value_type == "f64":
+            convert = f"let {nv}: std.json.Value = std.json.Value.from_f64({value_code})"
+        else:
+            raise UnsupportedDraft("unsupported JSON map value type")
+        return (
+            f"({{\n"
+            f"    let {bv}: std.json.Value = {base_code}\n"
+            f"    {convert}\n"
+            f"    match {bv} {{\n"
+            f"        std.json.Value.Object {{ keys, values }} => {{\n"
+            f"            let {b} = std.json.object()\n"
+            f"            let {i}: u64 = 0u64\n"
+            f"            let {n}: u64 = keys.len()\n"
+            f"            while {i} < {n} {{\n"
+            f"                let {k}: str = keys.get({i}).clone()\n"
+            f"                if {k} != {key_code} {{\n"
+            f"                    {b}.push({k}, values.get({i}).clone())\n"
+            f"                }}\n"
+            f"                {i} = {i} + 1u64\n"
+            f"            }}\n"
+            f"            {b}.push({key_code}.clone(), {nv})\n"
+            f"            {b}.finish()\n"
+            f"        }},\n"
+            f"        _ => {bv},\n"
+            f"    }}\n"
+            f"}})"
+        )
+
+    def json_delete_expr(self, base_code, key_code):
+        p = self.fresh("go_jd")
+        bv, k, i, n, obj, b = (p + "_v", p + "_k", p + "_i", p + "_n", p + "_o", p + "_b")
+        return (
+            f"({{\n"
+            f"    let {bv}: std.json.Value = {base_code}\n"
+            f"    match {bv} {{\n"
+            f"        std.json.Value.Object {{ keys, values }} => {{\n"
+            f"            let {b} = std.json.object()\n"
+            f"            let {i}: u64 = 0u64\n"
+            f"            let {n}: u64 = keys.len()\n"
+            f"            while {i} < {n} {{\n"
+            f"                let {k}: str = keys.get({i}).clone()\n"
+            f"                if {k} != {key_code} {{\n"
+            f"                    {b}.push({k}, values.get({i}).clone())\n"
+            f"                }}\n"
+            f"                {i} = {i} + 1u64\n"
+            f"            }}\n"
+            f"            {b}.finish()\n"
+            f"        }},\n"
+            f"        _ => {bv},\n"
+            f"    }}\n"
+            f"}})"
+        )
 
     def assign_text(self, stmt):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
@@ -3014,6 +3123,12 @@ class PyTranslator:
         ):
             name = stmt.targets[0].value.id
             map_type = self.types.get(name)
+            if map_type == "json":
+                key_code, key_type = self.expr(stmt.targets[0].slice)
+                if key_type != "str":
+                    raise UnsupportedDraft("map key must be str")
+                value_code, value_type = self.expr(stmt.value)
+                return f"{name} = {self.json_set_expr(name, key_code, value_code, value_type)}"
             if isinstance(map_type, str) and map_type.startswith("map<str, ") and map_type.endswith(">"):
                 inner = map_type[9:-1]
                 key_code, key_type = self.expr(stmt.targets[0].slice)

@@ -12133,3 +12133,43 @@ class GoJsonMapDraftTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJsonMutationDraftTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_map_mutation_marshal_and_nil_map_args(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jsonmutprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"encoding/json\"\n\n"
+                "func RewriteCustomModelValue(value, oldID, newID string) (string, bool) {\n"
+                "\tvar decoded map[string]any\n"
+                "\tif err := json.Unmarshal([]byte(value), &decoded); err != nil { return value, false }\n"
+                "\talias, _ := decoded[\"providerAlias\"].(string)\n"
+                "\tif alias != oldID { return value, false }\n"
+                "\tdecoded[\"providerAlias\"] = newID\n"
+                "\tb, err := json.Marshal(decoded)\n"
+                "\tif err != nil { return value, false }\n"
+                "\treturn string(b), true\n"
+                "}\n\n"
+                "func UpdateUcCookieHeader(connData, nextCookie string) string {\n"
+                "\tif connData == \"\" { return \"\" }\n"
+                "\tvar m map[string]any\n"
+                "\tif json.Unmarshal([]byte(connData), &m) != nil || m == nil { return \"\" }\n"
+                "\tm[\"apiKey\"] = nextCookie\n"
+                "\tout, err := json.Marshal(m)\n"
+                "\tif err != nil { return \"\" }\n"
+                "\treturn string(out)\n"
+                "}\n\n"
+                "func IsAllowed(model string, hard []string) bool { return helper(model, hard, nil) }\n\n"
+                "func helper(model string, hard []string, prefix map[string]string) bool {\n"
+                "\treturn model != \"\" && len(hard) > 0 && len(prefix) == 0\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
