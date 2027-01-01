@@ -12244,3 +12244,26 @@ class GoNamedStructDraftTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoTupleFloatReturnTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_tuple_return_coerces_integer_constant_to_float(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module floatprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"math\"\n\t\"strconv\"\n\t\"strings\"\n)\n\n"
+                "func isNaNOrInf(f float64) bool { return math.IsNaN(f) || math.IsInf(f, 0) }\n\n"
+                "func ParseFloatStrict(s string) (float64, bool) {\n"
+                "\tf, err := strconv.ParseFloat(strings.TrimSpace(s), 64)\n"
+                "\tif err != nil || isNaNOrInf(f) { return 0, false }\n"
+                "\treturn f, true\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

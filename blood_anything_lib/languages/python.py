@@ -86,8 +86,8 @@ class PyTranslator:
             return f"(-{abs(node.operand.value)}i64)"
         raise UnsupportedDraft("unsupported strings.Map result")
 
-    def coerce_return_constant(self, node, code, btype):
-        if btype == "i64" and self.ret == "f64":
+    def coerce_return_constant(self, node, code, btype, target=None):
+        if btype == "i64" and (target or self.ret) == "f64":
             value = None
             if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
                 value = node.value
@@ -3357,8 +3357,25 @@ class PyTranslator:
                     if isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">"):
                         lines.append(f"return Map.new<str, {blood_type(self.ret[9:-1])}>()")
                         continue
-                code, btype = self.expr(stmt.value)
-                code, btype = self.coerce_return_constant(stmt.value, code, btype)
+                if isinstance(stmt.value, ast.Tuple) and isinstance(self.ret, str) and self.ret.startswith("tuple<"):
+                    expected = tuple_parts(self.ret)
+                    if expected and len(expected) == len(stmt.value.elts):
+                        pieces = []
+                        types = []
+                        for elt, target_part in zip(stmt.value.elts, expected):
+                            part_code, part_type = self.expr(elt)
+                            part_code, part_type = self.coerce_return_constant(elt, part_code, part_type, target_part)
+                            if part_type == "str" and isinstance(elt, ast.Name):
+                                part_code = f"{part_code}.clone()"
+                            pieces.append(part_code)
+                            types.append(part_type)
+                        code, btype = "(" + ", ".join(pieces) + ")", "tuple<" + ", ".join(types) + ">"
+                    else:
+                        code, btype = self.expr(stmt.value)
+                        code, btype = self.coerce_return_constant(stmt.value, code, btype)
+                else:
+                    code, btype = self.expr(stmt.value)
+                    code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(f"return {self.return_value(stmt.value, code, btype)}")
@@ -4055,8 +4072,25 @@ class PyTranslator:
                             lines.append(("stmt", f"for {item_var} in {seq_code} {{\n    {total_var} = {total_var} + {item_var}\n}}"))
                             lines.append(("expr", total_var))
                             return lines
-                code, btype = self.expr(stmt.value)
-                code, btype = self.coerce_return_constant(stmt.value, code, btype)
+                if isinstance(stmt.value, ast.Tuple) and isinstance(self.ret, str) and self.ret.startswith("tuple<"):
+                    expected = tuple_parts(self.ret)
+                    if expected and len(expected) == len(stmt.value.elts):
+                        pieces = []
+                        types = []
+                        for elt, target_part in zip(stmt.value.elts, expected):
+                            part_code, part_type = self.expr(elt)
+                            part_code, part_type = self.coerce_return_constant(elt, part_code, part_type, target_part)
+                            if part_type == "str" and isinstance(elt, ast.Name):
+                                part_code = f"{part_code}.clone()"
+                            pieces.append(part_code)
+                            types.append(part_type)
+                        code, btype = "(" + ", ".join(pieces) + ")", "tuple<" + ", ".join(types) + ">"
+                    else:
+                        code, btype = self.expr(stmt.value)
+                        code, btype = self.coerce_return_constant(stmt.value, code, btype)
+                else:
+                    code, btype = self.expr(stmt.value)
+                    code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
                     raise UnsupportedDraft("return type mismatch")
                 lines.append(("expr", self.return_value(stmt.value, code, btype)))
