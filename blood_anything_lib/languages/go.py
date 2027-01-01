@@ -827,6 +827,21 @@ class GoParser:
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=ast.Constant(value=1))
             self.i = save
         node = self.expression()
+        if isinstance(node, (ast.Subscript, ast.Name)) and self.peek()[1] in ("++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="):
+            op_text = self.next()[1]
+            if op_text in ("++", "--"):
+                right = ast.Constant(value=1)
+                op = ast.Add if op_text == "++" else ast.Sub
+            else:
+                bin_ops = {"+=": ast.Add, "-=": ast.Sub, "*=": ast.Mult, "/=": ast.Div, "%=": ast.Mod,
+                           "&=": ast.BitAnd, "|=": ast.BitOr, "^=": ast.BitXor, "<<=": ast.LShift, ">>=": ast.RShift}
+                op = bin_ops[op_text]
+                right = self.expression()
+            left = copy.deepcopy(node)
+            if isinstance(node, ast.Subscript):
+                node.ctx = ast.Store()
+            self.accept(";")
+            return ast.Assign(targets=[node], value=ast.BinOp(left=left, op=op(), right=right))
         self.accept(";")
         if isinstance(node, ast.Call):
             return ast.Expr(value=node)
