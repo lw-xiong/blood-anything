@@ -14051,3 +14051,18 @@ class GoJailbreakPairsConstTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoAnonymousStructConstTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_anonymous_struct_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module structprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "math"\n\nvar BackoffConfig = struct {\n\tBaseMs   int\n\tMaxMs    int\n\tMaxLevel int\n}{\n\tBaseMs:   2000,\n\tMaxMs:    5 * 60 * 1000,\n\tMaxLevel: 15,\n}\n\nfunc getQuotaCooldown(level int) int {\n\tif level <= 0 {\n\t\tlevel = 1\n\t}\n\tcooldown := int(float64(BackoffConfig.BaseMs) * math.Pow(2, float64(level-1)))\n\treturn min(cooldown, BackoffConfig.MaxMs)\n}\n\nfunc Cool1(s string) int { return getQuotaCooldown(0) }\nfunc Cool2(s string) int { return getQuotaCooldown(2) }\nfunc Cool20(s string) int { return getQuotaCooldown(20) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

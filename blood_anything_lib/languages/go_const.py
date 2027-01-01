@@ -240,6 +240,29 @@ class GoConstEval:
                 return int(cleaned, 10)
             except ValueError:
                 return float(cleaned)
+        if kind == "id" and text == "struct" and self.accept("op", "{"):
+            depth = 1
+            while depth > 0:
+                tk, tt = self.next()
+                if tk is None:
+                    raise ValueError("unterminated struct type")
+                if tt == "{":
+                    depth += 1
+                elif tt == "}":
+                    depth -= 1
+            self.expect("op", "{")
+            out = {}
+            while not self.accept("op", "}"):
+                fk, fname = self.next()
+                if fk != "id":
+                    raise ValueError("struct literal field")
+                self.expect("op", ":")
+                out[fname] = self.add()
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return out
         if kind == "id" and text == "append" and self.accept("op", "("):
             base = self.add()
             if not isinstance(base, list):

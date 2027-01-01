@@ -870,6 +870,9 @@ class PyTranslator:
                 if isinstance(rv_type, str) and rv_type.startswith("row:"):
                     return self.row_field_code(rv_type[4:], node.attr, rv_code)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            raw_const = self.constants.get(node.value.id)
+            if isinstance(raw_const, dict) and node.attr in raw_const:
+                return self.constant_code(raw_const[node.attr])
             qualified = f"{node.value.id}.{node.attr}"
             if qualified in self.constants:
                 return self.constant_code(self.constants[qualified])
@@ -3620,7 +3623,14 @@ class PyTranslator:
             if name == "str" and len(args) == 1 and args[0][1] == "bool":
                 return f'(if {args[0][0]} {{ "true" }} else {{ "false" }})', "str"
             if name == "int" and len(args) == 1 and args[0][1] == "f64":
-                return f"({args[0][0]}.to_i64())", "i64"
+                tmp = self.fresh("go_it")
+                val = args[0][0]
+                return (
+                    f"({{ let {tmp}: f64 = {val}; "
+                    f"if {tmp} >= 9223372036854775808.0 || {tmp} < -9223372036854775808.0 || {tmp} != {tmp} "
+                    f"{{ -9223372036854775808i64 }} else {{ {tmp}.to_i64() }} }})",
+                    "i64",
+                )
             if name == "int" and len(args) == 1 and args[0][1] == "i64":
                 return args[0]
             if name == "float" and len(args) == 1 and args[0][1] == "f64":
@@ -3633,6 +3643,8 @@ class PyTranslator:
                 arg_node = node.args[0]
                 if isinstance(arg_node, ast.Constant) and isinstance(arg_node.value, int) and not isinstance(arg_node.value, bool):
                     return f"(({arg_node.value}i64).to_f64())", "f64"
+                if args[0][0].lstrip("-").isdigit():
+                    return f"(({args[0][0]}i64).to_f64())", "f64"
                 return f"({args[0][0]}.to_f64())", "f64"
             if name == "trunc" and len(args) == 1 and args[0][1] in ("i64", "f64"):
                 code = args[0][0] if args[0][1] == "i64" else f"({args[0][0]}.to_i64())"
