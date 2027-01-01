@@ -8733,6 +8733,64 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_fmt_fprintf_and_bytes_contains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "fmt_bytes.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"bytes\"\n"
+                "\t\"fmt\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func EncodeURIComponent(s string) string {\n"
+                "\tconst safe = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()\"\n"
+                "\tvar b strings.Builder\n"
+                "\tb.Grow(len(s) * 3)\n"
+                "\tfor i := range len(s) {\n"
+                "\t\tif strings.IndexByte(safe, s[i]) >= 0 {\n"
+                "\t\t\tb.WriteByte(s[i])\n"
+                "\t\t\tcontinue\n"
+                "\t\t}\n"
+                "\t\tfmt.Fprintf(&b, \"%%%02X\", s[i])\n"
+                "\t}\n"
+                "\treturn b.String()\n"
+                "}\n"
+                "\n"
+                "func HostsEntry(domain string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tb.WriteString(\"\\n# 9router-mitm\\n\")\n"
+                "\tfmt.Fprintf(&b, \"127.0.0.1 %s # 9router-mitm\\n\", domain)\n"
+                "\tb.WriteString(\"# end 9router-mitm\\n\")\n"
+                "\treturn b.String()\n"
+                "}\n"
+                "\n"
+                "func ArgsJSON(name string, val string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tb.WriteString(\"{\")\n"
+                "\tfmt.Fprintf(&b, \"%q:%s\", name, val)\n"
+                "\tb.WriteString(\"}\")\n"
+                "\treturn b.String()\n"
+                "}\n"
+                "\n"
+                "func HasTag(raw string, needle string) bool {\n"
+                "\treturn bytes.Contains([]byte(raw), []byte(needle))\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["fmt_bytes:args_j_s_o_n", "fmt_bytes:encode_u_r_i_component", "fmt_bytes:has_tag", "fmt_bytes:hosts_entry"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
