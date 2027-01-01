@@ -206,10 +206,17 @@ class GoConstEval:
             return ast.literal_eval(text)
         if kind == "num":
             cleaned = text.replace("_", "")
-            try:
-                if re.search(r"[.eEpP]", cleaned):
-                    return float(cleaned)
+            low = cleaned.lower()
+            if low.startswith("0x"):
+                if "." in low or "p" in low:
+                    return float.fromhex(cleaned)
+                return int(cleaned, 16)
+            if low.startswith(("0b", "0o")):
                 return int(cleaned, 0)
+            try:
+                if re.search(r"[.eE]", cleaned):
+                    return float(cleaned)
+                return int(cleaned, 10)
             except ValueError:
                 return float(cleaned)
         if kind == "id" and text != "map":
@@ -252,9 +259,6 @@ class GoConstEval:
                 if tname in ("byte", "uint8"):
                     if not isinstance(item, int) or isinstance(item, bool):
                         raise ValueError("bad byte element")
-                elif isinstance(item, (list, dict)) or isinstance(item, bool) and tname not in ("bool",):
-                    if not (tname == "bool" and isinstance(item, bool)):
-                        raise ValueError("nested slice element")
                 items.append(item)
                 if self.accept("op", ","):
                     continue
@@ -264,11 +268,17 @@ class GoConstEval:
         if kind == "id" and text == "map":
             self.expect("op", "[")
             kkind, kname = self.next()
-            if kkind != "id" or kname != "string":
+            if kkind != "id":
                 raise ValueError("map key type")
             self.expect("op", "]")
             vkind, vname = self.next()
-            if vkind != "id" or vname not in ("string", "bool", "int", "int64", "float64"):
+            if vkind == "op" and vname == "[":
+                self.expect("op", "]")
+                ek, en = self.next()
+                if ek != "id":
+                    raise ValueError("map slice value type")
+                vname = "[]" + en
+            elif vkind != "id":
                 raise ValueError("map value type")
             self.expect("op", "{")
             out = {}
@@ -278,14 +288,21 @@ class GoConstEval:
                     raise ValueError("map key")
                 self.expect("op", ":")
                 value = self.add()
-                if isinstance(value, (list, dict)):
-                    raise ValueError("nested map value")
                 out[key] = value
                 if self.accept("op", ","):
                     continue
                 self.expect("op", "}")
                 break
             return out
+        if kind == "op" and text == "{":
+            items = []
+            while not self.accept("op", "}"):
+                items.append(self.add())
+                if self.accept("op", ","):
+                    continue
+                self.expect("op", "}")
+                break
+            return items
         raise ValueError("bad atom")
 
 

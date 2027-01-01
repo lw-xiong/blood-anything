@@ -12859,3 +12859,27 @@ class GoLoadLocationValidationTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoConstTablesAndHexTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_hex_constants_named_key_maps_and_map_list_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module tableprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "const prime = 0x9E3779B185EBCA87\n\n"
+                "type Action string\n\n"
+                "const (\n\tActionLow Action = \"low\"\n\tActionHigh Action = \"high\"\n)\n\n"
+                "var actionRank = map[Action]int{ActionLow: 1, ActionHigh: 2}\n\n"
+                "var ProviderModels = map[string][]string{\"opencode\": {\"alpha\", \"beta\"}, \"other\": {\"gamma\"}}\n\n"
+                "func MaskPrime(x int) int { return int(prime&0xff) + x }\n"
+                "func Strictest(a, b Action) Action { if actionRank[a] >= actionRank[b] { return a }; return b }\n"
+                "func HasModel(provider, model string) bool { for _, m := range ProviderModels[provider] { if m == model { return true } }; return false }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

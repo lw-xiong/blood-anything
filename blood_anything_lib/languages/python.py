@@ -117,27 +117,53 @@ class PyTranslator:
         return f"{code}.to_u64()"
 
     def constant_code(self, raw):
-        if isinstance(raw, bytes):
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                raise UnsupportedDraft("binary constant")
-            return f"std.bytes.of_str({blood_literal(text)})", "bytes"
-        value = normalize_structured(raw)
-        btype = type_name(value)
-        if isinstance(value, dict) and isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
-            inner = btype[9:-1]
-            if inner in ("i64", "f64", "bool", "str") and all(isinstance(key, str) for key in value) and all(type_name(item) == inner for item in value.values()):
-                lines = [f"let go_cm = Map.new<str, {blood_type(inner)}>()"]
-                for key, item in value.items():
-                    item_code = blood_literal(item)
+        def build(value):
+            if isinstance(value, bytes):
+                try:
+                    text = value.decode("utf-8")
+                except UnicodeDecodeError:
+                    raise UnsupportedDraft("binary constant")
+                return f"std.bytes.of_str({blood_literal(text)})", "bytes"
+            if isinstance(value, bool):
+                return ("true" if value else "false"), "bool"
+            if isinstance(value, int):
+                if (1 << 63) <= value < (1 << 64):
+                    value -= 1 << 64
+                return str(value), "i64"
+            if isinstance(value, float):
+                return repr(value), "f64"
+            if isinstance(value, str):
+                return blood_literal(value), "str"
+            norm = normalize_structured(value)
+            btype = type_name(norm)
+            if isinstance(norm, list) and isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+                inner = btype[5:-1]
+                var = self.fresh("go_c")
+                lines = [f"let {var} = Vec.new<{blood_type(inner)}>()"]
+                for item in norm:
+                    item_code, item_type = build(item)
+                    if item_type != inner:
+                        raise UnsupportedDraft("unsupported constant list type")
                     if inner == "str":
                         item_code += ".clone()"
-                    lines.append(f"go_cm.insert({blood_literal(key)}, {item_code})")
-                return "({ " + "; ".join(lines) + "; go_cm })", btype
-        if btype in ("i64", "f64", "str", "bool") or (isinstance(btype, str) and (btype.startswith("list<") or btype.startswith("map<"))):
-            return blood_literal(value), btype
-        raise UnsupportedDraft("unsupported constant type")
+                    lines.append(f"{var}.push({item_code})")
+                return "({\n" + "\n".join(lines) + f"\n{var}\n}})", btype
+            if isinstance(norm, dict) and isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
+                inner = btype[9:-1]
+                var = self.fresh("go_c")
+                lines = [f"let {var} = Map.new<str, {blood_type(inner)}>()"]
+                for key, item in norm.items():
+                    if not isinstance(key, str):
+                        raise UnsupportedDraft("unsupported constant map key")
+                    item_code, item_type = build(item)
+                    if item_type != inner:
+                        raise UnsupportedDraft("unsupported constant map value")
+                    if inner == "str":
+                        item_code += ".clone()"
+                    lines.append(f"{var}.insert({blood_literal(key)}, {item_code})")
+                return "({\n" + "\n".join(lines) + f"\n{var}\n}})", btype
+            raise UnsupportedDraft("unsupported constant type")
+        return build(raw)
 
     def expr(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
@@ -848,6 +874,12 @@ class PyTranslator:
                 if key_type != "str":
                     raise UnsupportedDraft("map key must be str")
                 inner = base_type[9:-1]
+                if inner.startswith("list<") and inner.endswith(">"):
+                    sub = inner[5:-1]
+                    if sub not in ("i64", "f64", "bool", "str"):
+                        raise UnsupportedDraft("unsupported map subscript type")
+                    zero = f"Vec.new<{blood_type(sub)}>()"
+                    return f"({base_code}.get({key_code}) ?? {zero}).clone()", inner
                 zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
                 if zero is None:
                     raise UnsupportedDraft("unsupported map subscript type")
