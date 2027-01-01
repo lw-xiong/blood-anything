@@ -304,7 +304,7 @@ class PyTranslator:
             return f"(({value_code}) * {factor})", "time"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
             method = node.func.attr
-            if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After", "Add", "Unix", "UnixMilli", "UnixMicro", "UnixNano", "IsZero"):
+            if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After", "Add", "Unix", "UnixMilli", "UnixMicro", "UnixNano", "IsZero", "Zone"):
                 base_code, base_type = self.expr(node.func.value)
                 if base_type == "time":
                     if method in ("Unix", "UnixMilli", "UnixMicro", "UnixNano") and not node.args:
@@ -319,6 +319,14 @@ class PyTranslator:
                         if dur_type != "i64":
                             raise UnsupportedDraft("time.Add needs duration")
                         return f"(({base_code}) + ({dur_code}))", "time"
+                    if method == "Zone" and not node.args:
+                        self.needs.add("std.sys.Clock")
+                        tz = self.fresh("go_tz")
+                        return (
+                            f"(({{ let {tz}: i64 = try {{ std.sys.Clock.zone_offset(std.time.Timestamp {{ ns: ({base_code}) }})? }}"
+                            f" catch {{ std.sys.IoError {{ .. }} => 0i64 }}; (\"\", {tz}) }}))",
+                            "tuple<str, i64>",
+                        )
                     if method == "UTC" and not node.args:
                         return base_code, "time"
                     if method == "Format" and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
@@ -2672,6 +2680,19 @@ class PyTranslator:
                     needle = args[0][0]
                     return f"(if {needle}.len() == 0 {{ (std.text.char_count({recv_code}).to_i64() + 1) }} else {{ {recv_code}.count({needle}).to_i64() }})", "i64"
                 raise UnsupportedDraft(f"unsupported string method {method}")
+            if recv_type == "i64":
+                method = node.func.attr
+                if not node.args and not node.keywords:
+                    divisions = {"Seconds": ("to_f64", "1000000000.0"), "Minutes": ("to_f64", "60000000000.0"),
+                                 "Hours": ("to_f64", "3600000000000.0")}
+                    if method in divisions:
+                        conv, factor = divisions[method]
+                        return f"(({recv_code}).{conv}() / {factor})", "f64"
+                    int_divs = {"Milliseconds": 1000000, "Microseconds": 1000}
+                    if method in int_divs:
+                        return f"(({recv_code}) / {int_divs[method]}i64)", "i64"
+                    if method == "Nanoseconds":
+                        return f"(({recv_code}))", "i64"
             raise UnsupportedDraft("unsupported method call")
         raise UnsupportedDraft("unsupported call")
 
