@@ -13039,3 +13039,25 @@ class GoRegexpMatchAndOpencodeVersionTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexUuidScpRemoteOriginTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_uuid_match_scp_and_remote_origin_submatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxuuidprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"regexp\"\n\n"
+                "var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)\n"
+                "var scpRe = regexp.MustCompile(`^([^@/:]+@)?([^/:]+):(.+)$`)\n"
+                "var originRe = regexp.MustCompile(`(?m)^\\[remote \"origin\"\\][^\\[]*?^\\s*url\\s*=\\s*(.+)$`)\n\n"
+                "func UuidPos(s string) bool { return uuidRe.MatchString(\"12345678-1234-1234-1234-123456789abc\") }\n"
+                "func ScpPos(s string) bool { m := scpRe.FindStringSubmatch(\"git@github.com:org/repo.git\"); return m != nil && len(m) >= 4 && m[2] == \"github.com\" && m[3] == \"org/repo.git\" }\n"
+                "func OriginPos(s string) bool { m := originRe.FindStringSubmatch(\"[remote \\\"origin\\\"]\\n\\turl = https://example.com/x\\n\"); return m != nil && len(m) >= 2 && m[1] == \"https://example.com/x\" }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

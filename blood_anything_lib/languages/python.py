@@ -1175,6 +1175,25 @@ class PyTranslator:
                 f"}})",
                 "bool",
             )
+        if pattern == r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$":
+            s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {pfx}_ok: bool = {s_}.len() == 36u64\n"
+                f"    let {i_}: i64 = 0i64\n"
+                f"    while {pfx}_ok && {i_} < 36i64 {{\n"
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()\n"
+                f"        if {i_} == 8i64 || {i_} == 13i64 || {i_} == 18i64 || {i_} == 23i64 {{\n"
+                f"            if {b_} != 45i64 {{ {pfx}_ok = false }}\n"
+                f"        }} else {{\n"
+                f"            if !(({b_} >= 48i64 && {b_} <= 57i64) || ({b_} >= 97i64 && {b_} <= 102i64)) {{ {pfx}_ok = false }}\n"
+                f"        }}\n"
+                f"        {i_} = {i_} + 1i64\n"
+                f"    }}\n"
+                f"    {pfx}_ok\n"
+                f"}})",
+                "bool",
+            )
         if pattern == r"^[a-zA-Z0-9_.\-]+$":
             s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
             return (
@@ -1390,6 +1409,80 @@ class PyTranslator:
                     f"        }}",
                     f"    }}",
                     f"    {v}_out",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^([^@/:]+@)?([^/:]+):(.+)$":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_scp")
+                s_, out = v+"_s", v+"_out"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {out}: Vec<str> = Vec.new<str>()",
+                    f"    let {v}_colon: i64 = -1i64",
+                    f"    let {v}_i: i64 = 0i64",
+                    f"    while {v}_i < {s_}.len().to_i64() {{",
+                    f"        if {s_}.byte({v}_i.to_u64()).to_i64() == 58i64 {{ {v}_colon = {v}_i; break }}",
+                    f"        {v}_i = {v}_i + 1i64",
+                    f"    }}",
+                    f"    if {v}_colon > 0i64 && {v}_colon + 1i64 < {s_}.len().to_i64() {{",
+                    f"        let {v}_left: str = {s_}[0u64..{v}_colon.to_u64()].clone()",
+                    f"        let {v}_ok: bool = !std.text.contains({v}_left, \"/\")",
+                    f"        let {v}_at: i64 = -1i64",
+                    f"        let {v}_j: i64 = 0i64",
+                    f"        while {v}_j < {v}_left.len().to_i64() {{",
+                    f"            if {v}_left.byte({v}_j.to_u64()).to_i64() == 64i64 {{",
+                    f"                if {v}_at >= 0i64 {{ {v}_ok = false }}",
+                    f"                {v}_at = {v}_j",
+                    f"            }}",
+                    f"            {v}_j = {v}_j + 1i64",
+                    f"        }}",
+                    f"        let {v}_g1: str = \"\"",
+                    f"        let {v}_host: str = {v}_left.clone()",
+                    f"        if {v}_at > 0i64 && {v}_at + 1i64 < {v}_left.len().to_i64() {{",
+                    f"            {v}_g1 = {v}_left[0u64..({v}_at + 1i64).to_u64()].clone()",
+                    f"            {v}_host = {v}_left[({v}_at + 1i64).to_u64()..{v}_left.len()].clone()",
+                    f"        }} else {{ if {v}_at >= 0i64 {{ {v}_ok = false }} }}",
+                    f"        if {v}_ok {{ {out}.push({s_}.clone()); {out}.push({v}_g1); {out}.push({v}_host); {out}.push({s_}[({v}_colon + 1i64).to_u64()..{s_}.len()].clone()) }}",
+                    f"    }}",
+                    f"    {out}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r'(?m)^\[remote "origin"\][^\[]*?^\s*url\s*=\s*(.+)$':
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_ro")
+                s_, out = v+"_s", v+"_out"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {out}: Vec<str> = Vec.new<str>()",
+                    f"    let {v}_lines = std.text.split({s_}, \"\\n\")",
+                    f"    let {v}_in: bool = false",
+                    f"    for {v}_line in {v}_lines {{",
+                    f"        if {v}_line == \"[remote \\\"origin\\\"]\" || std.text.starts_with({v}_line, \"[remote \\\"origin\\\"]\") {{ {v}_in = true; continue }}",
+                    f"        if {v}_in && std.text.starts_with({v}_line, \"[\") {{ {v}_in = false; break }}",
+                    f"        if {v}_in {{",
+                    f"            let {v}_t: str = {v}_line.trim()",
+                    f"            if std.text.starts_with({v}_t, \"url\") {{",
+                    f"                let {v}_eq: i64 = -1i64",
+                    f"                let {v}_j: i64 = 3i64",
+                    f"                while {v}_j < {v}_t.len().to_i64() {{",
+                    f"                    if {v}_t.byte({v}_j.to_u64()).to_i64() == 61i64 {{ {v}_eq = {v}_j; break }}",
+                    f"                    {v}_j = {v}_j + 1i64",
+                    f"                }}",
+                    f"                if {v}_eq >= 0i64 {{",
+                    f"                    let {v}_val: str = {v}_t[({v}_eq + 1i64).to_u64()..{v}_t.len()].clone().trim()",
+                    f"                    {out}.push({v}_t.clone()); {out}.push({v}_val)",
+                    f"                    break",
+                    f"                }}",
+                    f"            }}",
+                    f"        }}",
+                    f"    }}",
+                    f"    {out}",
                     f"}})",
                 ]
                 return "\n".join(lines), "list<str>"
