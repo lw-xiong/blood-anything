@@ -291,6 +291,11 @@ class GoConstEval:
                 while self.peek()[0] == "num":
                     self.next()
                 self.expect("op", "]")
+            while self.peek() == ("op", "["):
+                self.next()
+                while self.peek()[0] is not None and self.peek() != ("op", "]"):
+                    self.next()
+                self.expect("op", "]")
             tkind, tname = self.next()
             if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64", "byte", "uint8", "rune"):
                 raise ValueError("bad slice type")

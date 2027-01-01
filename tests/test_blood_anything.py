@@ -14036,3 +14036,18 @@ class GoSwitchParamMutationTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJailbreakPairsConstTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_array_of_arrays_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jailbreakprobe\n\ngo 1.27\n")
+            go_src = 'package app\n\nimport "strings"\n\nvar jailbreakNameMarkers = []string{"uncensored", "unrestricted", "unfiltered", "jailbreak", "jailbroken", "nsfw", "nofilter"}\nvar jailbreakNamePairs = [][2]string{\n\t{"no", "filter"},\n\t{"no", "moderation"},\n\t{"no", "limits"},\n}\n\nfunc IsJailbreakModel(model string) bool {\n\tclean := model\n\tif paren := strings.IndexByte(clean, \'(\'); paren != -1 {\n\t\tclean = strings.TrimSpace(clean[:paren])\n\t}\n\tif _, after, ok := strings.CutLast(clean, "/"); ok {\n\t\tclean = after\n\t}\n\tlower := strings.ToLower(clean)\n\tsegments := strings.FieldsFunc(lower, func(r rune) bool {\n\t\treturn r == \'-\' || r == \'_\' || r == \'.\' || r == \' \'\n\t})\n\tfor _, seg := range segments {\n\t\tfor _, marker := range jailbreakNameMarkers {\n\t\t\tif seg == marker {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\tfor _, pair := range jailbreakNamePairs {\n\t\tfor i := 0; i+1 < len(segments); i++ {\n\t\t\tif segments[i] == pair[0] && segments[i+1] == pair[1] {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\treturn false\n}\n\nfunc JailNoLimits(s string) bool { return IsJailbreakModel("vendor/model-no-limits") }\nfunc JailModel(s string) bool { return IsJailbreakModel("x-jailbreak(high)") }\nfunc SafeModel(s string) bool { return IsJailbreakModel("claude-opus-5") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
