@@ -6506,6 +6506,10 @@ def coerce_map_key(raw, key_type):
 def blood_type(btype):
     if btype == "url":
         return "(str, str, str, str, str)"
+    if btype == "ip":
+        return "str"
+    if btype == "urlvalues":
+        return "Map<str, str>"
     if btype == "builder":
         return "std.bytes.Bytes"
     if btype == "bytes":
@@ -10746,6 +10750,54 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported constant type")
 
     def expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "urlvalues" and node.func.attr == "Encode" and not node.keywords and not node.args:
+            var = node.func.value.id
+            vp = self.fresh("go_uv")
+            tpl = """({
+    let @KEY@: str = ""
+    let @VAL@: str = ""
+    let @OUT@: str = ""
+    let @KEYS@: Vec<str> = Vec.new<str>()
+    for @ENTRY@ in (@VAR@).entries() {
+        @KEYS@.push(@ENTRY@.0.clone())
+    }
+    @KEYS@.sort()
+    for @KEY@ in @KEYS@ {
+        @VAL@ = ((@VAR@).get(@KEY@.clone()) ?? "").clone()
+        let @EK@: str = ""
+        std.url.encode_form(mut @EK@, @KEY@.clone())
+        @EK@ = @EK@.replace("%7E", "~")
+        let @EV@: str = ""
+        std.url.encode_form(mut @EV@, @VAL@.clone())
+        @EV@ = @EV@.replace("%7E", "~")
+        if @OUT@.len() > 0u64 {
+            @OUT@ = "${@OUT@}&"
+        }
+        @OUT@ = "${@OUT@}${@EK@}=${@EV@}"
+    }
+    @OUT@
+})"""
+            code = tpl.replace("@VAR@", var).replace("@KEY@", vp + "_k").replace("@VAL@", vp + "_v").replace("@OUT@", vp + "_o").replace("@KEYS@", vp + "_ks").replace("@ENTRY@", vp + "_e").replace("@EK@", vp + "_ek").replace("@EV@", vp + "_ev")
+            return code, "str"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "ip" and not node.keywords and not node.args and node.func.attr in ("IsLoopback", "IsPrivate", "IsLinkLocalUnicast", "IsLinkLocalMulticast", "IsUnspecified", "IsMulticast"):
+            var = node.func.value.id
+            method = node.func.attr
+            m = {
+                "IsLoopback": ("((@B@ & 0xff000000u64) == 0x7f000000u64)", "(@HI@ == 0u64 && @LO@ == 1u64) || (@HI@ == 0u64 && (@LO@ >> 32u64) == 0x0000ffffu64 && ((@LO@ & 0xffffffffu64) & 0xff000000u64) == 0x7f000000u64)"),
+                "IsPrivate": ("(((@B@ & 0xff000000u64) == 0x0a000000u64) || ((@B@ & 0xfff00000u64) == 0xac100000u64) || ((@B@ & 0xffff0000u64) == 0xc0a80000u64))", "(@HI@ == 0u64 && (@LO@ >> 32u64) == 0x0000ffffu64 && ((((@LO@ & 0xffffffffu64) & 0xff000000u64) == 0x0a000000u64) || (((@LO@ & 0xffffffffu64) & 0xfff00000u64) == 0xac100000u64) || (((@LO@ & 0xffffffffu64) & 0xffff0000u64) == 0xc0a80000u64))) || ((((@HI@ >> 56u64) & 0xfeu64) == 0xfcu64))"),
+                "IsLinkLocalUnicast": ("((@B@ & 0xffff0000u64) == 0xa9fe0000u64)", "((@HI@ >> 48u64) & 0xffc0u64) == 0xfe80u64"),
+                "IsLinkLocalMulticast": ("((@B@ & 0xffffff00u64) == 0xe0000000u64)", "(@HI@ >> 56u64) == 0xffu64 && ((@HI@ >> 48u64) & 0x0fu64) == 0x02u64"),
+                "IsUnspecified": ("(@B@ == 0u64)", "(@HI@ == 0u64 && @LO@ == 0u64) || (@HI@ == 0u64 && (@LO@ >> 32u64) == 0x0000ffffu64 && (@LO@ & 0xffffffffu64) == 0u64)"),
+                "IsMulticast": ("((@B@ & 0xf0000000u64) == 0xe0000000u64)", "((@HI@ >> 56u64) == 0xffu64) || (@HI@ == 0u64 && (@LO@ >> 32u64) == 0x0000ffffu64 && (((@LO@ & 0xffffffffu64) & 0xf0000000u64) == 0xe0000000u64))"),
+            }
+            e4, e6 = m[method]
+            return (
+                "(try { let go_ipm = std.sys.IpAddr.parse((" + var + ").clone())?; match go_ipm { "
+                "std.sys.IpAddr.V4(a) => " + e4.replace("@B@", "(a.bits().to_u64())") + ", "
+                "std.sys.IpAddr.V6(v) => " + e6.replace("@HI@", "v.hi").replace("@LO@", "v.lo") + " } } "
+                "catch { std.Malformed { .. } => false })",
+                "bool",
+            )
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and self.types.get(node.value.id) == "url":
             fields = {"Scheme": 0, "Host": 1, "Path": 2, "RawQuery": 3, "Fragment": 4}
             if node.attr in fields:
@@ -10901,6 +10953,10 @@ class PyTranslator:
                 if not sym:
                     raise UnsupportedDraft("unsupported comparison")
                 if isinstance(comparator, ast.Constant) and comparator.value is None:
+                    if prev_type == "ip":
+                        chunks.append(f"({prev_code} {sym} \"\")")
+                        prev_code, prev_type, prev_node = "true", "bool", comparator
+                        continue
                     if isinstance(prev_type, str) and (prev_type.startswith("list<") or prev_type.startswith("map<")):
                         sym = "==" if isinstance(op, ast.Eq) else "!="
                         chunks.append(f"({prev_code}.len() {sym} 0u64)")
@@ -11495,6 +11551,113 @@ class PyTranslator:
                     "(go_env_v, go_env_ok) })",
                     "tuple<str, bool>",
                 )
+            if name == "__go_format_float_shortest" and len(node.args) == 1 and not node.keywords:
+                xc, xt = self.expr(node.args[0])
+                if xt != "f64":
+                    raise UnsupportedDraft("FormatFloat needs f64")
+                fv = self.fresh("go_ffs")
+                return "({ let " + fv + ": str = \"\"; std.text.push_f64_shortest_compact(mut " + fv + ", " + xc + "); " + fv + " })", "str"
+            if name == "__go_format_float_fixed" and len(node.args) == 2 and not node.keywords:
+                xc, xt = self.expr(node.args[0])
+                nc_node = node.args[1]
+                if xt != "f64" or not (isinstance(nc_node, ast.Constant) and isinstance(nc_node.value, int) and 0 <= nc_node.value <= 18):
+                    raise UnsupportedDraft("FormatFloat fixed needs f64 and int precision")
+                return "std.text.fmt_f64_fixed_ties_even(" + xc + ", " + str(nc_node.value) + "u64)", "str"
+            if name == "__go_quote" and len(node.args) == 1 and not node.keywords:
+                sc, st = self.expr(node.args[0])
+                if st != "str":
+                    raise UnsupportedDraft("strconv.Quote needs str")
+                return "std.text.fmt_quoted(" + sc + ")", "str"
+            if name == "__go_parse_ip" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("net.ParseIP needs str")
+                return (
+                    "(try { let go_ip: std.sys.IpAddr = std.sys.IpAddr.parse((" + s_code + ").clone())?; std.sys.IpAddr.text(go_ip) } catch { std.Malformed { .. } => \"\" })",
+                    "ip",
+                )
+            if name == "__go_canonical_header_key" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("http.CanonicalHeaderKey needs str")
+                cv = self.fresh("go_ch")
+                return (
+                    "({ let " + cv + ": str = (" + s_code + ").clone(); "
+                    "if " + cv + ".len() == 0u64 { " + cv + " } else { "
+                    "let " + cv + "_parts: Vec<str> = Vec.new<str>(); "
+                    "for " + cv + "_part in " + cv + ".split(\"-\") { "
+                    "if " + cv + "_part.len() == 0u64 { " + cv + "_parts.push(\"\".clone()); } else { "
+                    "let " + cv + "_first: str = " + cv + "_part[0u64..1u64].clone().upper(); "
+                    "let " + cv + "_rest: str = " + cv + "_part[1u64.." + cv + "_part.len()].clone().lower(); "
+                    + cv + "_parts.push(\"${" + cv + "_first}${" + cv + "_rest}\"); } }; "
+                    "std.text.join(" + cv + "_parts, \"-\") } })",
+                    "str",
+                )
+            if name == "__go_net_join_host_port" and len(node.args) == 2 and not node.keywords:
+                a_code, a_type = self.expr(node.args[0])
+                b_code, b_type = self.expr(node.args[1])
+                if a_type != "str" or b_type != "str":
+                    raise UnsupportedDraft("net helper needs str args")
+                nv = self.fresh("go_np")
+                return (
+                    "({ let " + nv + "_h: str = (" + a_code + ").clone(); let " + nv + "_p: str = (" + b_code + ").clone(); "
+                    "if std.text.contains(" + nv + "_h, \":\") { \"[${" + nv + "_h}]:${" + nv + "_p}\" } else { \"${" + nv + "_h}:${" + nv + "_p}\" } })",
+                    "str",
+                )
+            if name == "__go_net_split_host_port" and len(node.args) == 1 and not node.keywords:
+                a_code, a_type = self.expr(node.args[0])
+                if a_type != "str":
+                    raise UnsupportedDraft("net.SplitHostPort needs str")
+                nv = self.fresh("go_np")
+                tpl = """({
+    let @S@: str = (@A@).clone()
+    let @N@: i64 = @S@.len().to_i64()
+    let @H@: str = ""
+    let @P@: str = ""
+    let @OK@: bool = false
+    if @N@ > 0i64 {
+        if @S@.byte(0u64).to_i64() == 91i64 {
+            let @C@: i64 = -1i64
+            let @I@: i64 = 1i64
+            while @I@ < @N@ {
+                if @S@.byte(@I@.to_u64()).to_i64() == 93i64 { @C@ = @I@; break }
+                @I@ = @I@ + 1i64
+            }
+            if @C@ >= 0i64 && @C@ + 1i64 < @N@ && @S@.byte((@C@ + 1i64).to_u64()).to_i64() == 58i64 {
+                @H@ = @S@[1u64..@C@.to_u64()].clone()
+                @P@ = @S@[(@C@ + 2i64).to_u64()..@N@.to_u64()].clone()
+                @OK@ = true
+            }
+        } else {
+            let @C@: i64 = -1i64
+            let @I@: i64 = 0i64
+            while @I@ < @N@ {
+                if @S@.byte(@I@.to_u64()).to_i64() == 58i64 { @C@ = @I@ }
+                @I@ = @I@ + 1i64
+            }
+            if @C@ >= 0i64 {
+                @H@ = @S@[0u64..@C@.to_u64()].clone()
+                @P@ = @S@[(@C@ + 1i64).to_u64()..@N@.to_u64()].clone()
+                @OK@ = true
+            }
+        }
+    }
+    (@H@, @P@, @OK@)
+})"""
+                code = tpl.replace("@A@", a_code).replace("@S@", nv + "_s").replace("@N@", nv + "_n").replace("@H@", nv + "_h").replace("@P@", nv + "_p").replace("@OK@", nv + "_ok").replace("@C@", nv + "_c").replace("@I@", nv + "_i")
+                return code, "tuple<str, str, bool>"
+            if name == "__go_url_values" and len(node.args) % 2 == 0 and not node.keywords:
+                vv = self.fresh("go_uv")
+                lines = ["({", "    let " + vv + ": Map<str, str> = Map.new<str, str>()"]
+                for i in range(0, len(node.args), 2):
+                    kc, kt = self.expr(node.args[i])
+                    vc, vt = self.expr(node.args[i + 1])
+                    if kt != "str" or vt != "str":
+                        raise UnsupportedDraft("url.Values entries need str")
+                    lines.append("    " + vv + ".insert((" + kc + ").clone(), (" + vc + ").clone())")
+                lines.append("    " + vv)
+                lines.append("})")
+                return "\n".join(lines), "urlvalues"
             if name == "__go_url_parse" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
@@ -12730,6 +12893,21 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported call")
 
     def append_text(self, stmt):
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and stmt.value.func.attr == "Set"
+            and isinstance(stmt.value.func.value, ast.Name)
+            and self.types.get(stmt.value.func.value.id) == "urlvalues"
+            and len(stmt.value.args) == 2
+            and not stmt.value.keywords
+        ):
+            kc, kt = self.expr(stmt.value.args[0])
+            vc, vt = self.expr(stmt.value.args[1])
+            if kt != "str" or vt != "str":
+                raise UnsupportedDraft("url.Values.Set needs str")
+            return stmt.value.func.value.id + ".insert((" + kc + ").clone(), (" + vc + ").clone())"
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id == "__go_for_init_while":
             init_lines = self.stmt_lines([stmt.value.go_init])
             return "\n".join(init_lines + [self.while_text(stmt.value.go_while)])
@@ -14875,6 +15053,28 @@ def tokenize_go(source):
     return tokens
 
 
+GO_HTTP_CONSTANTS = {
+    'MethodGet': 'GET', 'MethodHead': 'HEAD', 'MethodPost': 'POST', 'MethodPut': 'PUT',
+    'MethodPatch': 'PATCH', 'MethodDelete': 'DELETE', 'MethodConnect': 'CONNECT', 'MethodOptions': 'OPTIONS',
+    'MethodTrace': 'TRACE', 'StatusContinue': 100, 'StatusSwitchingProtocols': 101, 'StatusProcessing': 102,
+    'StatusEarlyHints': 103, 'StatusOK': 200, 'StatusCreated': 201, 'StatusAccepted': 202,
+    'StatusNonAuthoritativeInfo': 203, 'StatusNoContent': 204, 'StatusResetContent': 205, 'StatusPartialContent': 206,
+    'StatusMultiStatus': 207, 'StatusAlreadyReported': 208, 'StatusIMUsed': 226, 'StatusMultipleChoices': 300,
+    'StatusMovedPermanently': 301, 'StatusFound': 302, 'StatusSeeOther': 303, 'StatusNotModified': 304,
+    'StatusUseProxy': 305, 'StatusTemporaryRedirect': 307, 'StatusPermanentRedirect': 308, 'StatusBadRequest': 400,
+    'StatusUnauthorized': 401, 'StatusPaymentRequired': 402, 'StatusForbidden': 403, 'StatusNotFound': 404,
+    'StatusMethodNotAllowed': 405, 'StatusNotAcceptable': 406, 'StatusProxyAuthRequired': 407, 'StatusRequestTimeout': 408,
+    'StatusConflict': 409, 'StatusGone': 410, 'StatusLengthRequired': 411, 'StatusPreconditionFailed': 412,
+    'StatusRequestEntityTooLarge': 413, 'StatusRequestURITooLong': 414, 'StatusUnsupportedMediaType': 415, 'StatusRequestedRangeNotSatisfiable': 416,
+    'StatusExpectationFailed': 417, 'StatusTeapot': 418, 'StatusMisdirectedRequest': 421, 'StatusUnprocessableEntity': 422,
+    'StatusLocked': 423, 'StatusFailedDependency': 424, 'StatusTooEarly': 425, 'StatusUpgradeRequired': 426,
+    'StatusPreconditionRequired': 428, 'StatusTooManyRequests': 429, 'StatusRequestHeaderFieldsTooLarge': 431, 'StatusUnavailableForLegalReasons': 451,
+    'StatusInternalServerError': 500, 'StatusNotImplemented': 501, 'StatusBadGateway': 502, 'StatusServiceUnavailable': 503,
+    'StatusGatewayTimeout': 504, 'StatusHTTPVersionNotSupported': 505, 'StatusVariantAlsoNegotiates': 506, 'StatusInsufficientStorage': 507,
+    'StatusLoopDetected': 508, 'StatusNotExtended': 510, 'StatusNetworkAuthenticationRequired': 511,
+}
+
+
 class GoParser:
     def __init__(self, source, param_map):
         self.tokens = tokenize_go(source)
@@ -15952,6 +16152,18 @@ class GoParser:
                         return ast.Call(func=ast.Name(id="__go_format_int", ctx=ast.Load()), args=args, keywords=[])
                 if name == "ParseBool" and len(args) == 1:
                     return ast.Call(func=ast.Name(id="__go_parse_bool", ctx=ast.Load()), args=args, keywords=[])
+                if name == "FormatFloat" and len(args) == 4:
+                    fmt_arg, prec, bits = args[1], args[2], args[3]
+                    fmt_ok = isinstance(fmt_arg, ast.Constant) and fmt_arg.value in ("f", 102)
+                    bits_ok = isinstance(bits, ast.Constant) and bits.value == 64 and not isinstance(bits.value, bool)
+                    if fmt_ok and bits_ok:
+                        pv = signed_int_literal(prec)
+                        if pv == -1:
+                            return ast.Call(func=ast.Name(id="__go_format_float_shortest", ctx=ast.Load()), args=[args[0]], keywords=[])
+                        if pv is not None and 0 <= pv <= 18:
+                            return ast.Call(func=ast.Name(id="__go_format_float_fixed", ctx=ast.Load()), args=[args[0], ast.Constant(pv)], keywords=[])
+                if name == "Quote" and len(args) == 1:
+                    return ast.Call(func=ast.Name(id="__go_quote", ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported strconv.{name}")
             if tok == "strings" and self.peek()[1] == ".":
                 self.next()
@@ -16128,6 +16340,28 @@ class GoParser:
                 if len(cargs) != 2:
                     raise UnsupportedDraft("unsupported cmp.Compare arity")
                 return ast.Call(func=ast.Name(id="__go_compare", ctx=ast.Load()), args=cargs, keywords=[])
+            if tok == "http" and self.peek()[1] == ".":
+                self.next()
+                _, hname = self.next()
+                if hname in GO_HTTP_CONSTANTS:
+                    return ast.Constant(GO_HTTP_CONSTANTS[hname])
+                if hname == "CanonicalHeaderKey" and self.peek()[1] == "(":
+                    hargs = self.args()
+                    if len(hargs) != 1:
+                        raise UnsupportedDraft("unsupported http.CanonicalHeaderKey arity")
+                    return ast.Call(func=ast.Name(id="__go_canonical_header_key", ctx=ast.Load()), args=hargs, keywords=[])
+                raise UnsupportedDraft(f"unsupported http.{hname}")
+            if tok == "net" and self.peek()[1] == ".":
+                self.next()
+                _, nname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported net.{nname}")
+                nargs = self.args()
+                net_map = {"JoinHostPort": ("__go_net_join_host_port", 2), "SplitHostPort": ("__go_net_split_host_port", 1), "ParseIP": ("__go_parse_ip", 1)}
+                if nname not in net_map or len(nargs) != net_map[nname][1]:
+                    raise UnsupportedDraft(f"unsupported net.{nname}")
+                nname = net_map[nname][0]
+                return ast.Call(func=ast.Name(id=nname, ctx=ast.Load()), args=nargs, keywords=[])
             if tok == "os" and self.peek()[1] == ".":
                 self.next()
                 _, oname = self.next()
@@ -16143,6 +16377,37 @@ class GoParser:
             if tok == "url" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()
+                if uname == "Values":
+                    if self.peek()[1] != "{":
+                        raise UnsupportedDraft("unsupported url.Values")
+                    self.next()
+                    pairs = []
+                    while self.peek()[1] != "}":
+                        key = self.expression()
+                        if not self.accept(":"):
+                            raise UnsupportedDraft("unsupported url.Values entry")
+                        if self.peek()[1] == "{":
+                            self.next()
+                            vals = []
+                            while self.peek()[1] != "}":
+                                vals.append(self.expression())
+                                if self.accept(","):
+                                    continue
+                                break
+                            if not self.accept("}"):
+                                raise UnsupportedDraft("unsupported url.Values value")
+                            if len(vals) != 1:
+                                raise UnsupportedDraft("unsupported url.Values multiple values")
+                            val = vals[0]
+                        else:
+                            val = self.expression()
+                        pairs.extend([key, val])
+                        if self.accept(","):
+                            continue
+                        if self.peek()[1] != "}":
+                            raise UnsupportedDraft("unsupported url.Values entry")
+                    self.next()
+                    return ast.Call(func=ast.Name(id="__go_url_values", ctx=ast.Load()), args=pairs, keywords=[])
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported url.{uname}")
                 uargs = self.args()
