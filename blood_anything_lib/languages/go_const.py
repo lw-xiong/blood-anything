@@ -314,6 +314,7 @@ class GoConstEval:
                 raise ValueError("map key type")
             self.expect("op", "]")
             vkind, vname = self.next()
+            nested_map = False
             if vkind == "op" and vname == "[":
                 self.expect("op", "]")
                 ek, en = self.next()
@@ -322,6 +323,15 @@ class GoConstEval:
                 vname = "[]" + en
             elif vkind != "id":
                 raise ValueError("map value type")
+            elif vname == "map" and self.accept("op", "["):
+                ik, _iname = self.next()
+                if ik != "id":
+                    raise ValueError("map nested key type")
+                self.expect("op", "]")
+                ivk, _ivname = self.next()
+                if ivk != "id":
+                    raise ValueError("map nested value type")
+                nested_map = True
             self.expect("op", "{")
             out = {}
             while not self.accept("op", "}"):
@@ -329,7 +339,21 @@ class GoConstEval:
                 if not isinstance(key, str) and not (isinstance(key, int) and not isinstance(key, bool)):
                     raise ValueError("map key")
                 self.expect("op", ":")
-                value = self.add()
+                if nested_map and self.accept("op", "{"):
+                    inner = {}
+                    while not self.accept("op", "}"):
+                        ikey = self.atom()
+                        if not isinstance(ikey, str):
+                            raise ValueError("nested map key")
+                        self.expect("op", ":")
+                        inner[ikey] = self.add()
+                        if self.accept("op", ","):
+                            continue
+                        self.expect("op", "}")
+                        break
+                    value = inner
+                else:
+                    value = self.add()
                 out[key] = value
                 if self.accept("op", ","):
                     continue

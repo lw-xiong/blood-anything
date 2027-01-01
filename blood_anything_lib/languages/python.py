@@ -1124,6 +1124,22 @@ class PyTranslator:
                         lines.append(f"    {out}")
                         lines.append("})")
                         return "\n".join(lines), btype
+                if isinstance(node.value, ast.Name) and self.ret == "map<str, str>":
+                    raw_map = self.constants.get(node.value.id)
+                    if (isinstance(raw_map, dict) and raw_map
+                            and all(isinstance(row, dict) and all(isinstance(vv, str) for vv in row.values())
+                                    for row in raw_map.values())):
+                        key_code, key_type = self.expr(node.slice)
+                        if key_type != "str":
+                            raise UnsupportedDraft("map key must be str")
+                        mcode, _ = self.constant_code(raw_map)
+                        tmp = self.fresh("go_nm")
+                        return (
+                            f"({{ let {tmp} = {mcode}\n"
+                            f"    ({tmp}.get(({key_code}).clone()) ?? Map.new<str, str>()).clone()\n"
+                            f"}})",
+                            "map<str, str>",
+                        )
                 st = self.struct_table(node.value)
                 if st is not None:
                     key_code, key_type = self.expr(node.slice)
@@ -1224,6 +1240,8 @@ class PyTranslator:
                 zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
                 if zero is None:
                     raise UnsupportedDraft("unsupported map subscript type")
+                if inner.startswith("map<") and inner.endswith(">"):
+                    return f"({base_code}.get({key_code}) ?? Map.new<{blood_type(inner)}>()).clone()", inner
                 if inner == "str":
                     return f"({base_code}.get({key_code}) ?? {zero}).clone()", inner
                 return f"({base_code}.get({key_code}) ?? {zero})", inner
