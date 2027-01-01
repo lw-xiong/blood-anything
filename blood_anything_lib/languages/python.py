@@ -720,6 +720,33 @@ class PyTranslator:
                     code = f"{code}.clone()"
                 codes.append(code)
             return "[" + ", ".join(codes) + "]", f"list<{inner}>"
+        if isinstance(node, ast.Dict):
+            if not node.keys:
+                raise UnsupportedDraft("empty map literal type is unknown")
+            entries = []
+            inner = None
+            for key_node, val_node in zip(node.keys, node.values):
+                if key_node is None:
+                    raise UnsupportedDraft("dict unpacking is unsupported")
+                kc, kt = self.expr(key_node)
+                if kt != "str":
+                    raise UnsupportedDraft("map key must be str")
+                vc, vt = self.expr(val_node)
+                if vt not in ("i64", "f64", "bool", "str"):
+                    raise UnsupportedDraft("unsupported map value type in draft")
+                if inner is None:
+                    inner = vt
+                elif inner != vt:
+                    raise UnsupportedDraft("map value type mismatch")
+                kout = f"{kc}.clone()" if not isinstance(key_node, ast.Constant) else kc
+                vout = f"{vc}.clone()" if vt == "str" and not isinstance(val_node, ast.Constant) else vc
+                entries.append((kout, vout))
+            mp = self.fresh("go_dm")
+            body = [f"let {mp} = Map.new<str, {blood_type(inner)}>()"]
+            for kc, vc in entries:
+                body.append(f"{mp}.insert({kc}, {vc})")
+            body.append(mp)
+            return "({\n    " + "\n    ".join(body) + "\n})", f"map<str, {inner}>"
         if isinstance(node, ast.Tuple):
             if len(node.elts) < 2:
                 raise UnsupportedDraft("tuple literals need at least two elements")

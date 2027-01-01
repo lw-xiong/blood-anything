@@ -1863,6 +1863,9 @@ class GoParser:
             if tok == "utf8" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()
+                uconst = {"RuneError": 65533, "RuneSelf": 128, "MaxRune": 1114111}
+                if uname in uconst:
+                    return ast.Constant(value=uconst[uname])
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 uargs = self.args()
