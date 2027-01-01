@@ -11320,6 +11320,22 @@ class PyTranslator:
                 ok = "( " + " || ".join(f"{sv} == {blood_literal(x)}" for x in ["1", "t", "T", "TRUE", "true", "True"]) + " )"
                 bad = "( " + " || ".join(f"{sv} == {blood_literal(x)}" for x in ["0", "f", "F", "FALSE", "false", "False"]) + " )"
                 return f"({{ let {sv}: str = ({c}).clone(); if {bad} {{ (false, true) }} else if {ok} {{ (true, true) }} else {{ (false, false) }} }})", "tuple<bool, bool>"
+            if name in ("__go_unicode_is_letter", "__go_unicode_is_digit", "__go_unicode_is_space",
+                        "__go_unicode_to_upper", "__go_unicode_to_lower") and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "i64":
+                    raise UnsupportedDraft("unicode helper needs i64 codepoint")
+                rv, cv = self.fresh("go_uc_r"), self.fresh("go_uc_c")
+                base = f"({{ let {rv}: i64 = {c}; let {cv} = std.text.Char({rv}.to_u32()); "
+                if name == "__go_unicode_is_letter":
+                    return base + f"std.text.is_alphabetic({cv}) }})", "bool"
+                if name == "__go_unicode_is_space":
+                    return base + f"std.text.is_whitespace({cv}) }})", "bool"
+                if name == "__go_unicode_is_digit":
+                    return base + f"(std.text.is_alphanumeric({cv}) && !std.text.is_alphabetic({cv})) }})", "bool"
+                fn = "std.text.upper_char" if name == "__go_unicode_to_upper" else "std.text.lower_char"
+                uv = self.fresh("go_uc_u")
+                return base + f"let {uv} = {fn}({cv}); let {uv}_n: u32 = {uv}; {uv}_n.to_i64() }})", "i64"
             if name == "__go_utf8_runelen" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "i64":
@@ -12932,22 +12948,32 @@ class PyTranslator:
                 index_code, index_type = self.expr(stmt.targets[0].slice)
                 if index_type != "i64":
                     raise UnsupportedDraft("bytes index must be i64")
+                slice_node = stmt.targets[0].slice
+                if isinstance(slice_node, ast.Constant) and isinstance(slice_node.value, int) and not isinstance(slice_node.value, bool) and slice_node.value >= 0:
+                    index_code = f"{slice_node.value}u64"
+                else:
+                    index_code = f"{index_code}.to_u64()"
                 value_code, value_type = self.expr(stmt.value)
                 if value_type != "i64":
                     raise UnsupportedDraft("bytes item type mismatch")
-                return f"{name}[{index_code}.to_u64()] = ({value_code}).to_u8()"
+                return f"{name}[{index_code}] = ({value_code}).to_u8()"
             if isinstance(map_type, str) and map_type.startswith("list<") and map_type.endswith(">"):
                 inner = map_type[5:-1]
                 if inner in ("i64", "f64", "bool", "str"):
                     index_code, index_type = self.expr(stmt.targets[0].slice)
                     if index_type != "i64":
                         raise UnsupportedDraft("list index must be i64")
+                    slice_node = stmt.targets[0].slice
+                    if isinstance(slice_node, ast.Constant) and isinstance(slice_node.value, int) and not isinstance(slice_node.value, bool) and slice_node.value >= 0:
+                        index_code = f"{slice_node.value}u64"
+                    else:
+                        index_code = f"{index_code}.to_u64()"
                     value_code, value_type = self.expr(stmt.value)
                     if value_type != inner:
                         raise UnsupportedDraft("list item type mismatch")
                     if inner == "str" and not isinstance(stmt.value, ast.Constant):
                         value_code = f"{value_code}.clone()"
-                    return f"{name}[{index_code}.to_u64()] = {value_code}"
+                    return f"{name}[{index_code}] = {value_code}"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
             if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult, ast.Mod, ast.Div, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
@@ -14604,8 +14630,19 @@ def tokenize_go(source):
                     tokens.append(("op", ";"))
         elif kind == "rune":
             inner = text[1:-1]
-            if inner.startswith("\\") and len(inner) == 2 and inner[1] in "nrt\\'":
-                inner = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'"}[inner[1]]
+            if inner.startswith("\\"):
+                esc = inner[1:]
+                if len(esc) == 1 and esc in "nrt\\'\"abfv":
+                    inner = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "'": "'", "\"": "\"",
+                             "a": "\a", "b": "\b", "f": "\f", "v": "\v"}[esc]
+                elif esc.startswith("x") and len(esc) == 3:
+                    inner = chr(int(esc[1:], 16))
+                elif esc.startswith("u") and len(esc) == 5:
+                    inner = chr(int(esc[1:], 16))
+                elif esc.startswith("U") and len(esc) == 9:
+                    inner = chr(int(esc[1:], 16))
+                elif len(esc) == 3 and all(ch in "01234567" for ch in esc):
+                    inner = chr(int(esc, 8))
             if len(inner) != 1:
                 raise UnsupportedDraft("unsupported Go rune literal")
             tokens.append(("num", str(ord(inner))))
@@ -15827,6 +15864,18 @@ class GoParser:
                     if method == "Sum" and len(margs) == 1 and isinstance(margs[0], ast.Constant) and margs[0].value is None:
                         return ast.Call(func=ast.Name(id="__go_hash_sum", ctx=ast.Load()), args=[hasher_node, ast.Constant(value=kind)], keywords=[])
                     raise UnsupportedDraft(f"unsupported hash method {method}")
+            if tok == "unicode" and self.peek()[1] == ".":
+                self.next()
+                _, uname = self.next()
+                if self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported unicode.{uname}")
+                uargs = self.args()
+                umap = {"IsLetter": "__go_unicode_is_letter", "IsDigit": "__go_unicode_is_digit",
+                        "IsSpace": "__go_unicode_is_space", "ToUpper": "__go_unicode_to_upper",
+                        "ToLower": "__go_unicode_to_lower"}
+                if uname not in umap or len(uargs) != 1:
+                    raise UnsupportedDraft(f"unsupported unicode.{uname}")
+                return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
             if tok == "utf8" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()

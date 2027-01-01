@@ -8348,6 +8348,70 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:c", "app:n"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_unicode_helpers_rune_escapes_and_constant_index_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"strings\"\n"
+                "\t\"unicode\"\n"
+                ")\n"
+                "\n"
+                "func NormalizeStem(stem string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tpendingSep := false\n"
+                "\tfor _, r := range strings.ToLower(strings.TrimSpace(stem)) {\n"
+                "\t\tswitch {\n"
+                "\t\tcase unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.':\n"
+                "\t\t\tif pendingSep && b.Len() > 0 { b.WriteByte('-') }\n"
+                "\t\t\tpendingSep = false\n"
+                "\t\t\tb.WriteRune(r)\n"
+                "\t\tdefault:\n"
+                "\t\t\tpendingSep = true\n"
+                "\t\t}\n"
+                "\t}\n"
+                "\treturn strings.Trim(b.String(), \"-\")\n"
+                "}\n"
+                "\n"
+                "func TitleCase(s string) string {\n"
+                "\tlower := strings.ToLower(s)\n"
+                "\twords := strings.Fields(lower)\n"
+                "\tfor i, w := range words {\n"
+                "\t\tr := []rune(w)\n"
+                "\t\tr[0] = unicode.ToUpper(r[0])\n"
+                "\t\twords[i] = string(r)\n"
+                "\t}\n"
+                "\treturn strings.Join(words, \" \")\n"
+                "}\n"
+                "\n"
+                "func NormalizeSig(raw string) string {\n"
+                "\tvar b strings.Builder\n"
+                "\tb.Grow(len(raw))\n"
+                "\tfor _, r := range raw {\n"
+                "\t\tswitch r {\n"
+                "\t\tcase ' ', '\\t', '\\n', '\\r', '\\u200B', '\\u200C', '\\u200D', '\\u2060', '\\uFEFF':\n"
+                "\t\t\tcontinue\n"
+                "\t\tdefault:\n"
+                "\t\t\tb.WriteRune(r)\n"
+                "\t\t}\n"
+                "\t}\n"
+                "\treturn b.String()\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["app:normalize_sig", "app:normalize_stem", "app:title_case"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
