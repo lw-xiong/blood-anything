@@ -1548,9 +1548,19 @@ class GoParser:
                     self.expect(")")
                 else:
                     call_args = self.args()
-                if not call_args or not isinstance(call_args[0], ast.Constant) or not isinstance(call_args[0].value, str):
+                def fold_str(node):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        return node.value
+                    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+                        left = fold_str(node.left)
+                        right = fold_str(node.right)
+                        if isinstance(left, str) and isinstance(right, str):
+                            return left + right
+                    return None
+                fmt_text = fold_str(call_args[0]) if call_args else None
+                if fmt_text is None:
                     raise UnsupportedDraft("unsupported fmt.Sprintf format")
-                text = call_args[0].value
+                text = fmt_text
                 values = call_args[1:]
                 parts, current, index = [], "", 0
                 synthetic = lambda fn, args: ast.Call(func=ast.Name(id=fn, ctx=ast.Load()), args=args, keywords=[])

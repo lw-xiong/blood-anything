@@ -165,6 +165,49 @@ class PyTranslator:
             raise UnsupportedDraft("unsupported constant type")
         return build(raw)
 
+    def struct_table(self, node):
+        name = None
+        if isinstance(node, ast.Name):
+            name = node.id
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            q = f"{node.value.id}.{node.attr}"
+            if q in self.constants:
+                name = q
+        if name is None or name not in self.constants:
+            return None
+        val = self.constants[name]
+        if isinstance(val, dict) and val and all(isinstance(row, dict) for row in val.values()):
+            return name, val
+        return None
+
+    def row_field_code(self, table_name, field, key_code):
+        table = self.constants.get(table_name)
+        if not isinstance(table, dict):
+            raise UnsupportedDraft("unknown struct table")
+        fmap = {}
+        for k, row in table.items():
+            if isinstance(row, dict) and field in row and isinstance(row[field], (str, bool, int, float)):
+                fmap[k] = row[field]
+        if not fmap:
+            return ("false", "bool") if field not in ("",) else ('""', "str")
+        btype = type_name(fmap)
+        if btype == "map<str, bool>":
+            zero, rtype = "false", "bool"
+        elif btype == "map<str, str>":
+            zero, rtype = '""', "str"
+        elif btype == "map<str, i64>":
+            zero, rtype = "0i64", "i64"
+        elif btype == "map<str, f64>":
+            zero, rtype = "0.0", "f64"
+        else:
+            raise UnsupportedDraft(f"unsupported struct table field {field}")
+        mcode, _ = self.constant_code(fmap)
+        tmp = self.fresh("go_rf")
+        get = f"({tmp}.get(({key_code}).clone()) ?? {zero})"
+        if rtype == "str":
+            get += ".clone()"
+        return f"({{ let {tmp} = {mcode}\n    {get}\n}})", rtype
+
     def expr(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
             return "std.json.Value.Null", "json"
@@ -593,6 +636,15 @@ class PyTranslator:
             if node.id in self.constants:
                 return self.constant_code(self.constants[node.id])
             raise UnsupportedDraft(f"unknown name {node.id}")
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name):
+                rt = self.types.get(node.value.id)
+                if isinstance(rt, str) and rt.startswith("row:"):
+                    return self.row_field_code(rt[4:], node.attr, node.value.id)
+            if isinstance(node.value, ast.Subscript):
+                rv_code, rv_type = self.expr(node.value)
+                if isinstance(rv_type, str) and rv_type.startswith("row:"):
+                    return self.row_field_code(rv_type[4:], node.attr, rv_code)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             qualified = f"{node.value.id}.{node.attr}"
             if qualified in self.constants:
@@ -789,6 +841,12 @@ class PyTranslator:
             return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
             if not isinstance(node.slice, ast.Slice):
+                st = self.struct_table(node.value)
+                if st is not None:
+                    key_code, key_type = self.expr(node.slice)
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    return f"({key_code}).clone()", f"row:{st[0]}"
                 base_code, base_type = self.expr(node.value)
                 if base_type == "json":
                     key_code, key_type = self.expr(node.slice)
@@ -1256,7 +1314,16 @@ class PyTranslator:
                 tc, tt = self.expr(node.args[1])
                 if bt != "str" or tt != "str":
                     raise UnsupportedDraft("filepath.Rel needs str")
-                return f"std.path.relative({bc}, {tc})", "str"
+                ba_, bb_, ta_, tb_ = self.fresh("go_pr_b"), self.fresh("go_pr_c"), self.fresh("go_pr_t"), self.fresh("go_pr_u")
+                return (
+                    f"({{ let {ba_}: str = ({bc}).clone()\n"
+                    f"    let {ta_}: str = ({tc}).clone()\n"
+                    f"    let {bb_}: bool = std.path.is_abs_in(std.path.PathFlavor.Posix, {ba_})\n"
+                    f"    let {tb_}: bool = std.path.is_abs_in(std.path.PathFlavor.Posix, {ta_})\n"
+                    f"    if {bb_} == {tb_} {{ (std.path.relative_in(std.path.PathFlavor.Posix, {ba_}, {ta_}), true) }} else {{ ({ta_}, false) }}\n"
+                    f"}})",
+                    "tuple<str, bool>",
+                )
             if name == "__go_compare" and len(node.args) == 2 and not node.keywords:
                 ac, at = self.expr(node.args[0])
                 bc, bt = self.expr(node.args[1])
@@ -2407,6 +2474,21 @@ class PyTranslator:
                 ]
                 return "(" + "\n".join(lines) + ")", "list<str>"
             if name == "__go_index2" and len(node.args) == 2 and not node.keywords:
+                st = self.struct_table(node.args[0])
+                if st is not None:
+                    key_code, key_type = self.expr(node.args[1])
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    keys_map = {k: True for k in st[1]}
+                    mcode, _ = self.constant_code(keys_map)
+                    tmp, kk = self.fresh("go_tb"), self.fresh("go_tk")
+                    return (
+                        f"({{ let {tmp} = {mcode}\n"
+                        f"    let {kk}: str = ({key_code}).clone()\n"
+                        f"    if {tmp}.contains({kk}) {{ ({kk}.clone(), true) }} else {{ (\"\", false) }}\n"
+                        f"}})",
+                        f"tuple<row:{st[0]}, bool>",
+                    )
                 base_code, base_type = self.expr(node.args[0])
                 if base_type == "json":
                     key_code, key_type = self.expr(node.args[1])
@@ -3606,6 +3688,15 @@ class PyTranslator:
                 return f"{name} = {name} {sym} {code}"
             if left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
                 return f"{name} = {name} {sym} {code}"
+            if left_type == "f64" and btype == "i64" and isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
+                is_const = isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, int) and not isinstance(stmt.value.value, bool)
+                is_neg_const = (
+                    isinstance(stmt.value, ast.UnaryOp) and isinstance(stmt.value.op, ast.USub)
+                    and isinstance(stmt.value.operand, ast.Constant)
+                    and isinstance(stmt.value.operand.value, int) and not isinstance(stmt.value.operand.value, bool)
+                )
+                if is_const or is_neg_const:
+                    return f"{name} = {name} {sym} {self.as_f64(stmt.value, code)}"
             raise UnsupportedDraft("augmented assignment type mismatch")
         return None
 
@@ -3667,7 +3758,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time", "json") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time", "json") or (isinstance(part, str) and part.startswith(("list<", "map<", "row:"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:
@@ -3677,8 +3768,9 @@ class PyTranslator:
                     name = target.id
                     if name == "_":
                         continue
-                    need_clone = part == "str" or part == "bytes" or (isinstance(part, str) and part.startswith(("list<", "map<")))
+                    need_clone = part == "str" or part == "bytes" or (isinstance(part, str) and part.startswith(("list<", "map<", "row:")))
                     field = f"{tmp}.{index}.clone()" if need_clone else f"{tmp}.{index}"
+                    decl_type = "str" if part.startswith("row:") else blood_type(part)
                     if name in self.declared or name in self.types:
                         if self.types.get(name) != part:
                             raise UnsupportedDraft("multiple assignment type mismatch")
@@ -3686,7 +3778,7 @@ class PyTranslator:
                     else:
                         self.declared.add(name)
                         self.types[name] = part
-                        lines.append(f"let {name}: {blood_type(part)} = {field}")
+                        lines.append(f"let {name}: {decl_type} = {field}")
                 return lines
         return None
 

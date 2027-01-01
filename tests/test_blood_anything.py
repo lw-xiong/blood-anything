@@ -12883,3 +12883,30 @@ class GoConstTablesAndHexTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoStructTableAndHelperBatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_struct_map_fields_fmt_concat_rel_and_augassign_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module tablefieldsprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"fmt\"\n\t\"path/filepath\"\n\t\"strconv\"\n\t\"strings\"\n)\n\n"
+                "type ProviderConfig struct {\n\tNoAuth bool\n\tThinkingFormat string\n\tBindsConversations bool\n}\n\n"
+                "var KnownProviders = map[string]ProviderConfig{\n"
+                "\t\"openai\": {NoAuth: false, ThinkingFormat: \"openai\", BindsConversations: true},\n"
+                "\t\"local\": {NoAuth: true, ThinkingFormat: \"\", BindsConversations: false},\n"
+                "}\n\n"
+                "func IsNoAuth(provider string) bool { if cfg, ok := KnownProviders[provider]; ok { return cfg.NoAuth }; return false }\n"
+                "func Thinking(provider string) string { if cfg, ok := KnownProviders[provider]; ok { return cfg.ThinkingFormat }; return \"\" }\n"
+                "func Binds(provider string) bool { if cfg, ok := KnownProviders[provider]; ok { return cfg.BindsConversations }; return false }\n"
+                "func FormatXML(issuer, acs string) string { return fmt.Sprintf(\"<a>%s</a>\" + \"<b>%s</b>\", issuer, acs) }\n"
+                "func RelPath(a, b string) string { rel, err := filepath.Rel(a, b); if err != nil { return b }; return rel }\n"
+                "func ScaleReset(raw string) string { s := strings.TrimSpace(raw); if s == \"\" { return \"\" }; if f, err := strconv.ParseFloat(s, 64); err == nil { ms := f; if ms < 1e12 { ms *= 1000 }; return fmt.Sprintf(\"%.0f\", ms) }; return \"\" }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

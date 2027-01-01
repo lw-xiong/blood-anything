@@ -295,6 +295,38 @@ class GoConstEval:
                 break
             return out
         if kind == "op" and text == "{":
+            fielded = self.peek()[0] == "id" and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1] == ("op", ":")
+            if fielded:
+                out = {}
+                while True:
+                    if self.accept("op", "}"):
+                        break
+                    fk, fname = self.next()
+                    if fk != "id":
+                        raise ValueError("struct field name")
+                    self.expect("op", ":")
+                    start = self.i
+                    try:
+                        value = self.add()
+                        if fname not in out:
+                            out[fname] = value
+                    except Exception:
+                        self.i = start
+                        depth = 0
+                        while self.i < len(self.tokens):
+                            tk, tt = self.peek()
+                            if depth == 0 and tt in (",", "}"):
+                                break
+                            if tt in ("(", "[", "{"):
+                                depth += 1
+                            elif tt in (")", "]", "}"):
+                                depth -= 1
+                            self.next()
+                    if self.accept("op", ","):
+                        continue
+                    self.expect("op", "}")
+                    break
+                return out
             items = []
             while not self.accept("op", "}"):
                 items.append(self.add())
