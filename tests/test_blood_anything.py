@@ -11973,3 +11973,16 @@ class GoGroupedNamedReturnsTests(unittest.TestCase):
     def test_go_return_type_still_handles_unnamed_results(self):
         self.assertEqual(ba.go_return_blood_type("(string, bool)"), "tuple<str, bool>")
         self.assertEqual(ba.go_return_blood_type("[]byte"), "bytes")
+
+
+class GoEmbedPlaceholderTests(unittest.TestCase):
+    def test_go_recorder_satisfies_missing_embed_globs(self):
+        from blood_anything_lib.recorders.go import _satisfy_go_embeds
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "web").mkdir()
+            (project / "web" / "embed.go").write_text("//go:embed dist/*\nvar fs embed.FS\n")
+            _satisfy_go_embeds(project)
+            created = project / "web" / "dist" / "placeholder"
+            self.assertTrue(created.is_file())

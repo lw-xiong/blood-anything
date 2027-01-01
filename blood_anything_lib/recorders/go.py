@@ -168,6 +168,41 @@ def go_toolchain_version(go):
     return match.group(1) if match else "1.20"
 
 
+def _satisfy_go_embeds(workspace):
+    for go_file in workspace.rglob("*.go"):
+        try:
+            text = go_file.read_text(errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            match = re.match(r"\s*//go:embed\s+(.+?)\s*$", line)
+            if not match:
+                continue
+            for token in re.findall(r'"[^"]+"|\S+', match.group(1)):
+                pat = token.strip('"')
+                if pat.startswith("all:"):
+                    pat = pat[4:]
+                if not pat or pat.startswith("/"):
+                    continue
+                target_dir = go_file.parent
+                if any(ch in pat for ch in "*?["):
+                    probe = pat.replace("**", "placeholder").replace("*", "placeholder").replace("?", "x")
+                    for ch in "[]":
+                        probe = probe.replace(ch, "_")
+                    rel = probe
+                    probe_path = target_dir / rel
+                    if probe_path.exists():
+                        continue
+                    probe_path.parent.mkdir(parents=True, exist_ok=True)
+                    probe_path.write_text("")
+                else:
+                    probe_path = target_dir / pat
+                    if probe_path.exists():
+                        continue
+                    probe_path.parent.mkdir(parents=True, exist_ok=True)
+                    probe_path.write_text("")
+
+
 def record_go_units(project, extra, timeout=60, only=None, samples=True):
     go = shutil.which("go")
     if not go:
@@ -224,6 +259,7 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
         shutil.copytree(project, workspace, ignore=shutil.ignore_patterns(".git", "node_modules", ".venv", "venv", "__pycache__", ".blood-anything", "*.c", "*.cc", "*.cpp", "*.cxx", "*.m", "*.mm", "*.s", "*.swig", "*_test.go"), ignore_dangling_symlinks=True)
         for existing_test in workspace.rglob("*_test.go"):
             existing_test.unlink()
+        _satisfy_go_embeds(workspace)
         if not (workspace / "go.mod").exists():
             write_text(workspace / "go.mod", f"module bloodrec\n\ngo {go_toolchain_version(go)}\n")
         go_files_cache = {}
