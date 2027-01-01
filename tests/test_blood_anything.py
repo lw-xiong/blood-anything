@@ -13244,3 +13244,39 @@ func GitMiss(s string) bool { return !gitRe.MatchString("hello") }
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoHermesYamlAndBuildRegexTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_hermes_yaml_and_build_regex_helpers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxmiscprobe2\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+var modelBlockRe = regexp.MustCompile(`(?m)^model:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)`)
+var modelScalarRe = regexp.MustCompile(`(?m)^model:[ \t]*[^\r\n]*\r?\n?`)
+var delegationBlockRe = regexp.MustCompile(`(?m)^delegation:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)`)
+var ninjaRe = regexp.MustCompile(`^\[\d+/\d+\]\s+\S`)
+var ninjaNumsRe = regexp.MustCompile(`^\[(\d+)/(\d+)\]`)
+var cppWarnRe = regexp.MustCompile(`^(.+?):\d+:\d+:\s+warning:\s+(.+)$`)
+
+func ModelBlockHit(s string) bool { return modelBlockRe.MatchString("model:\n  name: x\na: b\n") }
+func ModelScalarHit(s string) bool { return modelScalarRe.MatchString("model: \"\"\n") }
+func ModelBlockGone(s string) bool { return modelBlockRe.ReplaceAllString("model:\n  name: x\na: b\n", "") == "a: b\n" }
+func ModelScalarGone(s string) bool { return modelScalarRe.ReplaceAllString("model: foo\nx: y", "") == "x: y" }
+func DelegationGone(s string) bool { return delegationBlockRe.ReplaceAllString("delegation:\n  model: x\nnext: y\n", "") == "next: y\n" }
+func NinjaHit(s string) bool { return ninjaRe.MatchString("[1/2] Building foo") }
+func NinjaMiss(s string) bool { return !ninjaRe.MatchString("foo") }
+func NinjaNums(s string) bool { m := ninjaNumsRe.FindStringSubmatch("[12/34] cc"); return m != nil && len(m) >= 3 && m[1] == "12" && m[2] == "34" }
+func CppWarnHit(s string) bool { return cppWarnRe.MatchString("a.cc:12:3: warning: unused variable") }
+func CppWarnParts(s string) bool { m := cppWarnRe.FindStringSubmatch("a.cc:12:3: warning: unused variable"); return m != nil && len(m) >= 3 && m[1] == "a.cc" && m[2] == "unused variable" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

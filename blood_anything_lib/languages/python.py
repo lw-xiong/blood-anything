@@ -217,6 +217,96 @@ def _rx_simple_class_match(pattern, ac, pfx):
     return None
 
 
+
+
+def _hermes_block_match_blood(key, ac, pfx):
+    s_, ok_, i_ = pfx + "_s", pfx + "_ok", pfx + "_i"
+    K = len(key)
+    return "\n".join([
+        f"({{ let {s_}: str = ({ac}).clone()",
+        f"    let {ok_}: bool = false",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} + {K + 1}i64 <= {s_}.len().to_i64() {{",
+        f"        if ({i_} == 0i64 || {s_}.byte(({i_} - 1i64).to_u64()).to_i64() == 10i64) && {s_}[{i_}.to_u64()..({i_} + {K}i64).to_u64()].clone() == \"{key}\" && {s_}.byte(({i_} + {K}i64).to_u64()).to_i64() == 58i64 {{",
+        f"            let {pfx}_j: i64 = {i_} + {K + 1}i64",
+        f"            while {pfx}_j < {s_}.len().to_i64() && ({s_}.byte({pfx}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_j.to_u64()).to_i64() == 9i64) {{ {pfx}_j = {pfx}_j + 1i64 }}",
+        f"            if {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 13i64 {{ {pfx}_j = {pfx}_j + 1i64 }}",
+        f"            if {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 10i64 {{ {ok_} = true; break }}",
+        f"        }}",
+        f"        {i_} = {i_} + 1i64",
+        f"    }}",
+        f"    {ok_}\n}})",
+    ])
+
+
+def _hermes_scalar_match_blood(key, ac, pfx):
+    s_, ok_, i_ = pfx + "_s", pfx + "_ok", pfx + "_i"
+    K = len(key)
+    return "\n".join([
+        f"({{ let {s_}: str = ({ac}).clone()",
+        f"    let {ok_}: bool = false",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} + {K + 1}i64 <= {s_}.len().to_i64() {{",
+        f"        if ({i_} == 0i64 || {s_}.byte(({i_} - 1i64).to_u64()).to_i64() == 10i64) && {s_}[{i_}.to_u64()..({i_} + {K}i64).to_u64()].clone() == \"{key}\" && {s_}.byte(({i_} + {K}i64).to_u64()).to_i64() == 58i64 {{ {ok_} = true; break }}",
+        f"        {i_} = {i_} + 1i64",
+        f"    }}",
+        f"    {ok_}\n}})",
+    ])
+
+
+def _hermes_block_replace_blood(key, sc, rc, pfx):
+    s_, r_, out_, i_, j_, K = pfx + "_s", pfx + "_r", pfx + "_o", pfx + "_i", pfx + "_j", len(key)
+    return "\n".join([
+        f"({{ let {s_}: str = ({sc}).clone()",
+        f"    let {r_}: str = ({rc}).clone()",
+        f"    let {out_} = std.bytes.Bytes.new()",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} < {s_}.len().to_i64() {{",
+        f"        let {pfx}_m: bool = false",
+        f"        if {i_} + {K + 2}i64 <= {s_}.len().to_i64() && ({i_} == 0i64 || {s_}.byte(({i_} - 1i64).to_u64()).to_i64() == 10i64) && {s_}[{i_}.to_u64()..({i_} + {K}i64).to_u64()].clone() == \"{key}\" && {s_}.byte(({i_} + {K}i64).to_u64()).to_i64() == 58i64 {{",
+        f"            let {j_}: i64 = {i_} + {K + 1}i64",
+        f"            while {j_} < {s_}.len().to_i64() && ({s_}.byte({j_}.to_u64()).to_i64() == 32i64 || {s_}.byte({j_}.to_u64()).to_i64() == 9i64) {{ {j_} = {j_} + 1i64 }}",
+        f"            let {pfx}_cr: bool = false",
+        f"            if {j_} < {s_}.len().to_i64() && {s_}.byte({j_}.to_u64()).to_i64() == 13i64 {{ {j_} = {j_} + 1i64; {pfx}_cr = true }}",
+        f"            if {j_} < {s_}.len().to_i64() && {s_}.byte({j_}.to_u64()).to_i64() == 10i64 {{",
+        f"                {j_} = {j_} + 1i64",
+        f"                while {j_} < {s_}.len().to_i64() {{",
+        f"                    let {pfx}_b: i64 = {s_}.byte({j_}.to_u64()).to_i64()",
+        f"                    if {pfx}_b == 32i64 || {pfx}_b == 9i64 {{ while {j_} < {s_}.len().to_i64() && {s_}.byte({j_}.to_u64()).to_i64() != 10i64 {{ {j_} = {j_} + 1i64 }}; if {j_} < {s_}.len().to_i64() {{ {j_} = {j_} + 1i64 }}; continue }}",
+        f"                    if {pfx}_b == 10i64 {{ {j_} = {j_} + 1i64; continue }}",
+        f"                    if {pfx}_b == 13i64 && {j_} + 1i64 < {s_}.len().to_i64() && {s_}.byte(({j_} + 1i64).to_u64()).to_i64() == 10i64 {{ {j_} = {j_} + 2i64; continue }}",
+        f"                    break",
+        f"                }}",
+        f"                {out_}.push_str({r_}.clone()); {i_} = {j_}; {pfx}_m = true",
+        f"            }}",
+        f"        }}",
+        f"        if !{pfx}_m {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+        f"    }}",
+        f"    ({out_}.to_str() ?? \"\")",
+        f"}})",
+    ])
+
+
+def _hermes_scalar_replace_blood(key, sc, rc, pfx):
+    s_, r_, out_, i_, j_, K = pfx + "_s", pfx + "_r", pfx + "_o", pfx + "_i", pfx + "_j", len(key)
+    return "\n".join([
+        f"({{ let {s_}: str = ({sc}).clone()",
+        f"    let {r_}: str = ({rc}).clone()",
+        f"    let {out_} = std.bytes.Bytes.new()",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} < {s_}.len().to_i64() {{",
+        f"        if {i_} + {K + 1}i64 <= {s_}.len().to_i64() && ({i_} == 0i64 || {s_}.byte(({i_} - 1i64).to_u64()).to_i64() == 10i64) && {s_}[{i_}.to_u64()..({i_} + {K}i64).to_u64()].clone() == \"{key}\" && {s_}.byte(({i_} + {K}i64).to_u64()).to_i64() == 58i64 {{",
+        f"            let {j_}: i64 = {i_}",
+        f"            while {j_} < {s_}.len().to_i64() && {s_}.byte({j_}.to_u64()).to_i64() != 10i64 {{ {j_} = {j_} + 1i64 }}",
+        f"            if {j_} < {s_}.len().to_i64() {{ {j_} = {j_} + 1i64 }}",
+        f"            {out_}.push_str({r_}.clone()); {i_} = {j_}",
+        f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+        f"    }}",
+        f"    ({out_}.to_str() ?? \"\")",
+        f"}})",
+    ])
+
+
 class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -1445,6 +1535,30 @@ class PyTranslator:
                 f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = {cond}; if !{pfx}_ok {{ let {pfx}_i: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && ({s_}.byte({pfx}_i.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_i.to_u64()).to_i64() == 9i64) {{ {pfx}_i = {pfx}_i + 1i64 }}; let {pfx}_n: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && {pfx}_n < 2i64 {{ let b: i64 = {s_}.byte({pfx}_i.to_u64()).to_i64(); if {set_cond} {{ {pfx}_n = {pfx}_n + 1i64; {pfx}_i = {pfx}_i + 1i64 }} else {{ break }} }}; if {pfx}_n >= 1i64 && {pfx}_n <= 2i64 && {pfx}_i < {s_}.len().to_i64() && ({s_}.byte({pfx}_i.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_i.to_u64()).to_i64() == 9i64) {{ {pfx}_i = {pfx}_i + 1i64; if {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() != 32i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() != 9i64 {{ {pfx}_ok = true }} }} }}; {pfx}_ok }})",
                 "bool",
             )
+        if pattern == r"(?m)^delegation:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)":
+            return _hermes_block_match_blood("delegation", ac, pfx), "bool"
+        if pattern == r"(?m)^model:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)":
+            return _hermes_block_match_blood("model", ac, pfx), "bool"
+        if pattern == r"(?m)^model:[ \t]*[^\r\n]*\r?\n?":
+            return _hermes_scalar_match_blood("model", ac, pfx), "bool"
+        if pattern == r"^\[\d+/\d+\]\s+\S":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; if {s_}.len() >= 5u64 && {s_}.byte(0u64).to_i64() == 91i64 {{ let {pfx}_i: i64 = 1i64; let {pfx}_d: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_d = {pfx}_d + 1i64; {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_d > 0i64 && {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() == 47i64 {{ {pfx}_i = {pfx}_i + 1i64; let {pfx}_d2: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_d2 = {pfx}_d2 + 1i64; {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_d2 > 0i64 && {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() == 93i64 {{ {pfx}_i = {pfx}_i + 1i64; if {pfx}_i < {s_}.len().to_i64() && ({s_}.byte({pfx}_i.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_i.to_u64()).to_i64() == 9i64) {{ {pfx}_i = {pfx}_i + 1i64; if {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() != 32i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() != 9i64 {{ {pfx}_ok = true }} }} }} }} }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"^(.+?):\d+:\d+:\s+warning:\s+(.+)$":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_c: i64 = 0i64; while {pfx}_c < {s_}.len().to_i64() {{ if {s_}.byte({pfx}_c.to_u64()).to_i64() == 58i64 && {pfx}_c > 0i64 {{ let {pfx}_j: i64 = {pfx}_c + 1i64; let {pfx}_d: i64 = 0i64; while {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_j.to_u64()).to_i64() <= 57i64 {{ {pfx}_d = {pfx}_d + 1i64; {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_d > 0i64 && {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 58i64 {{ {pfx}_j = {pfx}_j + 1i64; let {pfx}_d2: i64 = 0i64; while {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_j.to_u64()).to_i64() <= 57i64 {{ {pfx}_d2 = {pfx}_d2 + 1i64; {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_d2 > 0i64 && {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 58i64 {{ {pfx}_j = {pfx}_j + 1i64; while {pfx}_j < {s_}.len().to_i64() && ({s_}.byte({pfx}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_j.to_u64()).to_i64() == 9i64) {{ {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_j + 8i64 <= {s_}.len().to_i64() && {s_}[{pfx}_j.to_u64()..({pfx}_j + 8i64).to_u64()].clone() == \"warning:\" {{ {pfx}_j = {pfx}_j + 8i64; while {pfx}_j < {s_}.len().to_i64() && ({s_}.byte({pfx}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_j.to_u64()).to_i64() == 9i64) {{ {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_j < {s_}.len().to_i64() {{ {pfx}_ok = true; break }} }} }} }} }}; {pfx}_c = {pfx}_c + 1i64 }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r"^\[\d+/\d+\]\s+\S":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; if {s_}.len() >= 5u64 && {s_}.byte(0u64).to_i64() == 91i64 {{ let {pfx}_i: i64 = 1i64; let {pfx}_d: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_d = {pfx}_d + 1i64; {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_d > 0i64 && {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() == 47i64 {{ {pfx}_i = {pfx}_i + 1i64; let {pfx}_d2: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() <= 57i64 {{ {pfx}_d2 = {pfx}_d2 + 1i64; {pfx}_i = {pfx}_i + 1i64 }}; if {pfx}_d2 > 0i64 && {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() == 93i64 {{ {pfx}_i = {pfx}_i + 1i64; if {pfx}_i < {s_}.len().to_i64() && ({s_}.byte({pfx}_i.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_i.to_u64()).to_i64() == 9i64) {{ {pfx}_i = {pfx}_i + 1i64; if {pfx}_i < {s_}.len().to_i64() && {s_}.byte({pfx}_i.to_u64()).to_i64() != 32i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() != 9i64 && {s_}.byte({pfx}_i.to_u64()).to_i64() != 10i64 {{ {pfx}_ok = true }} }} }} }} }}; {pfx}_ok }})",
+                "bool",
+            )
         simple_matcher = _rx_simple_class_match(pattern, ac, pfx)
         if simple_matcher is not None:
             return simple_matcher, "bool"
@@ -1799,6 +1913,15 @@ class PyTranslator:
                 f"    ({out_}.to_str() ?? \"\")",
                 f"}})",
             ]), "str"
+        if pattern == r"(?m)^delegation:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)":
+            pfx = self.fresh("go_rr")
+            return _hermes_block_replace_blood("delegation", sc, rc, pfx), "str"
+        if pattern == r"(?m)^model:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)":
+            pfx = self.fresh("go_rr")
+            return _hermes_block_replace_blood("model", sc, rc, pfx), "str"
+        if pattern == r"(?m)^model:[ \t]*[^\r\n]*\r?\n?":
+            pfx = self.fresh("go_rr")
+            return _hermes_scalar_replace_blood("model", sc, rc, pfx), "str"
         raise UnsupportedDraft("unsupported regex replacement")
 
     def call(self, node):
@@ -2039,7 +2162,67 @@ class PyTranslator:
                     f"}})",
                 ]
                 return "\n".join(lines), "list<str>"
-            if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\*+?()[]{}|^$"):
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^\[(\d+)/(\d+)\]":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_nj")
+                s_, out = v+"_s", v+"_out"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {out}: Vec<str> = Vec.new<str>()",
+                    f"    if {s_}.len() >= 5u64 && {s_}.byte(0u64).to_i64() == 91i64 {{",
+                    f"        let {v}_i: i64 = 1i64; let {v}_a: i64 = 1i64",
+                    f"        while {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ {v}_i = {v}_i + 1i64 }}",
+                    f"        if {v}_i > {v}_a && {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() == 47i64 {{",
+                    f"            let {v}_g1: str = {s_}[{v}_a.to_u64()..{v}_i.to_u64()].clone()",
+                    f"            {v}_i = {v}_i + 1i64; let {v}_b: i64 = {v}_i",
+                    f"            while {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ {v}_i = {v}_i + 1i64 }}",
+                    f"            if {v}_i > {v}_b && {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() == 93i64 {{",
+                    f"                let {v}_g2: str = {s_}[{v}_b.to_u64()..{v}_i.to_u64()].clone()",
+                    f"                {out}.push({s_}[0u64..({v}_i + 1i64).to_u64()].clone()); {out}.push({v}_g1); {out}.push({v}_g2)",
+                    f"            }}",
+                    f"        }}",
+                    f"    }}",
+                    f"    {out}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^(.+?):\d+:\d+:\s+warning:\s+(.+)$":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_cw")
+                s_, out = v+"_s", v+"_out"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {out}: Vec<str> = Vec.new<str>()",
+                    f"    let {v}_c: i64 = 0i64",
+                    f"    while {v}_c < {s_}.len().to_i64() {{",
+                    f"        if {s_}.byte({v}_c.to_u64()).to_i64() == 58i64 && {v}_c > 0i64 {{",
+                    f"            let {v}_j: i64 = {v}_c + 1i64; let {v}_d: i64 = 0i64",
+                    f"            while {v}_j < {s_}.len().to_i64() && {s_}.byte({v}_j.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_j.to_u64()).to_i64() <= 57i64 {{ {v}_d = {v}_d + 1i64; {v}_j = {v}_j + 1i64 }}",
+                    f"            if {v}_d > 0i64 && {v}_j < {s_}.len().to_i64() && {s_}.byte({v}_j.to_u64()).to_i64() == 58i64 {{",
+                    f"                {v}_j = {v}_j + 1i64; let {v}_d2: i64 = 0i64",
+                    f"                while {v}_j < {s_}.len().to_i64() && {s_}.byte({v}_j.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_j.to_u64()).to_i64() <= 57i64 {{ {v}_d2 = {v}_d2 + 1i64; {v}_j = {v}_j + 1i64 }}",
+                    f"                if {v}_d2 > 0i64 && {v}_j < {s_}.len().to_i64() && {s_}.byte({v}_j.to_u64()).to_i64() == 58i64 {{",
+                    f"                    {v}_j = {v}_j + 1i64",
+                    f"                    while {v}_j < {s_}.len().to_i64() && ({s_}.byte({v}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_j.to_u64()).to_i64() == 9i64) {{ {v}_j = {v}_j + 1i64 }}",
+                    f"                    if {v}_j + 8i64 <= {s_}.len().to_i64() && {s_}[{v}_j.to_u64()..({v}_j + 8i64).to_u64()].clone() == \"warning:\" {{",
+                    f"                        {v}_j = {v}_j + 8i64",
+                    f"                        while {v}_j < {s_}.len().to_i64() && ({s_}.byte({v}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({v}_j.to_u64()).to_i64() == 9i64) {{ {v}_j = {v}_j + 1i64 }}",
+                    f"                        if {v}_j < {s_}.len().to_i64() {{ {out}.push({s_}.clone()); {out}.push({s_}[0u64..{v}_c.to_u64()].clone()); {out}.push({s_}[{v}_j.to_u64()..{s_}.len()].clone()); break }}",
+                    f"                    }}",
+                    f"                }}",
+                    f"            }}",
+                    f"        }}",
+                    f"        {v}_c = {v}_c + 1i64",
+                    f"    }}",
+                    f"    {out}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\\\*+?()[]{}|^$"):
                 ac, at = self.expr(node.args[0])
                 if at != "str":
                     raise UnsupportedDraft("regex find needs str")
