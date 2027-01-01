@@ -11298,13 +11298,23 @@ class PyTranslator:
                     body.append(f"{rv} = std.path.join_in(std.path.PathFlavor.Posix, {rv}, {c})")
                 body.append(rv)
                 return "({\n" + "\n".join(body) + "\n})", "str"
-            if name in ("__go_path_base", "__go_path_ext") and len(node.args) == 1 and not node.keywords:
+            if name == "__go_path_base" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
                     raise UnsupportedDraft("filepath helper needs str")
-                fn = "file_name_in" if name == "__go_path_base" else "extension_in"
-                fallback = "." if name == "__go_path_base" else ""
-                return f'try {{ std.path.{fn}(std.path.PathFlavor.Posix, {c})? }} catch {{ std.NotFound {{ .. }} => {blood_literal(fallback)} }}', "str"
+                return f'try {{ std.path.file_name_in(std.path.PathFlavor.Posix, {c})? }} catch {{ std.NotFound {{ .. }} => "." }}', "str"
+            if name == "__go_path_ext" and len(node.args) == 1 and not node.keywords:
+                c, t = self.expr(node.args[0])
+                if t != "str":
+                    raise UnsupportedDraft("filepath helper needs str")
+                pv, sv, dv, ev = self.fresh("go_pe_p"), self.fresh("go_pe_s"), self.fresh("go_pe_d"), self.fresh("go_pe_e")
+                return (
+                    f"({{ let {pv}: str = ({c}).clone(); "
+                    f"let {sv}: i64 = try {{ std.text.rfind({pv}, \"/\")?.to_i64() }} catch {{ std.NotFound {{ .. }} => -1i64 }}; "
+                    f"let {dv}: i64 = try {{ std.text.rfind({pv}, \".\")?.to_i64() }} catch {{ std.NotFound {{ .. }} => -1i64 }}; "
+                    f"if {dv} > {sv} {{ {pv}[{dv}.to_u64()..{pv}.len()].clone() }} else {{ {blood_literal('')} }} }})",
+                    "str",
+                )
             if name == "__go_path_dir" and len(node.args) == 1 and not node.keywords:
                 c, t = self.expr(node.args[0])
                 if t != "str":
@@ -15763,16 +15773,17 @@ class GoParser:
                 if uname not in umap or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
-            if tok == "filepath" and self.peek()[1] == ".":
+            if tok in ("filepath", "path") and self.peek()[1] == ".":
+                pkg_name = tok
                 self.next()
                 _, fname = self.next()
                 if self.peek()[1] != "(":
-                    raise UnsupportedDraft(f"unsupported filepath.{fname}")
+                    raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 fargs = self.args()
                 fmap = {"Join": "__go_path_join", "Base": "__go_path_base", "Dir": "__go_path_dir",
                         "Ext": "__go_path_ext", "Clean": "__go_path_clean"}
                 if fname not in fmap or (fname != "Join" and len(fargs) != 1):
-                    raise UnsupportedDraft(f"unsupported filepath.{fname}")
+                    raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
             if tok == "url" and self.peek()[1] == ".":
                 self.next()

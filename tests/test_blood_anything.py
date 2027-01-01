@@ -8244,6 +8244,41 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:descending_time_hex", "app:itoa"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_path_package_and_ext_edge_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"path\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func JailbreakFileStem(p string) string {\n"
+                "\tbase := path.Base(p)\n"
+                "\treturn strings.TrimSuffix(base, path.Ext(base))\n"
+                "}\n"
+                "\n"
+                "func IsCandidate(p string) bool {\n"
+                "\tbase := strings.ToLower(path.Base(p))\n"
+                "\tfor _, readme := range []string{\"readme.md\", \"readme.markdown\", \"readme.txt\"} {\n"
+                "\t\tif base == readme { return false }\n"
+                "\t}\n"
+                "\treturn strings.HasSuffix(base, \".json\")\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:is_candidate", "app:jailbreak_file_stem"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:is_candidate", "app:jailbreak_file_stem"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
