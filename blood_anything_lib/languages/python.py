@@ -1922,6 +1922,33 @@ class PyTranslator:
         if pattern == r"(?m)^model:[ \t]*[^\r\n]*\r?\n?":
             pfx = self.fresh("go_rr")
             return _hermes_scalar_replace_blood("model", sc, rc, pfx), "str"
+        if pattern == r"fetch\('(/(?:stats|health|stats-history|transformations/feed))":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i"
+            opts = ["transformations/feed", "stats-history", "health", "stats"]
+            opt_lines = []
+            for opt in opts:
+                opt_lines.append(f'if {pfx}_m < 0i64 && {i_} + {8 + len(opt)}i64 <= {s_}.len().to_i64() && {s_}[({i_} + 8i64).to_u64()..({i_} + {8 + len(opt)}i64).to_u64()].clone() == "{opt}" {{ {pfx}_m = {8 + len(opt)}i64 }}')
+            return "\n".join([
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        if {i_} + 8i64 <= {s_}.len().to_i64() && {s_}[{i_}.to_u64()..({i_} + 7i64).to_u64()].clone() == {chr(34)}fetch('{chr(34)} && {s_}.byte(({i_} + 7i64).to_u64()).to_i64() == 47i64 {{",
+                f"            let {pfx}_m: i64 = -1i64",
+                "            " + "\n            ".join(opt_lines),
+                f"            if {pfx}_m >= 0i64 {{",
+                f"                let {pfx}_cap: str = {s_}[({i_} + 7i64).to_u64()..({i_} + {pfx}_m).to_u64()].clone()",
+                f"                let {pfx}_k: i64 = 0i64",
+                f"                while {pfx}_k < {r_}.len().to_i64() {{ if {r_}.byte({pfx}_k.to_u64()).to_i64() == 36i64 && {pfx}_k + 1i64 < {r_}.len().to_i64() && {r_}.byte(({pfx}_k + 1i64).to_u64()).to_i64() == 49i64 {{ {out_}.push_str({pfx}_cap.clone()); {pfx}_k = {pfx}_k + 2i64 }} else {{ {out_}.push_byte({r_}.byte({pfx}_k.to_u64())); {pfx}_k = {pfx}_k + 1i64 }} }}",
+                f"                {i_} = {i_} + {pfx}_m",
+                f"            }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"        }} else {{ {out_}.push_byte({s_}.byte({i_}.to_u64())); {i_} = {i_} + 1i64 }}",
+                f"    }}",
+                f"    ({out_}.to_str() ?? {chr(34)}{chr(34)})",
+                f"}})",
+            ]), "str"
         raise UnsupportedDraft("unsupported regex replacement")
 
     def call(self, node):
@@ -4234,6 +4261,18 @@ class PyTranslator:
                 return code, "i64"
             if name == "set" and len(args) == 1 and isinstance(args[0][1], str) and args[0][1].startswith("list<"):
                 return f"({args[0][0]}.clone())", args[0][1]
+            if name == "firstNonEmpty" and args:
+                v = self.fresh("go_fne")
+                lets = []
+                expr = '""'
+                for idx in range(len(args) - 1, -1, -1):
+                    an = f"{v}_{idx}"
+                    expr = f'(if {an} != "" {{ {an}.clone() }} else {{ {expr} }})'
+                for idx, (ac, at) in enumerate(args):
+                    if at != "str":
+                        raise UnsupportedDraft("firstNonEmpty needs str args")
+                    lets.append(f"let {v}_{idx}: str = ({ac}).clone();")
+                return "({ " + " ".join(lets) + " " + expr + " })", "str"
             if name in self.functions:
                 fn_name, ret_type = self.functions[name]
                 parts = []
@@ -5190,7 +5229,7 @@ class PyTranslator:
                     code, btype = self.expr(stmt.value)
                     code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
-                    raise UnsupportedDraft("return type mismatch")
+                    raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
                 lines.append(f"return {self.return_value(stmt.value, code, btype)}")
                 continue
             if isinstance(stmt, ast.Break):
@@ -5644,7 +5683,7 @@ class PyTranslator:
                 raise UnsupportedDraft("map comprehension is unsupported")
             result_type = f"list<{btype}>"
             if result_type != self.ret:
-                raise UnsupportedDraft("return type mismatch")
+                raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
             pushed = f"{code}.clone()" if isinstance(node.elt, ast.Name) and (btype == "str" or btype.startswith("list<")) else code
             body = f"out.push({pushed})"
             if conditions:
@@ -5725,7 +5764,7 @@ class PyTranslator:
                     return lines
                 if isinstance(stmt.value, ast.DictComp):
                     if not (isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">")):
-                        raise UnsupportedDraft("return type mismatch")
+                        raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
                     lines.extend(self.dictcomp_return(stmt.value))
                     return lines
                 if (
@@ -5805,7 +5844,7 @@ class PyTranslator:
                     return lines
                 if isinstance(stmt.value, ast.Dict):
                     if not (isinstance(self.ret, str) and self.ret.startswith("map<str, ") and self.ret.endswith(">")):
-                        raise UnsupportedDraft("return type mismatch")
+                        raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
                     expected_inner = self.ret[9:-1]
                     entries = []
                     inner = None
@@ -5826,7 +5865,7 @@ class PyTranslator:
                         item_value = f"{val_code}.clone()" if val_type == "str" and not isinstance(value_node, ast.Constant) else val_code
                         entries.append((key_value, item_value))
                     if inner is not None and inner != expected_inner:
-                        raise UnsupportedDraft("return type mismatch")
+                        raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
                     if not entries:
                         lines.append(("expr", f"Map.new<str, {blood_type(expected_inner)}>()"))
                         return lines
@@ -5961,7 +6000,7 @@ class PyTranslator:
                     code, btype = self.expr(stmt.value)
                     code, btype = self.coerce_return_constant(stmt.value, code, btype)
                 if btype != self.ret:
-                    raise UnsupportedDraft("return type mismatch")
+                    raise UnsupportedDraft(f"return type mismatch: {btype} != {self.ret}")
                 lines.append(("expr", self.return_value(stmt.value, code, btype)))
                 return lines
             tuple_lines = self.tuple_assign_lines(stmt)

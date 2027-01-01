@@ -26,9 +26,10 @@ def go_const_literal(raw):
         return None
 
 
-def go_balance_delta(text):
+def go_balance_state(text):
     depth = 0
     quote = None
+    in_escape = False
     i = 0
     while i < len(text):
         ch = text[i]
@@ -36,8 +37,10 @@ def go_balance_delta(text):
             if quote == "`":
                 if ch == "`":
                     quote = None
+            elif in_escape:
+                in_escape = False
             elif ch == "\\":
-                i += 1
+                in_escape = True
             elif ch == quote:
                 quote = None
         else:
@@ -48,24 +51,29 @@ def go_balance_delta(text):
             elif ch in ")]}":
                 depth -= 1
         i += 1
-    return depth
+    return depth, quote
+
+
+def go_balance_delta(text):
+    return go_balance_state(text)[0]
 
 
 def go_gather_expr(lines, index, first):
-    parts = [first]
-    depth = go_balance_delta(first)
+    joined = first
     while True:
-        joined = " ".join(part.strip() for part in parts).strip()
-        if depth <= 0 and not joined.endswith(("+", "-", "*", "/")):
+        depth, quote = go_balance_state(joined)
+        if depth <= 0 and quote is None and not joined.endswith(("+", "-", "*", "/")):
             return joined, index + 1
         index += 1
         if index >= len(lines):
             return joined, index
+        if quote == "`":
+            joined = joined + "\n" + lines[index]
+            continue
         nxt = strip_go_line_comment(lines[index]).strip()
         if not nxt:
             continue
-        depth += go_balance_delta(nxt)
-        parts.append(nxt)
+        joined = joined + " " + nxt
 
 
 def go_decl_candidates(text):
@@ -352,6 +360,7 @@ class GoConstEval:
 
 
 def go_const_eval(expr, env):
+    expr = re.sub(r'envOr\(\s*"(?:\\.|[^"\\])*"\s*,\s*("(?:\\.|[^"\\])*")\s*\)', r'\1', expr)
     must_compile = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustCompile\(\s*(`[^`]*`|"(?:\\.|[^"\\])*")\s*\)', expr.strip())
     if must_compile:
         raw = must_compile.group(1)

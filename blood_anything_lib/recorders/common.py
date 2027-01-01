@@ -202,6 +202,8 @@ def coerce_map_key(raw, key_type):
 
 
 def blood_type(btype):
+    if isinstance(btype, str) and btype.startswith("row:"):
+        return "str"
     if btype == "url":
         return "(str, str, str, str, str)"
     if btype == "ip":

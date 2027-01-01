@@ -13280,3 +13280,81 @@ func CppWarnParts(s string) bool { m := cppWarnRe.FindStringSubmatch("a.cc:12:3:
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoMultilineConstDashboardFirstNonEmptyTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_multiline_const_dashboard_rewrite_and_first_non_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxconstprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+const (
+	Ltxt = `line1
+line2`
+	Ftxt = `other
+lines`
+)
+
+var dashRe = regexp.MustCompile(`fetch\('(/(?:stats|health|stats-history|transformations/feed))`)
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func Prompt(level string) bool { if level == "lite" { return Ltxt == "line1\nline2" }; return Ftxt != "" }
+func Dash(s string) bool { return dashRe.ReplaceAllString("x fetch('/stats?y')", "fetch('/api/headroom/proxy$1") == "x fetch('/api/headroom/proxy/stats?y')" }
+func FirstNE(a string) bool { return firstNonEmpty(a, "b") == "b" }
+func FirstNEDefault(a string) bool { return firstNonEmpty("", "z") == "z" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoEnvOrStructTableTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_env_or_struct_table_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module envortableprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+type Cfg struct { ClientID string; ClientSecret string }
+
+func envOr(key, fallback string) string {
+	if key == "NEVER_SET_PROBE_KEY" {
+		return "bad"
+	}
+	return fallback
+}
+
+var Known = map[string]Cfg{
+	"probe": {
+		ClientID:     envOr("NEVER_SET_PROBE_ID", "id1"),
+		ClientSecret: envOr("NEVER_SET_PROBE_SECRET", "sec1"),
+	},
+}
+
+func ClientConfig() (string, string) {
+	cfg := Known["probe"]
+	return cfg.ClientID, cfg.ClientSecret
+}
+
+func ProbeValues(s string) bool { a, b := ClientConfig(); return a == "id1" && b == "sec1" }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
