@@ -12621,3 +12621,40 @@ class GoNamedResultTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoPointerAndMapAliasTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_pointer_locals_and_named_map_literal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module ptrmapprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"encoding/json\"\n\t\"strings\"\n)\n\n"
+                "type cookieJar map[string]string\n\n"
+                "func ParseJar(header string) cookieJar {\n"
+                "\tjar := cookieJar{}\n"
+                "\tfor _, part := range strings.Split(header, \";\") {\n"
+                "\t\teq := strings.IndexByte(part, '=')\n"
+                "\t\tif eq < 0 { continue }\n"
+                "\t\tname := strings.TrimSpace(part[:eq])\n"
+                "\t\tif name != \"\" { jar[name] = strings.TrimSpace(part[eq+1:]) }\n"
+                "\t}\n"
+                "\treturn jar\n"
+                "}\n\n"
+                "func Cached(raw string) int {\n"
+                "\tvar parsed struct {\n"
+                "\t\tTokens *float64 `json:\"tokens\"`\n"
+                "\t}\n"
+                "\tif json.Unmarshal([]byte(raw), &parsed) != nil { return 0 }\n"
+                "\tvar v *float64\n"
+                "\tif parsed.Tokens != nil { v = parsed.Tokens }\n"
+                "\tif v == nil { return 0 }\n"
+                "\treturn int(*v)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

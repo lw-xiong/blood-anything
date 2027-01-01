@@ -3,7 +3,7 @@ import ast
 import re
 from blood_anything_lib.gate.tests import (sanitize_ident)
 from blood_anything_lib.languages.c import (c_like_body_to_js, find_c_function)
-from blood_anything_lib.languages.go import (GoParser, find_go_function, go_project_struct_defs, go_project_func_aliases)
+from blood_anything_lib.languages.go import (GoParser, find_go_function, go_project_struct_defs, go_project_func_aliases, go_project_map_aliases)
 from blood_anything_lib.languages.go_packages import (go_module_lookups)
 from blood_anything_lib.languages.js import (JsParser, find_js_function)
 from blood_anything_lib.languages.python import (PyTranslator, UnsupportedDraft, find_py_function)
@@ -187,7 +187,7 @@ def draft_unit(project, info):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
         try:
-            parser = GoParser(body, param_map, go_project_struct_defs(project), go_project_func_aliases(project))
+            parser = GoParser(body, param_map, go_project_struct_defs(project), go_project_func_aliases(project), go_project_map_aliases(project))
             stmts = parser.program()
             template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
             template.body = stmts

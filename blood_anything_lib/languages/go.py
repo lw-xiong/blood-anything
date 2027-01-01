@@ -286,7 +286,7 @@ def go_project_func_aliases(project):
 
 
 class GoParser:
-    def __init__(self, source, param_map, struct_defs=None, func_aliases=None):
+    def __init__(self, source, param_map, struct_defs=None, func_aliases=None, named_maps=None):
         self.tokens = tokenize_go(source)
         self.i = 0
         self.param_map = param_map
@@ -296,8 +296,10 @@ class GoParser:
         self.closures = {}
         self.json_vars = {}
         self.json_list_vars = {}
+        self.ptr_vars = {}
         self.named_structs = dict(struct_defs or {})
         self.func_aliases = dict(func_aliases or {})
+        self.named_maps = dict(named_maps or {})
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -756,6 +758,15 @@ class GoParser:
                 return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=val) for nm, val in zip(names, init_exprs)]
             expr = init_exprs[0] if init_exprs else None
             compact_type = type_text.replace(" ", "")
+            ptr_kind = None
+            if expr is None and type_text.startswith("*"):
+                base = type_text[1:].strip()
+                ptr_kind = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
+                            "int": "i64", "int64": "i64", "int32": "i64", "uint32": "i64", "uint64": "i64"}.get(base)
+                if ptr_kind is not None:
+                    for nm in names:
+                        self.ptr_vars[self.param_map.get(nm, nm)] = ptr_kind
+                    expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
             if expr is None and struct_fields is not None:
                 self.json_vars[names[0]] = struct_fields
                 expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
@@ -968,6 +979,8 @@ class GoParser:
         if self.accept("*"):
             operand = self.unary()
             ptr_kind = getattr(operand, "_ptr_kind", None)
+            if ptr_kind is None and isinstance(operand, ast.Name):
+                ptr_kind = getattr(self, "ptr_vars", {}).get(operand.id)
             if ptr_kind is None:
                 raise UnsupportedDraft("unsupported Go expression")
             return ast.Call(func=ast.Name(id="__go_json_deref", ctx=ast.Load()),
@@ -2073,6 +2086,11 @@ class GoParser:
                 return ast.Call(func=ast.Name(id="__go_copy", ctx=ast.Load()), args=self.args(), keywords=[])
             if tok == "delete" and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id="__go_delete", ctx=ast.Load()), args=self.args(), keywords=[])
+            if tok in self.named_maps and self.peek()[1] == "{":
+                self.expect("{")
+                self.expect("}")
+                return ast.Call(func=ast.Name(id="__go_make_map", ctx=ast.Load()),
+                                args=[ast.Constant(value=self.named_maps[tok])], keywords=[])
             mapped_name = self.param_map.get(tok, tok)
             if mapped_name in self.replacers and self.peek()[1] == ".":
                 self.next()
@@ -2166,3 +2184,31 @@ class GoParser:
             self.expect(")")
             return self.postfix(expr)
         raise UnsupportedDraft("unsupported Go expression")
+
+
+_GO_MAP_ALIAS_CACHE = {}
+
+
+def go_project_map_aliases(project):
+    key = str(Path(project).resolve()) if "Path" in globals() else str(project)
+    cached = _GO_MAP_ALIAS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = {}
+    try:
+        paths = sorted(Path(project).rglob("*.go"))
+    except OSError:
+        paths = []
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        for match in re.finditer(r"(?m)^\s*type\s+([A-Za-z_]\w*)\s+(map\[[^\n{]+)", text):
+            btype = go_blood_type(match.group(2).strip())
+            if btype:
+                result[match.group(1)] = btype
+    _GO_MAP_ALIAS_CACHE[key] = result
+    return result
