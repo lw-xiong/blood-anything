@@ -260,14 +260,23 @@ class GoConstEval:
                 return True
             if text == "false":
                 return False
+            if self.peek() == ("op", "."):
+                parts = [text]
+                while self.accept("op", "."):
+                    k, member = self.next()
+                    if k != "id":
+                        raise ValueError("qualified name")
+                    parts.append(member)
+                qualified = ".".join(parts)
+                if qualified in self.env:
+                    return self.env[qualified]
+                if text == "http":
+                    from blood_anything_lib.languages.go import GO_HTTP_CONSTANTS
+                    if parts[-1] in GO_HTTP_CONSTANTS:
+                        return GO_HTTP_CONSTANTS[parts[-1]]
+                raise ValueError("unknown " + qualified)
             if text in self.env:
                 return self.env[text]
-            if text == "http" and self.accept("op", "."):
-                k, member = self.next()
-                if k == "id":
-                    from blood_anything_lib.languages.go import GO_HTTP_CONSTANTS
-                    if member in GO_HTTP_CONSTANTS:
-                        return GO_HTTP_CONSTANTS[member]
             raise ValueError("unknown " + text)
         if kind == "op" and text == "[":
             if self.accept("op", "]"):

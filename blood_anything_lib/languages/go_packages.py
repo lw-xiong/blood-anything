@@ -120,9 +120,12 @@ def go_package_index(project):
         go_name = match.group(1)
         functions.setdefault(rel_dir, {})[go_name] = (unit.get("blood_fn"), unit.get("return_type"))
     constants = {}
+    decls_by_dir = {}
+    imports_by_dir = {}
     for rel_dir in package_dirs:
         directory = project / rel_dir if rel_dir else project
         decls = []
+        imports = {}
         try:
             paths = sorted(directory.glob("*.go"))
         except OSError:
@@ -139,6 +142,9 @@ def go_package_index(project):
                     continue
                 source_cache[cache_key] = text
             decls.extend(go_decl_candidates(text))
+            imports.update(go_file_imports(project, path.relative_to(project).as_posix()))
+        decls_by_dir[rel_dir] = decls
+        imports_by_dir[rel_dir] = imports
         known = {}
         for _pass in range(6):
             changed = False
@@ -152,6 +158,29 @@ def go_package_index(project):
             if not changed:
                 break
         constants[rel_dir] = known
+    for _pass in range(4):
+        changed = False
+        for rel_dir, decls in decls_by_dir.items():
+            known = constants[rel_dir]
+            env = dict(known)
+            for alias, import_path in imports_by_dir.get(rel_dir, {}).items():
+                target = go_import_dir(module_path, import_path)
+                if target is None:
+                    continue
+                target_consts = constants.get(target, {})
+                for name, value in target_consts.items():
+                    if "." not in name:
+                        env[f"{alias}.{name}"] = value
+            for name, expr in decls:
+                if name in known:
+                    continue
+                value = go_const_eval(expr, env)
+                if value is not None:
+                    known[name] = value
+                    env[name] = value
+                    changed = True
+        if not changed:
+            break
     GO_PROJECT_INDEX[key] = (module_path, functions, constants)
     return GO_PROJECT_INDEX[key]
 

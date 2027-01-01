@@ -13942,3 +13942,20 @@ class GoNestedSliceMapConstTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoCrossPackageConstTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_cross_package_constant_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module example.com/crossprobe\n\ngo 1.22\n")
+            (project / "internal/providers").mkdir(parents=True)
+            (project / "internal/handlers").mkdir(parents=True)
+            (project / "internal/providers/providers.go").write_text('package providers\n\nvar CodexImagesMainModel = "gpt-6-sol"\n\nfunc Identity(s string) string { return s }\n')
+            (project / "internal/handlers/app.go").write_text('package handlers\n\nimport "example.com/crossprobe/internal/providers"\n\nvar codexImagesMainModel = providers.CodexImagesMainModel\n\nfunc ImageMainModel(s string) string { return codexImagesMainModel }\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
