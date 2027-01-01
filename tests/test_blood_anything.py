@@ -8135,6 +8135,74 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_fixed_arrays_byte_range_and_compound_bitwise(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"encoding/base64\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func IsPublicIPv4(s string) bool {\n"
+                "\tvar octets [4]int\n"
+                "\tfor i, part := range strings.Split(s, \".\") {\n"
+                "\t\tif i >= 4 { return false }\n"
+                "\t\tn := 0\n"
+                "\t\tif part == \"\" { return false }\n"
+                "\t\tfor _, c := range part {\n"
+                "\t\t\tif c < '0' || c > '9' { return false }\n"
+                "\t\t\tn = n*10 + int(c-'0')\n"
+                "\t\t}\n"
+                "\t\tif n > 255 { return false }\n"
+                "\t\toctets[i] = n\n"
+                "\t}\n"
+                "\tswitch {\n"
+                "\tcase octets[0] == 0, octets[0] == 10:\n"
+                "\t\treturn false\n"
+                "\tcase octets[0] == 127:\n"
+                "\t\treturn false\n"
+                "\tcase octets[0] == 169 && octets[1] == 254:\n"
+                "\t\treturn false\n"
+                "\tcase octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31:\n"
+                "\t\treturn false\n"
+                "\tcase octets[0] == 192 && octets[1] == 168:\n"
+                "\t\treturn false\n"
+                "\tcase octets[0] >= 224:\n"
+                "\t\treturn false\n"
+                "\t}\n"
+                "\treturn true\n"
+                "}\n"
+                "\n"
+                "func CursorChecksumAt(unixMinutes int64, machineID string) string {\n"
+                "\tts := uint64(unixMinutes)\n"
+                "\tbytes6 := []byte{\n"
+                "\t\tbyte(ts >> 40), byte(ts >> 32), byte(ts >> 24),\n"
+                "\t\tbyte(ts >> 16), byte(ts >> 8), byte(ts),\n"
+                "\t}\n"
+                "\tkey := 165\n"
+                "\tfor i, b := range bytes6 {\n"
+                "\t\tb = (b ^ byte(key)) + byte(i%256)\n"
+                "\t\tb &= 0xFF\n"
+                "\t\tbytes6[i] = b\n"
+                "\t\tkey = int(b)\n"
+                "\t}\n"
+                "\treturn base64.RawURLEncoding.EncodeToString(bytes6) + machineID\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:cursor_checksum_at", "app:is_public_i_pv4"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:cursor_checksum_at", "app:is_public_i_pv4"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:

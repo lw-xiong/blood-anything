@@ -462,6 +462,12 @@ def go_blood_type(gotype, named=None):
         if isinstance(inner, str) and (inner in ("i64", "f64", "str", "bool") or inner.startswith(("list<", "map<"))):
             return f"list<{inner}>"
         return None
+    array_match = re.fullmatch(r"\[(\d+)\](.+)", gotype)
+    if array_match:
+        inner = go_blood_type(array_match.group(2), named)
+        if isinstance(inner, str) and (inner in ("i64", "f64", "str", "bool") or inner.startswith(("list<", "map<"))):
+            return f"list<{inner}>"
+        return None
     if gotype.startswith("map[string]"):
         inner = go_blood_type(gotype[len("map[string]"):], named)
         if isinstance(inner, str) and (inner in ("i64", "f64", "str", "bool") or inner.startswith(("list<", "map<"))):
@@ -12872,7 +12878,7 @@ class PyTranslator:
                     return f"{name}[{index_code}.to_u64()] = {value_code}"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
-            if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult)):
+            if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
                 raise UnsupportedDraft("unsupported augmented assignment")
             code, btype = self.expr(stmt.value)
             left_type = self.types[name]
@@ -12904,7 +12910,12 @@ class PyTranslator:
                 else:
                     self.string_chunks(stmt.value, chunks)
                 return f"{name} = {blood_interp(chunks)}"
-            sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(stmt.op)]
+            sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.BitAnd: "&", ast.BitOr: "|",
+                   ast.BitXor: "^", ast.LShift: "<<", ast.RShift: ">>"}[type(stmt.op)]
+            if isinstance(stmt.op, (ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
+                if left_type != "i64" or btype != "i64":
+                    raise UnsupportedDraft("bitwise operands must be i64")
+                return f"{name} = {name} {sym} {code}"
             if left_type == btype and left_type in ("i64", "f64"):
                 return f"{name} = {name} {sym} {code}"
             if left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
@@ -13233,6 +13244,35 @@ class PyTranslator:
                         f"    let {pair_var}_ch: u32 = {pair_var}.1\n"
                         f"{index_decl}{rune_decl}"
                         f"{body}\n}}\n"
+                    )
+                if map_type == "bytes":
+                    index_name = stmt.target.elts[0].id
+                    byte_name = stmt.target.elts[1].id
+                    saved_types = dict(self.types)
+                    saved_declared = set(self.declared)
+                    try:
+                        if index_name != "_":
+                            self.types[index_name] = "i64"
+                            self.declared.add(index_name)
+                        if byte_name != "_":
+                            self.types[byte_name] = "i64"
+                            self.declared.add(byte_name)
+                        body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                    finally:
+                        self.types = saved_types
+                        self.declared = saved_declared
+                    loop_var = "go_bp_ix"
+                    while loop_var in self.types or loop_var in self.params:
+                        loop_var += "_"
+                    src_var = "go_bp_src"
+                    while src_var in self.types or src_var in self.params:
+                        src_var += "_"
+                    index_decl = "" if index_name == "_" else f"    let {index_name}: i64 = {loop_var}\n"
+                    byte_decl = "" if byte_name == "_" else f"    let {byte_name}: i64 = {src_var}[{loop_var}.to_u64()].to_i64()\n"
+                    return (
+                        f"let {src_var}: Vec<u8> = ({map_code}).clone()\n"
+                        f"for {loop_var} in 0..{src_var}.len().to_i64() {{\n"
+                        f"{index_decl}{byte_decl}{body}\n}}\n"
                     )
             return self.enumerate_for(stmt)
         if (
@@ -14868,8 +14908,13 @@ class GoParser:
                     btype = go_blood_type(type_text)
                     if not btype:
                         raise UnsupportedDraft("unsupported Go var type")
-                    synthetic = "__go_make_map" if btype.startswith("map<str, ") else "__go_make_vec"
-                    expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
+                    array_len = re.match(r"\[(\d+)\]", type_text)
+                    if array_len:
+                        expr = ast.Call(func=ast.Name(id="__go_make_vec_len", ctx=ast.Load()),
+                                        args=[ast.Constant(value=btype), ast.Constant(value=int(array_len.group(1)))], keywords=[])
+                    else:
+                        synthetic = "__go_make_map" if btype.startswith("map<str, ") else "__go_make_vec"
+                        expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
                 else:
                     raise UnsupportedDraft("unsupported Go var type")
             self.accept(";")
@@ -14933,6 +14978,13 @@ class GoParser:
                     expr = self.expression()
                     self.accept(";")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
+            if self.peek()[1] in ("&", "|", "^", "<<", ">>") and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1][1] == "=":
+                bit_ops = {"&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift}
+                token = self.next()[1]
+                self.next()
+                expr = self.expression()
+                self.accept(";")
+                return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=bit_ops[token](), value=expr)
             for token, op in (("++", ast.Add), ("--", ast.Sub)):
                 if self.accept(token):
                     self.accept(";")
