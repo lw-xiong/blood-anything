@@ -12658,3 +12658,30 @@ class GoPointerAndMapAliasTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoPointerSliceTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_pointer_slice_literal_and_deref(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module ptrslice\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"encoding/json\"\n\n"
+                "func FirstNonNil(raw string) int {\n"
+                "\tvar parsed struct {\n"
+                "\t\tA *float64 `json:\"a\"`\n"
+                "\t\tB *float64 `json:\"b\"`\n"
+                "\t}\n"
+                "\tif json.Unmarshal([]byte(raw), &parsed) != nil { return 0 }\n"
+                "\tfor _, candidate := range []*float64{parsed.A, parsed.B} {\n"
+                "\t\tif candidate != nil && *candidate >= 0 { return int(*candidate) }\n"
+                "\t}\n"
+                "\treturn 0\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

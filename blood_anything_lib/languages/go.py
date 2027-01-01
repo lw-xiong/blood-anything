@@ -406,9 +406,14 @@ class GoParser:
             if isinstance(iter_expr, ast.Name) and iter_expr.id in getattr(self, "json_list_vars", {}):
                 json_list_fields = self.json_list_vars[iter_expr.id]
                 self.json_vars[target] = json_list_fields
+            ptr_elem = getattr(iter_expr, "_ptr_elem", None)
+            if ptr_elem is not None:
+                self.ptr_vars[target] = ptr_elem
             body = self.block()
             if json_list_fields is not None:
                 self.json_vars.pop(target, None)
+            if ptr_elem is not None:
+                self.ptr_vars.pop(target, None)
             return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="__go_values", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
         if kind == "id" and first != "_":
             save = self.i
@@ -2136,7 +2141,14 @@ class GoParser:
                         self.skip_seps()
                         self.expect("}")
                         break
-                return ast.Call(func=ast.Name(id="__go_typed_list", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + elts, keywords=[])
+                node = ast.Call(func=ast.Name(id="__go_typed_list", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + elts, keywords=[])
+                if go_type.startswith("[]*"):
+                    base = go_type[3:].strip()
+                    pk = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
+                          "int": "i64", "int64": "i64", "int32": "i64", "uint32": "i64", "uint64": "i64"}.get(base)
+                    if pk is not None:
+                        node._ptr_elem = pk
+                return node
             size_parts = []
             depth = 0
             while True:

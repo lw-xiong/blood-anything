@@ -1020,7 +1020,10 @@ class PyTranslator:
                 return self.inline_closure_expr(node)
             if name == "__go_typed_list" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
                 go_type = node.args[0].value
-                btype = go_blood_type(go_type)
+                if go_type.startswith("[]*"):
+                    btype = "list<json>"
+                else:
+                    btype = go_blood_type(go_type)
                 if btype == "bytes":
                     if not node.args[1:]:
                         return "Vec.new<u8>()", "bytes"
