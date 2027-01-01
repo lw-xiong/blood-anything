@@ -1375,21 +1375,52 @@ class PyTranslator:
         saved_declared = set(self.declared)
         saved_ret = self.ret
         try:
-            lines = ["({"]
+            lines = ["({" ]
             for fresh, ptype, code in binds:
                 self.types[fresh] = ptype
                 self.declared.add(fresh)
                 lines.append(f"    let {fresh}: {blood_type(ptype)} = {code}")
             self.ret = ret_btype
+            ret_var = None
+            default_code = None
+            has_early = any(isinstance(sub, ast.Return) for st in body[:-1] for sub in ast.walk(st))
+            if has_early and body and isinstance(body[-1], ast.Return) and body[-1].value is not None:
+                ret_var = self.fresh("go_ret")
+                default_code, _ = self.expr(body[-1].value)
+                body = self.rewrite_closure_returns(body[:-1], ret_var)
+                self.declared.add(ret_var)
+                self.types[ret_var] = ret_btype
+                lines.append(f"    let {ret_var}: {blood_type(ret_btype)} = {default_code}")
             items = self.block(body)
             for _kind, text in items:
                 lines.extend("    " + line for line in text.splitlines())
+            if ret_var is not None:
+                lines.append(f"    {ret_var}")
             lines.append("})")
             return "\n".join(lines), ret_btype
         finally:
             self.types = saved_types
             self.declared = saved_declared
             self.ret = saved_ret
+
+    def rewrite_closure_returns(self, stmts, ret_var, in_loop=False):
+        out = []
+        for st in stmts:
+            if isinstance(st, ast.Return):
+                if not in_loop or st.value is None:
+                    raise UnsupportedDraft("unsupported closure early return")
+                out.append(ast.Assign(targets=[ast.Name(id=ret_var, ctx=ast.Store())], value=st.value))
+                out.append(ast.Break())
+                continue
+            if isinstance(st, (ast.For, ast.While)):
+                st.body = self.rewrite_closure_returns(st.body, ret_var, True)
+                if getattr(st, "orelse", None):
+                    st.orelse = self.rewrite_closure_returns(st.orelse, ret_var, in_loop)
+            elif isinstance(st, ast.If):
+                st.body = self.rewrite_closure_returns(st.body, ret_var, in_loop)
+                st.orelse = self.rewrite_closure_returns(st.orelse, ret_var, in_loop)
+            out.append(st)
+        return out
 
     def closure_void_lines(self, stmts):
         out = []

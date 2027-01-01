@@ -1411,6 +1411,7 @@ class GoParser:
             ret_text = self.raw_until({"{"})
         self.expect("{")
         try:
+            params_raw = re.sub(r"(?<!map)([A-Za-z_]\w*)(\[)", r"\1 \2", params_raw)
             params = parse_go_params(params_raw)
         except ValueError:
             params = []
