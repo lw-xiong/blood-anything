@@ -140,6 +140,59 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported constant type")
 
     def expr(self, node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_time_parse", "__go_time_unix_micro", "__go_time_unix_milli") and not node.keywords:
+            fname = node.func.id
+            if fname == "__go_time_parse":
+                if len(node.args) != 2 or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str):
+                    raise UnsupportedDraft("time.Parse needs a constant layout")
+                layout = node.args[0].value
+                value_code, value_type = self.expr(node.args[1])
+                if value_type != "str":
+                    raise UnsupportedDraft("time.Parse value must be str")
+                tmp = self.fresh("go_ts")
+                if layout in ("RFC3339", "RFC3339Nano"):
+                    call = f"std.time.parse_rfc3339(({value_code}).clone())"
+                    code = f"(try {{ let {tmp} = {call}?; ({tmp}.ns, true) }} catch {{ std.Malformed {{ .. }} => (0i64, false) }})"
+                elif layout == "2006-01-02":
+                    call = f"std.time.parse_date(({value_code}).clone())"
+                    code = f"(try {{ let {tmp} = {call}?; (std.time.days_from_civil({tmp}) * 86400000000000i64, true) }} catch {{ std.Malformed {{ .. }} => (0i64, false) }})"
+                else:
+                    raise UnsupportedDraft("unsupported Go time layout")
+                return code, "tuple<time, bool>"
+            if len(node.args) != 1:
+                raise UnsupportedDraft("time Unix helper needs one argument")
+            value_code, value_type = self.expr(node.args[0])
+            if value_type != "i64":
+                raise UnsupportedDraft("time Unix helper needs i64")
+            factor = "1000i64" if fname == "__go_time_unix_micro" else "1000000i64"
+            return f"(({value_code}) * {factor})", "time"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
+            method = node.func.attr
+            if method in ("UTC", "Format", "Truncate", "Sub", "Before", "After"):
+                base_code, base_type = self.expr(node.func.value)
+                if base_type == "time":
+                    if method == "UTC" and not node.args:
+                        return base_code, "time"
+                    if method == "Format" and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                        layout = node.args[0].value
+                        if layout == "RFC3339":
+                            return f"std.time.format_rfc3339(std.time.Timestamp {{ ns: ((({base_code}) / 1000000000i64) * 1000000000i64) }})", "str"
+                        if layout == "RFC3339Nano":
+                            return f"std.time.format_rfc3339(std.time.Timestamp {{ ns: {base_code} }})", "str"
+                        raise UnsupportedDraft("unsupported Go time format layout")
+                    if method == "Truncate" and len(node.args) == 1:
+                        dur_code, dur_type = self.expr(node.args[0])
+                        if dur_type != "i64":
+                            raise UnsupportedDraft("time.Truncate needs duration")
+                        return f"(({base_code}) - (({base_code}) % ({dur_code})))", "time"
+                    if method in ("Sub", "Before", "After") and len(node.args) == 1:
+                        other_code, other_type = self.expr(node.args[0])
+                        if other_type != "time":
+                            raise UnsupportedDraft("time comparison needs time")
+                        if method == "Sub":
+                            return f"(({base_code}) - ({other_code}))", "i64"
+                        sym = "<" if method == "Before" else ">"
+                        return f"(({base_code}) {sym} ({other_code}))", "bool"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "fileinfo" and not node.keywords and not node.args and node.func.attr in ("IsDir", "Size"):
             var = node.func.value.id
             return ("(" + var + ".0)" if node.func.attr == "IsDir" else "(" + var + ".1)", "bool" if node.func.attr == "IsDir" else "i64")
@@ -3018,7 +3071,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:

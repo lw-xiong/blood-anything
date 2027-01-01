@@ -12035,3 +12035,34 @@ class GoDeferredCleanupTests(unittest.TestCase):
             self.assertIn("(x * 2)", code)
             self.assertNotIn("Unlock", code)
             self.assertNotIn("cleanup", code)
+
+
+class GoTimeDraftTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_time_parse_format_truncate_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module timeprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"time\"\n\n"
+                "func ValidReactiveTime(v string) bool {\n"
+                "\tif v == \"\" { return false }\n"
+                "\t_, err := time.Parse(time.RFC3339Nano, v)\n"
+                "\treturn err == nil\n"
+                "}\n\n"
+                "func NormalizeResetKey(resetAt string) string {\n"
+                "\tt, err := time.Parse(time.RFC3339, resetAt)\n"
+                "\tif err != nil { return resetAt }\n"
+                "\treturn t.Truncate(time.Minute).UTC().Format(time.RFC3339)\n"
+                "}\n\n"
+                "func SpamTimestamp(micros int64) string {\n"
+                "\tif micros <= 0 { return \"\" }\n"
+                "\treturn time.UnixMicro(micros).UTC().Format(time.RFC3339)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

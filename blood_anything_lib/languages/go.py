@@ -1547,6 +1547,23 @@ class GoParser:
                 if uname not in url_map or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported url.{uname}")
                 return ast.Call(func=ast.Name(id=url_map[uname], ctx=ast.Load()), args=uargs, keywords=[])
+            if tok == "time" and self.peek()[1] == ".":
+                self.next()
+                _, tname = self.next()
+                time_constants = {
+                    "RFC3339": "RFC3339", "RFC3339Nano": "RFC3339Nano",
+                    "Nanosecond": 1, "Microsecond": 1000, "Millisecond": 1000000,
+                    "Second": 1000000000, "Minute": 60000000000, "Hour": 3600000000000,
+                }
+                if tname in time_constants and self.peek()[1] != "(":
+                    return ast.Constant(value=time_constants[tname])
+                if self.peek()[1] == "(":
+                    targs = self.args()
+                    time_calls = {"Parse": "__go_time_parse", "UnixMicro": "__go_time_unix_micro",
+                                  "UnixMilli": "__go_time_unix_milli"}
+                    if tname in time_calls:
+                        return ast.Call(func=ast.Name(id=time_calls[tname], ctx=ast.Load()), args=targs, keywords=[])
+                raise UnsupportedDraft(f"unsupported time.{tname}")
             if tok == "runtime" and self.peek()[1] == ".":
                 self.next()
                 _, rname = self.next()

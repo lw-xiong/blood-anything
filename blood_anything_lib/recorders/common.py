@@ -212,6 +212,8 @@ def blood_type(btype):
         return "(bool, i64)"
     if btype == "builder":
         return "std.bytes.Bytes"
+    if btype == "time":
+        return "i64"
     if btype == "bytes":
         return "Vec<u8>"
     if btype.startswith("list<") and btype.endswith(">"):
