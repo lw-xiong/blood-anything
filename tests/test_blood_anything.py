@@ -11994,3 +11994,18 @@ class GoNilCollectionResultsTests(unittest.TestCase):
         self.assertEqual(ba.normalize_go_result("map<str, str>", None), {})
         self.assertEqual(ba.normalize_go_result("tuple<list<str>, bool>", [None, True]), [[], True])
         self.assertIsNone(ba.normalize_go_result("str", None))
+
+
+class GoRecorderCallTimeoutTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_recorder_times_out_hung_call_without_blocking_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func Spin() int {\n\tfor {\n\t}\n}\n\n"
+                "func Double(x int64) int64 {\n\treturn x * 2\n}\n"
+            )
+            infos, reasons = ba.record_go_units(project, {}, timeout=60)
+            self.assertIn("app:double", infos, reasons)
+            self.assertIn("app:spin", reasons)

@@ -314,11 +314,21 @@ def record_go_units(project, extra, timeout=60, only=None, samples=True):
             if not entries:
                 continue
             out_path = Path(tmp) / "records.json"
-            test_lines = ["package " + package, "", "import (", '\t"encoding/json"', '\t"fmt"', '\t"os"', '\t"testing"', ")", "",
+            test_lines = ["package " + package, "", "import (", '\t"encoding/json"', '\t"fmt"', '\t"os"', '\t"testing"', '\t"time"', ")", "",
                           'type bloodRec struct {', '\tKey string `json:"key"`', '\tArgs []interface{} `json:"args"`', '\tResult interface{} `json:"result,omitempty"`', '\tError string `json:"error,omitempty"`', '\tOK bool `json:"ok"`', '}', 'var bloodRecs []bloodRec',
                           'func bloodCall(key string, args []interface{}, fn func() interface{}) {',
-                          '\tdefer func() { if r := recover(); r != nil { bloodRecs = append(bloodRecs, bloodRec{Key: key, Args: args, Error: fmt.Sprint(r)}) } }()',
-                          '\tres := fn()', '\tbloodRecs = append(bloodRecs, bloodRec{Key: key, Args: args, Result: res, OK: true})', '}',
+                          '\tdone := make(chan bloodRec, 1)',
+                          '\tgo func() {',
+                          '\t\tdefer func() { if r := recover(); r != nil { done <- bloodRec{Key: key, Args: args, Error: fmt.Sprint(r)} } }()',
+                          '\t\tres := fn()',
+                          '\t\tdone <- bloodRec{Key: key, Args: args, Result: res, OK: true}',
+                          '\t}()',
+                          '\tselect {',
+                          '\tcase rec := <-done:',
+                          '\t\tbloodRecs = append(bloodRecs, rec)',
+                          '\tcase <-time.After(2 * time.Second):',
+                          '\t}',
+                          '}',
                           'func TestBloodRecorder(t *testing.T) {']
             for unit, cases_list in entries:
                 params = args_map.get(unit["key"], [])
