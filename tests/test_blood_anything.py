@@ -11986,3 +11986,11 @@ class GoEmbedPlaceholderTests(unittest.TestCase):
             _satisfy_go_embeds(project)
             created = project / "web" / "dist" / "placeholder"
             self.assertTrue(created.is_file())
+
+
+class GoNilCollectionResultsTests(unittest.TestCase):
+    def test_go_nil_slices_and_maps_normalize_to_empty_collections(self):
+        self.assertEqual(ba.normalize_go_result("list<str>", None), [])
+        self.assertEqual(ba.normalize_go_result("map<str, str>", None), {})
+        self.assertEqual(ba.normalize_go_result("tuple<list<str>, bool>", [None, True]), [[], True])
+        self.assertIsNone(ba.normalize_go_result("str", None))

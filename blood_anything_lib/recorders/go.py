@@ -144,14 +144,22 @@ def normalize_go_result(btype, value):
         return value if isinstance(value, str) else None
     if btype == "bool":
         return value if isinstance(value, bool) else None
-    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">") and isinstance(value, list):
-        inner = btype[5:-1]
-        out = [normalize_go_result(inner, item) for item in value]
-        return out if all(item is not None for item in out) else None
-    if isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">") and isinstance(value, dict):
-        inner = btype[9:-1]
-        out = {key: normalize_go_result(inner, item) for key, item in value.items()}
-        return out if all(isinstance(key, str) and item is not None for key, item in out.items()) else None
+    if isinstance(btype, str) and btype.startswith("list<") and btype.endswith(">"):
+        if value is None:
+            return []
+        if isinstance(value, list):
+            inner = btype[5:-1]
+            out = [normalize_go_result(inner, item) for item in value]
+            return out if all(item is not None for item in out) else None
+        return None
+    if isinstance(btype, str) and btype.startswith("map<str, ") and btype.endswith(">"):
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            inner = btype[9:-1]
+            out = {key: normalize_go_result(inner, item) for key, item in value.items()}
+            return out if all(isinstance(key, str) and item is not None for key, item in out.items()) else None
+        return None
     parts = tuple_parts(btype)
     if parts is not None and isinstance(value, list) and len(value) == len(parts):
         out = [normalize_go_result(part, item) for part, item in zip(parts, value)]
