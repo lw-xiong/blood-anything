@@ -324,13 +324,22 @@ class GoConstEval:
             elif vkind != "id":
                 raise ValueError("map value type")
             elif vname == "map" and self.accept("op", "["):
-                ik, _iname = self.next()
-                if ik != "id":
-                    raise ValueError("map nested key type")
-                self.expect("op", "]")
-                ivk, _ivname = self.next()
-                if ivk != "id":
-                    raise ValueError("map nested value type")
+                depth = 1
+                while True:
+                    nk, nt = self.peek()
+                    if nt is None:
+                        raise ValueError("map nested type")
+                    if nt == "[":
+                        depth += 1
+                        self.next()
+                        continue
+                    if nt == "]":
+                        depth -= 1
+                        self.next()
+                        continue
+                    if nt == "{" and depth == 0:
+                        break
+                    self.next()
                 nested_map = True
             self.expect("op", "{")
             out = {}

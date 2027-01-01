@@ -150,7 +150,7 @@ def diff_file_effects(before, after):
 def tuple_parts(btype):
     if isinstance(btype, str) and btype.startswith("tuple<") and btype.endswith(">"):
         inner = btype[6:-1]
-        return inner.split(", ") if inner else []
+        return split_types(inner) if inner else []
     return None
 
 

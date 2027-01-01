@@ -3133,6 +3133,40 @@ class PyTranslator:
                 ]
                 return "(" + "\n".join(lines) + ")", "list<str>"
             if name == "__go_index2" and len(node.args) == 2 and not node.keywords:
+                if isinstance(node.args[0], ast.Name):
+                    raw_nested = self.constants.get(node.args[0].id)
+                    if (isinstance(raw_nested, dict) and raw_nested
+                            and all(isinstance(row, dict) for row in raw_nested.values())
+                            and any(any(isinstance(vv, (list, dict)) for vv in row.values())
+                                    for row in raw_nested.values())):
+                        vals = [vv for row in raw_nested.values() for vv in row.values()]
+                        sample = vals[0]
+                        if isinstance(sample, list):
+                            sub = "str" if sample and isinstance(sample[0], str) else "i64"
+                            inner_t = f"list<{sub}>"
+                        elif isinstance(sample, dict):
+                            sv = next(iter(sample.values()), "")
+                            inner_t = "map<str, str>" if isinstance(sv, str) else "map<str, i64>"
+                        else:
+                            raise UnsupportedDraft("unsupported nested map value")
+                        key_code, key_type = self.expr(node.args[1])
+                        if key_type != "str":
+                            raise UnsupportedDraft("map key must be str")
+                        mtype = f"map<str, {inner_t}>"
+                        if inner_t.startswith("map<") and inner_t.endswith(">"):
+                            zero_map = f"Map.new<{inner_t[4:-1]}>()"
+                        else:
+                            zero_map = f"Map.new<str, {blood_type(inner_t)}>()"
+                        mcode, _ = self.constant_code(raw_nested)
+                        tmp, kk = self.fresh("go_tb"), self.fresh("go_tk")
+                        return (
+                            f"({{ let {tmp} = {mcode}\n"
+                            f"    let {kk}: str = ({key_code}).clone()\n"
+                            f"    if {tmp}.contains({kk}.clone()) {{ (({tmp}.get({kk}.clone()) ?? {zero_map}).clone(), true) }}"
+                            f" else {{ ({zero_map}, false) }}\n"
+                            f"}})",
+                            f"tuple<{mtype}, bool>",
+                        )
                 st = self.struct_table(node.args[0])
                 if st is not None:
                     key_code, key_type = self.expr(node.args[1])

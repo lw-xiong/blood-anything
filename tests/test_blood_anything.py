@@ -13927,3 +13927,18 @@ class GoNestedMapConstTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNestedSliceMapConstTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_nested_map_slice_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module nestedmapslice\n\ngo 1.27\n")
+            go_src = 'package app\n\nimport "strings"\n\nvar modelStripLists = map[string]map[string][]string{\n\t"kiro": {\n\t\t"deepseek-3.2":     {"image", "audio"},\n\t\t"qwen3-coder-next": {"image", "audio"},\n\t},\n}\n\nfunc modelStrip(provider, model string) []string {\n\tlists, ok := modelStripLists[provider]\n\tif !ok {\n\t\treturn nil\n\t}\n\tbare := model\n\tif _, after, cut := strings.CutLast(model, "/"); cut {\n\t\tbare = after\n\t}\n\treturn lists[bare]\n}\n\nfunc ModelKiro(s string) []string { return modelStrip("kiro", "zai-org/deepseek-3.2") }\nfunc ModelUnknown(s string) []string { return modelStrip("other", "deepseek-3.2") }\nfunc ModelMissing(s string) []string { return modelStrip("kiro", "unknown") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
