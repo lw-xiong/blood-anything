@@ -97,13 +97,15 @@ def find_go_function(project, info):
                 depth -= 1
                 if depth == 0:
                     body = source[start + 1:i]
-                    decls = [name for name, type_text in go_named_result_decls(returns)
-                             if re.search(r"\b" + re.escape(name) + r"\b", body)]
+                    named = go_named_result_decls(returns)
+                    bare_return = bool(re.search(r"\breturn\s*(?:;|\n|\}|$)", body, re.M))
+                    decls = [name for name, type_text in named
+                             if bare_return or re.search(r"\b" + re.escape(name) + r"\b", body)]
                     if decls:
-                        prefix = "".join(f"var {name} {type_text};\n" for name, type_text in go_named_result_decls(returns)
+                        prefix = "".join(f"var {name} {type_text};\n" for name, type_text in named
                                          if name in decls)
                         body = prefix + body
-                    return params, body
+                    return params, body, [name for name, _ in named]
             i += 1
         raise UnsupportedDraft("unterminated Go function")
     raise UnsupportedDraft("Go function not found")
@@ -286,7 +288,7 @@ def go_project_func_aliases(project):
 
 
 class GoParser:
-    def __init__(self, source, param_map, struct_defs=None, func_aliases=None, named_maps=None):
+    def __init__(self, source, param_map, struct_defs=None, func_aliases=None, named_maps=None, named_results=None):
         self.tokens = tokenize_go(source)
         self.i = 0
         self.param_map = param_map
@@ -300,6 +302,7 @@ class GoParser:
         self.named_structs = dict(struct_defs or {})
         self.func_aliases = dict(func_aliases or {})
         self.named_maps = dict(named_maps or {})
+        self.named_results = list(named_results or [])
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -671,6 +674,10 @@ class GoParser:
         if self.accept("return"):
             if self.peek()[1] in (";", "}", None):
                 self.accept(";")
+                if self.named_results:
+                    values = [ast.Name(id=self.param_map.get(name, name), ctx=ast.Load())
+                              for name in self.named_results]
+                    return ast.Return(value=ast.Tuple(elts=values, ctx=ast.Load()))
                 return ast.Return(value=None)
             expr = self.expression()
             if self.peek()[1] == ",":

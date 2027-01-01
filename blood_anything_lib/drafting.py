@@ -180,14 +180,14 @@ def draft_unit(project, info):
         return code, None
     if backend in ("adapter", "go") and str(info.get("file", "")).endswith(".go"):
         try:
-            source_params, body = find_go_function(project, info)
+            source_params, body, named_results = find_go_function(project, info)
         except UnsupportedDraft as error:
             return None, error.reason
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
         try:
-            parser = GoParser(body, param_map, go_project_struct_defs(project), go_project_func_aliases(project), go_project_map_aliases(project))
+            parser = GoParser(body, param_map, go_project_struct_defs(project), go_project_func_aliases(project), go_project_map_aliases(project), named_results)
             stmts = parser.program()
             template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
             template.body = stmts

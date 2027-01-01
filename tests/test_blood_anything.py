@@ -13732,3 +13732,18 @@ class GoFloatMapLiteralTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNamedReturnTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_named_return_bare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module namedret\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "strings"\n\nfunc splitAutoclawCredential(cred string) (refreshToken, deviceID, appKey string) {\n\tparts := strings.SplitN(cred, "|", 3)\n\trefreshToken = strings.TrimSpace(parts[0])\n\tif len(parts) > 1 {\n\t\tdeviceID = strings.TrimSpace(parts[1])\n\t}\n\tif len(parts) > 2 {\n\t\tappKey = strings.TrimSpace(parts[2])\n\t}\n\treturn\n}\n\nfunc SplitEmpty(s string) string { a, b, c := splitAutoclawCredential(""); return a + ":" + b + ":" + c }\nfunc SplitOne(s string) string { a, b, c := splitAutoclawCredential(" tok "); return a + ":" + b + ":" + c }\nfunc SplitTwo(s string) string { a, b, c := splitAutoclawCredential(" tok | dev "); return a + ":" + b + ":" + c }\nfunc SplitThree(s string) string { a, b, c := splitAutoclawCredential(" tok | dev | key "); return a + ":" + b + ":" + c }\nfunc SplitFour(s string) string { a, b, c := splitAutoclawCredential(" tok | dev | key | extra "); return a + ":" + b + ":" + c }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
