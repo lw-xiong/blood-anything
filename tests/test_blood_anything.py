@@ -8412,6 +8412,75 @@ else:
             self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_url_parse_fields_methods_and_query(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "urlparse.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"net/url\"\n"
+                "\t\"path\"\n"
+                "\t\"strconv\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func Edge(raw string) bool {\n"
+                "\tu, err := url.Parse(strings.TrimSpace(raw))\n"
+                "\tif err != nil { return false }\n"
+                "\thost := strings.ToLower(u.Hostname())\n"
+                "\tif host == \"vercel.app\" || strings.HasSuffix(host, \".vercel.app\") { return true }\n"
+                "\treturn strings.HasSuffix(strings.ToLower(u.Path), \"/.netlify/functions/relay\")\n"
+                "}\n"
+                "\n"
+                "func IsValid(v string) bool {\n"
+                "\tparsed, err := url.Parse(v)\n"
+                "\tif err != nil || parsed.Host == \"\" { return false }\n"
+                "\treturn parsed.Scheme == \"http\" || parsed.Scheme == \"https\"\n"
+                "}\n"
+                "\n"
+                "func BaseName(rawURL string) string {\n"
+                "\tu, err := url.Parse(rawURL)\n"
+                "\tif err != nil { return \"prompt.md\" }\n"
+                "\tbase := path.Base(u.Path)\n"
+                "\tif base == \"\" || base == \".\" || base == \"/\" { return u.Hostname() }\n"
+                "\treturn base\n"
+                "}\n"
+                "\n"
+                "func PortOf(s string) int64 {\n"
+                "\tu, err := url.Parse(s)\n"
+                "\tif err != nil { return 0 }\n"
+                "\tp, err := strconv.Atoi(u.Port())\n"
+                "\tif err != nil { return 0 }\n"
+                "\treturn int64(p)\n"
+                "}\n"
+                "\n"
+                "func CleanAuthCode(code string) string {\n"
+                "\tif code == \"\" { return \"\" }\n"
+                "\tif u, err := url.Parse(code); err == nil && u.Query().Get(\"code\") != \"\" {\n"
+                "\t\treturn u.Query().Get(\"code\")\n"
+                "\t}\n"
+                "\treturn code\n"
+                "}\n"
+                "\n"
+                "func HasX(s string) bool {\n"
+                "\tu, err := url.Parse(s)\n"
+                "\tif err != nil { return false }\n"
+                "\treturn u.Query().Has(\"x\")\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            expected = ["urlparse:base_name", "urlparse:clean_auth_code", "urlparse:edge", "urlparse:has_x", "urlparse:is_valid", "urlparse:port_of"]
+            self.assertEqual(sorted(state["units"]), expected)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
