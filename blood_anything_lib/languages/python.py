@@ -1733,6 +1733,9 @@ class PyTranslator:
                     "let go_home: str = try { std.os.env(\"HOME\")? } catch { std.NotFound { .. } => \"\" }; (go_home, go_home_ok) })",
                     "tuple<str, bool>",
                 )
+            if name == "__go_time_local_string" and not node.args and not node.keywords:
+                self.needs.add("std.sys.Env")
+                return '(try { let go_tz_name: str = std.os.env("TZ")?; if go_tz_name == "" { "Local" } else { go_tz_name } } catch { std.NotFound { .. } => "Local" })', "str"
             if name in ("__go_getenv", "__go_lookup_env") and len(node.args) == 1 and not node.keywords:
                 key_code, key_type = self.expr(node.args[0])
                 if key_type != "str":

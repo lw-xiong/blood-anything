@@ -2122,6 +2122,12 @@ class GoParser:
                 }
                 if tname in time_constants and self.peek()[1] != "(":
                     return ast.Constant(value=time_constants[tname])
+                if tname == "Local" and self.peek()[1] == ".":
+                    self.next()
+                    _, lm = self.next()
+                    if lm == "String" and self.peek()[1] == "(":
+                        self.args()
+                        return ast.Call(func=ast.Name(id="__go_time_local_string", ctx=ast.Load()), args=[], keywords=[])
                 if self.peek()[1] == "(":
                     targs = self.args()
                     time_calls = {"Parse": "__go_time_parse", "ParseDuration": "__go_time_parse_duration",
