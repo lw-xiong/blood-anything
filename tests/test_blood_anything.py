@@ -13687,3 +13687,18 @@ func TzResult(s string) string { return zcodeTimezone() }
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoHttpParseTimeTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_http_parse_time_and_claude_reset_value(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module httptimeprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"net/http"\n\t"strconv"\n\t"strings"\n\t"time"\n)\n\nfunc parseClaudeResetValue(raw string, nowMs int64) int64 {\n\tvalue := strings.TrimSpace(raw)\n\tif value == "" {\n\t\treturn 0\n\t}\n\tif numeric, err := strconv.ParseFloat(value, 64); err == nil {\n\t\tif numeric < 1_000_000_000 {\n\t\t\treturn nowMs + int64(numeric*1000)\n\t\t}\n\t\treturn int64(numeric * 1000)\n\t}\n\tif t, err := http.ParseTime(value); err == nil {\n\t\treturn t.UnixMilli()\n\t}\n\tif t, err := time.Parse(time.RFC3339, value); err == nil {\n\t\treturn t.UnixMilli()\n\t}\n\treturn 0\n}\n\nfunc Rfc1123(s string) int64 { return parseClaudeResetValue("Sun, 06 Nov 1994 08:49:37 GMT", 0) }\nfunc Ansic(s string) int64 { return parseClaudeResetValue("Sun Nov  6 08:49:37 1994", 0) }\nfunc BadDate(s string) int64 { return parseClaudeResetValue("not a date", 0) }\nfunc Numeric(s string) int64 { return parseClaudeResetValue("123.5", 1000) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
