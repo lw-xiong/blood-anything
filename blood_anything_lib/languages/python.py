@@ -2436,6 +2436,15 @@ class PyTranslator:
             isinstance(stmt, ast.Expr)
             and isinstance(stmt.value, ast.Call)
             and isinstance(stmt.value.func, ast.Attribute)
+            and stmt.value.func.attr in ("Lock", "Unlock", "RLock", "RUnlock")
+            and not stmt.value.args
+            and not stmt.value.keywords
+        ):
+            return "let _ = 0i64"
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
             and stmt.value.func.attr == "Set"
             and isinstance(stmt.value.func.value, ast.Name)
             and self.types.get(stmt.value.func.value.id) == "urlvalues"

@@ -453,6 +453,21 @@ class GoParser:
         if self.accept("continue"):
             self.accept(";")
             return ast.Continue()
+        if self.accept("defer"):
+            depth = 0
+            while True:
+                kind, text = self.peek()
+                if text is None:
+                    break
+                if depth == 0 and text in (";", "}"):
+                    break
+                if text in ("(", "[", "{"):
+                    depth += 1
+                elif text in (")", "]", "}"):
+                    depth -= 1
+                self.next()
+            self.accept(";")
+            return ast.Pass()
         if self.accept("const"):
             if self.accept("("):
                 consts = []

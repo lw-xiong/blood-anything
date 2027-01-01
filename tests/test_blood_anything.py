@@ -12009,3 +12009,29 @@ class GoRecorderCallTimeoutTests(unittest.TestCase):
             infos, reasons = ba.record_go_units(project, {}, timeout=60)
             self.assertIn("app:double", infos, reasons)
             self.assertIn("app:spin", reasons)
+
+
+class GoDeferredCleanupTests(unittest.TestCase):
+    def test_go_draft_skips_defer_and_mutex_lock_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "a.go").write_text(
+                "package app\n\n"
+                "func Read(x int) int {\n"
+                "\tmu.Lock()\n"
+                "\tdefer mu.Unlock()\n"
+                "\tdefer cleanup(x)\n"
+                "\treturn x * 2\n"
+                "}\n"
+            )
+            info = {
+                "key": "app:read", "module": "app", "func": "read", "go_name": "Read",
+                "file": "a.go", "line": 3, "params": ["x"], "arg_types": ["i64"],
+                "return_type": "i64", "backend": "go", "blood_fn": "app_read",
+            }
+            code, error = ba.draft_unit(project, info)
+            self.assertIsNone(error)
+            self.assertIn("let _ = 0i64", code)
+            self.assertIn("(x * 2)", code)
+            self.assertNotIn("Unlock", code)
+            self.assertNotIn("cleanup", code)
