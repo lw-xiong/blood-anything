@@ -23,7 +23,7 @@ Blood Anything uses only the Python standard library. You need Python 3.10+ and 
 ## Run the checks
 
 ```sh
-python3 -m compileall -q blood_anything.py tests
+python3 -m compileall -q blood_anything.py blood_anything_lib tests
 python3 -m unittest discover -s tests -v
 python3 blood_anything.py selftest
 python3 blood_anything.py gate examples/demo

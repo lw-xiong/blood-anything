@@ -36,7 +36,9 @@ Blood Anything is a CLI that moves code into Blood, verified against the origina
 
 ## Layout
 
-- `blood_anything.py`: CLI and all backends (Python, JavaScript, TypeScript, generic adapter with Go/Rust/C drafts), draft translator, mutation, fuzz, coverage, bench, bridge, MCP.
+- `blood_anything.py`: thin CLI entry and compatibility facade re-exporting `blood_anything_lib`.
+- `blood_anything_lib/`: package implementation split into `languages/`, `recorders/`, `gate/`, `commands/`, plus `config.py`, `compiler.py`, `state.py`, `scan.py`, `drafting.py`, `cli.py`.
+- `scripts/build-standalone.py`: builds the single-file `.pyz` from the shim plus package.
 - `docs/how-it-works.md`: record, port, gate details and limits.
 - `docs/adapters.md`: adapter protocol for any language.
 - `docs/agents.md`: agent loop and failure reasons.
