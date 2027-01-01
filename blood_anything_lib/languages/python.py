@@ -330,6 +330,16 @@ class PyTranslator:
             if isinstance(row, dict) and field in row and isinstance(row[field], (str, bool, int, float)):
                 fmap[k] = row[field]
         if not fmap:
+            nested = {k: row[field] for k, row in table.items()
+                      if isinstance(row, dict) and isinstance(row.get(field), dict)}
+            if nested:
+                btype = type_name(nested)
+                if btype != "map<str, map<str, str>>":
+                    raise UnsupportedDraft(f"unsupported struct table field {field}")
+                mcode, _ = self.constant_code(nested)
+                tmp = self.fresh("go_rf")
+                get = f"({tmp}.get(({key_code}).clone()) ?? Map.new<str, str>())"
+                return f"({{ let {tmp} = {mcode}\n    ({get}).clone()\n}})", "map<str, str>"
             return ("false", "bool") if field not in ("",) else ('""', "str")
         btype = type_name(fmap)
         if btype == "map<str, bool>":
@@ -1022,7 +1032,7 @@ class PyTranslator:
         if isinstance(node, ast.Dict):
             explicit_map = getattr(node, "_go_map_type", None)
             if not node.keys and explicit_map:
-                return f"Map.new<{blood_type(explicit_map[9:-1])}>()", explicit_map
+                return f"Map.new<str, {blood_type(explicit_map[9:-1])}>()", explicit_map
             if not node.keys:
                 raise UnsupportedDraft("empty map literal type is unknown")
             entries = []

@@ -13762,3 +13762,18 @@ class GoCustomRowReturnTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRowMapFieldTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_row_map_field_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rowmap\n\ngo 1.22\n")
+            go_src = 'package app\n\ntype ProviderConfig struct {\n\tBaseURL       string\n\tStaticHeaders map[string]string\n}\n\nvar KnownProviders = map[string]ProviderConfig{\n\t"alpha": {BaseURL: "a", StaticHeaders: map[string]string{"X": "1", "Y": "2"}},\n\t"beta":  {BaseURL: "b"},\n}\n\nfunc builtinProviderHeaders(canonical string) map[string]string {\n\tcfg, ok := KnownProviders[canonical]\n\tif !ok {\n\t\treturn map[string]string{}\n\t}\n\tout := make(map[string]string, len(cfg.StaticHeaders))\n\tfor k, v := range cfg.StaticHeaders {\n\t\tout[k] = v\n\t}\n\treturn out\n}\n\nfunc catalogHeaders(apiKey string) map[string]string {\n\tstatic := KnownProviders["alpha"].StaticHeaders\n\theaders := make(map[string]string, len(static)+2)\n\tfor k, v := range static {\n\t\theaders[k] = v\n\t}\n\theaders["Accept"] = "application/json"\n\tif apiKey != "" {\n\t\theaders["Authorization"] = "Bearer " + apiKey\n\t}\n\treturn headers\n}\n\nfunc HeadersAlpha(s string) string { h := builtinProviderHeaders("alpha"); return h["X"] + h["Y"] }\nfunc HeadersBeta(s string) string { h := builtinProviderHeaders("beta"); return h["X"] }\nfunc HeadersMissing(s string) string { h := builtinProviderHeaders("nope"); return h["X"] }\nfunc CatalogKey(s string) string { h := catalogHeaders("k1"); return h["Accept"] + h["Authorization"] + h["X"] }\nfunc CatalogEmpty(s string) string { h := catalogHeaders(""); return h["Authorization"] + h["Y"] }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
