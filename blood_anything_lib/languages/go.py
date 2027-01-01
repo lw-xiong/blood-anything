@@ -1628,7 +1628,7 @@ class GoParser:
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported bytes.{bname}")
                 bargs = self.args()
-                bmap = {"Contains": "__go_bytes_contains", "HasPrefix": "__go_bytes_has_prefix", "HasSuffix": "__go_bytes_has_suffix", "Equal": "__go_bytes_equal"}
+                bmap = {"Contains": "__go_bytes_contains", "HasPrefix": "__go_bytes_has_prefix", "HasSuffix": "__go_bytes_has_suffix", "Equal": "__go_bytes_equal", "IndexByte": "__go_bytes_index_byte"}
                 if bname not in bmap or len(bargs) != 2:
                     raise UnsupportedDraft(f"unsupported bytes.{bname}")
                 return ast.Call(func=ast.Name(id=bmap[bname], ctx=ast.Load()), args=bargs, keywords=[])
@@ -1680,6 +1680,11 @@ class GoParser:
                     base_ok = isinstance(base, ast.Constant) and isinstance(base.value, int) and not isinstance(base.value, bool) and base.value == 10
                     bits_ok = isinstance(bits, ast.Constant) and isinstance(bits.value, int) and not isinstance(bits.value, bool) and bits.value in (0, 64)
                     if base_ok and bits_ok:
+                        return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
+                if name == "ParseUint" and len(args) == 3:
+                    base, bits = args[1], args[2]
+                    if (isinstance(base, ast.Constant) and base.value == 10 and isinstance(bits, ast.Constant)
+                            and bits.value in (0, 64) and not isinstance(bits.value, bool)):
                         return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "ParseFloat" and len(args) == 2:
                     bits = args[1]
@@ -1804,11 +1809,15 @@ class GoParser:
                     args = self.args()
                     if len(args) == 2:
                         return ast.Call(func=ast.Name(id="__go_slices_index", ctx=ast.Load()), args=args, keywords=[])
-                if name in ("Sort", "Clone") and self.peek()[1] == "(":
+                if name in ("Sort", "Clone", "Clip") and self.peek()[1] == "(":
                     args = self.args()
                     if len(args) == 1:
                         attr = "sort" if name == "Sort" else "copy"
                         return ast.Call(func=ast.Attribute(value=args[0], attr=attr, ctx=ast.Load()), args=[], keywords=[])
+                if name == "Sorted" and self.peek()[1] == "(":
+                    args = self.args()
+                    if len(args) == 1:
+                        return ast.Call(func=ast.Name(id="__go_sorted_list", ctx=ast.Load()), args=args, keywords=[])
                 raise UnsupportedDraft(f"unsupported slices.{name}")
             if tok == "sort" and self.peek()[1] == ".":
                 self.next()
@@ -1876,12 +1885,25 @@ class GoParser:
                 if fname not in fmap or (fname != "Join" and len(fargs) != 1 and fname != "Rel"):
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 return ast.Call(func=ast.Name(id=fmap[fname], ctx=ast.Load()), args=fargs, keywords=[])
+            if tok == "maps" and self.peek()[1] == ".":
+                self.next()
+                _, mname = self.next()
+                if mname in ("Keys", "Values") and self.peek()[1] == "(":
+                    margs = self.args()
+                    if len(margs) == 1:
+                        helper = "__go_map_keys" if mname == "Keys" else "__go_map_values"
+                        return ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=margs, keywords=[])
+                raise UnsupportedDraft(f"unsupported maps.{mname}")
             if tok == "lo" and self.peek()[1] == ".":
                 self.next()
                 _, lname = self.next()
-                if lname not in ("IndexOf", "Uniq") or self.peek()[1] != "(":
+                if lname not in ("IndexOf", "Uniq", "Contains") or self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported lo.{lname}")
                 largs = self.args()
+                if lname == "Contains":
+                    if len(largs) != 2:
+                        raise UnsupportedDraft("lo.Contains needs two arguments")
+                    return ast.Call(func=ast.Attribute(value=largs[0], attr="contains", ctx=ast.Load()), args=[largs[1]], keywords=[])
                 if lname == "IndexOf":
                     if len(largs) != 2:
                         raise UnsupportedDraft("lo.IndexOf needs two arguments")

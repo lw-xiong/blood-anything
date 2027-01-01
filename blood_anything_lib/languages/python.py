@@ -253,6 +253,16 @@ class PyTranslator:
                 f"{ok_var} }})"
             )
             return code, "bool"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_map_keys", "__go_map_values") and len(node.args) == 1 and not node.keywords:
+            mc, mt = self.expr(node.args[0])
+            if not (isinstance(mt, str) and mt.startswith("map<str, ") and mt.endswith(">")):
+                raise UnsupportedDraft("maps.Keys needs map")
+            if node.func.id == "__go_map_keys":
+                return f"({mc}).keys()", "list<str>"
+            inner = mt[9:-1]
+            if inner not in ("i64", "f64", "bool", "str"):
+                raise UnsupportedDraft("maps.Values unsupported value type")
+            return f"({mc}).values()", f"list<{inner}>"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_lo_index_of" and len(node.args) == 2 and not node.keywords:
             seq_code, seq_type = self.expr(node.args[0])
             val_code, val_type = self.expr(node.args[1])
@@ -1336,6 +1346,33 @@ class PyTranslator:
                 if name == "__go_bytes_equal":
                     return "(" + ac + " == " + bc + ")", "bool"
                 return "std.text.contains(" + ac + ", " + bc + ")", "bool"
+            if name == "__go_bytes_index_byte" and len(node.args) == 2 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                bc, bt = self.expr(node.args[1])
+                if at != "bytes" or bt not in ("i64", "u8"):
+                    raise UnsupportedDraft("bytes.IndexByte needs bytes and byte")
+                pfx = self.fresh("go_bib")
+                data, needle, ii, res = pfx+"_s", pfx+"_n", pfx+"_i", pfx+"_r"
+                return (
+                    f"({{ let {data} = ({ac}).clone()\n"
+                    f"    let {needle}: u8 = ({bc}).to_u8()\n"
+                    f"    let {res}: i64 = -1i64\n"
+                    f"    let {ii}: u64 = 0u64\n"
+                    f"    while {ii} < {data}.len() {{\n"
+                    f"        if {data}[{ii}] == {needle} {{ {res} = {ii}.to_i64(); break }}\n"
+                    f"        {ii} = {ii} + 1u64\n"
+                    f"    }}\n"
+                    f"    {res}\n"
+                    f"}})",
+                    "i64",
+                )
+            if name == "__go_sorted_list" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if not (isinstance(at, str) and at.startswith("list<") and at.endswith(">")) or at[5:-1] not in ("i64", "f64", "str"):
+                    raise UnsupportedDraft("slices.Sorted needs scalar list")
+                pfx = self.fresh("go_sl")
+                out = pfx+"_o"
+                return f"({{ let {out} = ({ac}).clone(); {out}.sort(); {out} }})", at
             if name == "__go_json_marshal" and len(node.args) == 1 and not node.keywords:
                 if isinstance(node.args[0], ast.Dict):
                     pairs = []
@@ -1364,6 +1401,24 @@ class PyTranslator:
                 vc, vt = self.expr(node.args[0])
                 if vt == "str":
                     return "(std.bytes.of_str(std.json.encode(" + vc + ")), true)", "tuple<bytes, bool>"
+                if vt in ("list<i64>", "list<f64>", "list<bool>", "list<str>"):
+                    jv = self.fresh("go_jm")
+                    parts, item = jv + "_parts", jv + "_it"
+                    enc = f"std.json.encode(({item}).clone())" if vt == "list<str>" else f"std.json.encode({item})"
+                    return (
+                        f"({{ let {parts}: Vec<str> = Vec.new<str>()\n"
+                        f"    {parts}.push(\"[\")\n"
+                        f"    let {jv}_first: bool = true\n"
+                        f"    for {item} in ({vc}).clone() {{\n"
+                        f"        if !{jv}_first {{ {parts}.push(\",\") }}\n"
+                        f"        {jv}_first = false\n"
+                        f"        {parts}.push({enc})\n"
+                        f"    }}\n"
+                        f"    {parts}.push(\"]\")\n"
+                        f"    (std.bytes.of_str(std.text.join({parts}, \"\")), true)\n"
+                        f"}})",
+                        "tuple<bytes, bool>",
+                    )
                 if isinstance(vt, str) and vt == "map<str, str>":
                     jv = self.fresh("go_jm")
                     qk = self.fresh("go_jk")
@@ -2610,6 +2665,13 @@ class PyTranslator:
                 code0 = args[0][0] if args[0][1] == "f64" else f"{args[0][0]}.to_f64()"
                 code1 = args[1][0] if args[1][1] == "f64" else f"{args[1][0]}.to_f64()"
                 return f"({code0}.atan2({code1}))", "f64"
+            if name in ("min", "max") and len(args) >= 2 and all(arg[1] in ("i64", "f64") for arg in args) and any(arg[1] == "f64" for arg in args):
+                op = "<" if name == "min" else ">"
+                codes = [arg[0] if arg[1] == "f64" else (f"({arg[0]}i64).to_f64()" if isinstance(arg[0], str) and __import__("re").fullmatch(r"-?\d+", arg[0]) else f"({arg[0]}).to_f64()") for arg in args]
+                expr = codes[0]
+                for code in codes[1:]:
+                    expr = f"(if {code} {op} {expr} {{ {code} }} else {{ {expr} }})"
+                return expr, "f64"
             if name in ("min", "max") and len(args) >= 2 and all(arg[1] == args[0][1] for arg in args) and args[0][1] in ("i64", "f64", "str"):
                 op = "<" if name == "min" else ">"
                 expr = args[0][0]
