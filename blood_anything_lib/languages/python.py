@@ -37,6 +37,181 @@ def signed_int_literal(node):
     return None
 
 
+
+def _rx_byte_cond(bs, var):
+    ranges = []
+    for b in sorted(bs):
+        if ranges and b == ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], b)
+        else:
+            ranges.append((b, b))
+    parts = []
+    for lo, hi in ranges:
+        if lo == hi:
+            parts.append(f"{var} == {lo}i64")
+        else:
+            parts.append(f"({var} >= {lo}i64 && {var} <= {hi}i64)")
+    return "(" + " || ".join(parts) + ")"
+
+
+def _rx_parse_class(body):
+    out = set()
+    i = 0
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body):
+            c = body[i + 1]
+            i += 2
+            if c == "d":
+                out.update(range(48, 58))
+            elif c == "s":
+                out.update((9, 10, 12, 13, 32))
+            elif c == "w":
+                out.update(range(48, 58)); out.update(range(65, 91)); out.update((95,)); out.update(range(97, 123))
+            elif c == "n":
+                out.add(10)
+            elif c == "r":
+                out.add(13)
+            elif c == "t":
+                out.add(9)
+            else:
+                out.add(ord(c))
+        elif i + 2 < len(body) and body[i + 1] == "-":
+            for b in range(ord(body[i]), ord(body[i + 2]) + 1):
+                out.add(b)
+            i += 3
+        else:
+            out.add(ord(body[i])); i += 1
+    return out
+
+
+def _rx_tokens(pattern):
+    if not pattern.startswith("^") or not pattern.endswith("$"):
+        return None
+    body = pattern[1:-1]
+    tokens = []
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch in "()|.*+?":
+            return None
+        if ch == "[":
+            j = body.find("]", i + 1)
+            if j < 0 or body[i + 1:i + 2] == "^":
+                return None
+            bs = _rx_parse_class(body[i + 1:j])
+            i = j + 1
+        elif ch == "\\" and i + 1 < len(body):
+            c = body[i + 1]
+            i += 2
+            if c == "d":
+                bs = set(range(48, 58))
+            elif c == "s":
+                bs = set((9, 10, 12, 13, 32))
+            elif c == "w":
+                bs = set(range(48, 58)) | set(range(65, 91)) | {95} | set(range(97, 123))
+            elif c == "n":
+                bs = {10}
+            elif c == "r":
+                bs = {13}
+            elif c == "t":
+                bs = {9}
+            else:
+                bs = {ord(c)}
+        else:
+            if ch == ".":
+                return None
+            bs = {ord(ch)}
+            i += 1
+        lo = hi = 1
+        if i < len(body):
+            q = body[i]
+            if q == "+":
+                lo, hi = 1, None; i += 1
+            elif q == "*":
+                lo, hi = 0, None; i += 1
+            elif q == "?":
+                lo, hi = 0, 1; i += 1
+            elif q == "{":
+                j = body.find("}", i)
+                if j < 0:
+                    return None
+                spec = body[i + 1:j]
+                if "," in spec:
+                    a, b = spec.split(",", 1)
+                    if not a.isdigit() or (b and not b.isdigit()):
+                        return None
+                    lo = int(a); hi = int(b) if b else None
+                else:
+                    if not spec.isdigit():
+                        return None
+                    lo = hi = int(spec)
+                i = j + 1
+        tokens.append((frozenset(bs), lo, hi))
+    return tokens
+
+
+def _rx_simple_class_match(pattern, ac, pfx):
+    toks = _rx_tokens(pattern)
+    if not toks:
+        return None
+    lines = [f"({{ let {pfx}_s: str = ({ac}).clone()"]
+    s_, b_, i_, ok_ = pfx + "_s", pfx + "_b", pfx + "_i", pfx + "_ok"
+    sets = [t[0] for t in toks]
+    if all(st == sets[0] for st in sets):
+        lo = sum(t[1] for t in toks)
+        hi = None if any(t[2] is None for t in toks) else sum(t[2] for t in toks)
+        cond = (f"{s_}.len() >= {lo}u64" if hi is None else f"{s_}.len() >= {lo}u64 && {s_}.len() <= {hi}u64")
+        lines.append(f"    let {ok_}: bool = {cond}")
+        lines.append(f"    let {i_}: i64 = 0i64")
+        lines.append(f"    while {ok_} && {i_} < {s_}.len().to_i64() {{")
+        lines.append(f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()")
+        lines.append(f"        if !{_rx_byte_cond(sets[0], b_)} {{ {ok_} = false }}")
+        lines.append(f"        {i_} = {i_} + 1i64")
+        lines.append("    }")
+        lines.append(f"    {ok_}\n}})")
+        return "\n".join(lines)
+    if len(toks) >= 2 and toks[0][1] == 1 and toks[0][2] == 1 and all(t[0] == toks[1][0] for t in toks[1:]):
+        rest = toks[1:]
+        lo = 1 + sum(t[1] for t in rest)
+        hi = None if any(t[2] is None for t in rest) else 1 + sum(t[2] for t in rest)
+        cond = (f"{s_}.len() >= {lo}u64" if hi is None else f"{s_}.len() >= {lo}u64 && {s_}.len() <= {hi}u64")
+        lines.append(f"    let {ok_}: bool = {cond}")
+        lines.append(f"    if {ok_} {{ let {pfx}_b0: i64 = {s_}.byte(0u64).to_i64(); if !{_rx_byte_cond(sets[0], pfx + '_b0')} {{ {ok_} = false }} }}")
+        lines.append(f"    let {i_}: i64 = 1i64")
+        lines.append(f"    while {ok_} && {i_} < {s_}.len().to_i64() {{")
+        lines.append(f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()")
+        lines.append(f"        if !{_rx_byte_cond(sets[1], b_)} {{ {ok_} = false }}")
+        lines.append(f"        {i_} = {i_} + 1i64")
+        lines.append("    }")
+        lines.append(f"    {ok_}\n}})")
+        return "\n".join(lines)
+    if len(toks) >= 2 and toks[0][1] == 0 and toks[0][2] == 1 and toks[0][0].isdisjoint(toks[1][0]) and all(t[0] == toks[1][0] for t in toks[1:]):
+        rest = toks[1:]
+        rlo = sum(t[1] for t in rest)
+        rhi = None if any(t[2] is None for t in rest) else sum(t[2] for t in rest)
+        lines.append(f"    let {ok_}: bool = {s_}.len() >= {rlo}u64")
+        lines.append(f"    let {i_}: i64 = 0i64")
+        lines.append(f"    let {pfx}_b0: i64 = -1i64")
+        lines.append(f"    if {ok_} && {s_}.len() > 0u64 {{ {pfx}_b0 = {s_}.byte(0u64).to_i64(); if {_rx_byte_cond(toks[0][0], pfx + '_b0')} {{ {i_} = 1i64 }} }}")
+        lines.append(f"    if {s_}.len().to_i64() - {i_} < {rlo}i64 {{ {ok_} = false }}")
+        if rhi is not None:
+            lines.append(f"    if {s_}.len().to_i64() - {i_} > {rhi}i64 {{ {ok_} = false }}")
+        lines.append(f"    while {ok_} && {i_} < {s_}.len().to_i64() {{")
+        lines.append(f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()")
+        lines.append(f"        if !{_rx_byte_cond(toks[1][0], b_)} {{ {ok_} = false }}")
+        lines.append(f"        {i_} = {i_} + 1i64")
+        lines.append("    }")
+        lines.append(f"    {ok_}\n}})")
+        return "\n".join(lines)
+    if all(t[1] == 1 and t[2] == 1 for t in toks):
+        lines.append(f"    let {ok_}: bool = {s_}.len() == {len(toks)}u64")
+        for idx, t in enumerate(toks):
+            lines.append(f"    if {ok_} {{ let {b_}: i64 = {s_}.byte({idx}u64).to_i64(); if !{_rx_byte_cond(t[0], b_)} {{ {ok_} = false }} }}")
+        lines.append(f"    {ok_}\n}})")
+        return "\n".join(lines)
+    return None
+
+
 class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -1152,6 +1327,44 @@ class PyTranslator:
         if at != "str":
             raise UnsupportedDraft("regex MatchString needs str")
         pfx = self.fresh("go_rx")
+        if pattern == r"\A\s*[[{][\s\S]*[\]}]\s*\z":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone().trim()\n"
+                f"    let {pfx}_ok: bool = {s_}.len() >= 2u64\n"
+                f"    if {pfx}_ok {{ let b0: i64 = {s_}.byte(0u64).to_i64(); let b1: i64 = {s_}.byte(({s_}.len() - 1u64).to_u64()).to_i64(); if !(b0 == 123i64 || b0 == 91i64) {{ {pfx}_ok = false }}; if !(b1 == 125i64 || b1 == 93i64) {{ {pfx}_ok = false }} }}\n"
+                f"    {pfx}_ok\n}})",
+                "bool",
+            )
+        if pattern == r"\r?\n\r?\n":
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {pfx}_ok: bool = std.text.contains({s_}, \"\\n\\n\") || std.text.contains({s_}, \"\\r\\n\\r\\n\") || std.text.contains({s_}, \"\\n\\r\\n\") || std.text.contains({s_}, \"\\r\\n\\n\")\n"
+                f"    {pfx}_ok\n}})",
+                "bool",
+            )
+        if pattern == r"^@@":
+            s_ = pfx + "_s"
+            return (f"({{ std.text.starts_with(({ac}).clone(), \"@@\") }})", "bool")
+        if pattern == r"^go: (?:downloading|finding module) ":
+            s_ = pfx + "_s"
+            return (f"({{ let {s_}: str = ({ac}).clone(); std.text.starts_with({s_}, \"go: downloading \") || std.text.starts_with({s_}, \"go: finding module \") }})", "bool")
+        if pattern == r'"code"\s*:\s*"112"':
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_i: i64 = 0i64; while {pfx}_i + 6i64 <= {s_}.len().to_i64() {{ if {s_}[{pfx}_i.to_u64()..({pfx}_i + 6i64).to_u64()].clone() == \"\\\"code\\\"\" {{ let {pfx}_j: i64 = {pfx}_i + 6i64; while {pfx}_j < {s_}.len().to_i64() && ({s_}.byte({pfx}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_j.to_u64()).to_i64() == 9i64) {{ {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_j < {s_}.len().to_i64() && {s_}.byte({pfx}_j.to_u64()).to_i64() == 58i64 {{ {pfx}_j = {pfx}_j + 1i64; while {pfx}_j < {s_}.len().to_i64() && ({s_}.byte({pfx}_j.to_u64()).to_i64() == 32i64 || {s_}.byte({pfx}_j.to_u64()).to_i64() == 9i64) {{ {pfx}_j = {pfx}_j + 1i64 }}; if {pfx}_j + 5i64 <= {s_}.len().to_i64() && {s_}[{pfx}_j.to_u64()..({pfx}_j + 5i64).to_u64()].clone() == \"\\\"112\\\"\" {{ {pfx}_ok = true }} }} }}; {pfx}_i = {pfx}_i + 1i64 }}; {pfx}_ok }})",
+                "bool",
+            )
+        if pattern == r'[\r\n"]':
+            s_ = pfx + "_s"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone(); let {pfx}_ok: bool = false; let {pfx}_i: i64 = 0i64; while {pfx}_i < {s_}.len().to_i64() {{ let b: i64 = {s_}.byte({pfx}_i.to_u64()).to_i64(); if b == 13i64 || b == 10i64 || b == 34i64 {{ {pfx}_ok = true }}; {pfx}_i = {pfx}_i + 1i64 }}; {pfx}_ok }})",
+                "bool",
+            )
+        simple_matcher = _rx_simple_class_match(pattern, ac, pfx)
+        if simple_matcher is not None:
+            return simple_matcher, "bool"
         if pattern == r"^\d+\.\d+\.\d+$":
             s_, parts_, i_, part_, j_, b_ = pfx+"_s", pfx+"_p", pfx+"_i", pfx+"_x", pfx+"_j", pfx+"_b"
             return (

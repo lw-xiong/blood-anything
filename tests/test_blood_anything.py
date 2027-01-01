@@ -13119,3 +13119,40 @@ class GoStrconvFormatIntBase36Tests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoSimpleClassRegexBatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_anchored_charclass_and_simple_regex_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxclassprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import "regexp"
+
+var codexBadRe = regexp.MustCompile(`[\r\n"]`)
+var nameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var profRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+var copilotRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
+var navRe = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+var qoderRe = regexp.MustCompile(`"code"\s*:\s*"112"`)
+var goBuildRe = regexp.MustCompile(`^go: (?:downloading|finding module) `)
+
+func CodexBadHit(s string) bool { return codexBadRe.MatchString("abc\ndef") }
+func CodexBadClean(s string) bool { return !codexBadRe.MatchString("abc_def") }
+func NameOk(s string) bool { return nameRe.MatchString("abc_-9") }
+func NameBad(s string) bool { return !nameRe.MatchString("abc.def") }
+func ProfOk(s string) bool { return profRe.MatchString("A_b-9") }
+func CopilotOk(s string) bool { return copilotRe.MatchString("1.2.3-x") }
+func NavOk(s string) bool { return navRe.MatchString("abc-123") }
+func NavBad(s string) bool { return !navRe.MatchString("ABC") }
+func QoderHit(s string) bool { return qoderRe.MatchString(`{"code": "112"}`) }
+func GoBuildHit(s string) bool { return goBuildRe.MatchString("go: downloading x") }
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
