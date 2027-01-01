@@ -1796,6 +1796,33 @@ class PyTranslator:
                 if t != "str":
                     raise UnsupportedDraft("filepath.IsAbs needs str")
                 return f"std.path.is_abs_in(std.path.PathFlavor.Posix, {c})", "bool"
+            if name == "__go_sscanf_ints" and len(node.args) == 3 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str" or not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)) or not (isinstance(node.args[2], ast.Constant) and isinstance(node.args[2].value, str)):
+                    raise UnsupportedDraft("fmt.Sscanf needs str and variable names")
+                n1, n2 = node.args[1].value, node.args[2].value
+                v = self.fresh("go_sc")
+                s_ = v+"_s"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {v}_ok: bool = false",
+                    f"    let {v}_i: i64 = 0i64",
+                    f"    let {v}_v1: i64 = 0i64",
+                    f"    let {v}_v2: i64 = 0i64",
+                    f"    let {v}_d: i64 = 0i64",
+                    f"    while {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ {v}_v1 = {v}_v1 * 10i64 + ({s_}.byte({v}_i.to_u64()).to_i64() - 48i64); {v}_d = {v}_d + 1i64; {v}_i = {v}_i + 1i64 }}",
+                    f"    if {v}_d > 0i64 && {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() == 120i64 {{",
+                    f"        {v}_i = {v}_i + 1i64",
+                    f"        let {v}_st: i64 = {v}_i",
+                    f"        let {v}_d2: i64 = 0i64",
+                    f"        while {v}_i < {s_}.len().to_i64() && {s_}.byte({v}_i.to_u64()).to_i64() >= 48i64 && {s_}.byte({v}_i.to_u64()).to_i64() <= 57i64 {{ {v}_v2 = {v}_v2 * 10i64 + ({s_}.byte({v}_i.to_u64()).to_i64() - 48i64); {v}_d2 = {v}_d2 + 1i64; {v}_i = {v}_i + 1i64 }}",
+                    f"        if {v}_d2 > 0i64 && {v}_i == {s_}.len().to_i64() {{ {v}_ok = true }}",
+                    f"    }}",
+                    f"    if {v}_ok {{ {n1} = {v}_v1; {n2} = {v}_v2 }}",
+                    f"    (if {v}_ok {{ 2i64 }} else {{ 0i64 }}, {v}_ok)",
+                    f"}})",
+                ]
+                return "\n".join(lines), "tuple<i64, bool>"
             if name == "__go_url_parse_query" and len(node.args) == 1 and not node.keywords:
                 ac, at = self.expr(node.args[0])
                 if at != "str":

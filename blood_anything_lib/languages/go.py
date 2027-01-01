@@ -1533,6 +1533,19 @@ class GoParser:
             if tok == "fmt" and self.peek()[1] == ".":
                 self.next()
                 _, name = self.next()
+                if name == "Sscanf" and self.peek()[1] == "(":
+                    call_args = self.args()
+                    if len(call_args) != 4:
+                        raise UnsupportedDraft("unsupported fmt.Sscanf arity")
+                    if not (isinstance(call_args[1], ast.Constant) and call_args[1].value == "%dx%d"):
+                        raise UnsupportedDraft("unsupported fmt.Sscanf format")
+                    names = []
+                    for target in call_args[2:]:
+                        if not (isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id == "__go_addr" and len(target.args) == 1 and isinstance(target.args[0], ast.Name)):
+                            raise UnsupportedDraft("unsupported fmt.Sscanf target")
+                        names.append(target.args[0].id)
+                    return ast.Call(func=ast.Name(id="__go_sscanf_ints", ctx=ast.Load()),
+                                    args=[call_args[0], ast.Constant(value=names[0]), ast.Constant(value=names[1])], keywords=[])
                 if name not in ("Sprintf", "Fprintf") or self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported fmt.{name}")
                 builder_node = None
