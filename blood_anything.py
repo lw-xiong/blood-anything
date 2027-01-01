@@ -17175,6 +17175,8 @@ class GoConstEval:
         if kind == "op" and text == "[":
             if self.accept("op", "]"):
                 pass
+            elif self.accept("op", "..."):
+                self.expect("op", "]")
             elif self.accept("op", "."):
                 self.expect("op", ".")
                 self.expect("op", ".")
