@@ -142,6 +142,35 @@ class PyTranslator:
     def expr(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
             return "std.json.Value.Null", "json"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_type_assert" and len(node.args) == 2 and not node.keywords:
+            if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+                raise UnsupportedDraft("bad Go type assertion metadata")
+            base_code, base_type = self.expr(node.args[0])
+            if base_type != "json":
+                raise UnsupportedDraft("unsupported Go type assertion base")
+            kind = node.args[1].value
+            tmp = self.fresh("go_jt")
+            if kind == "str":
+                return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                        f"(((std.json.Value.as_str({tmp}) ?? \"\").clone()), std.json.Value.is_str({tmp})) }})",
+                        "tuple<str, bool>")
+            if kind == "bool":
+                return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                        f"((std.json.Value.as_bool({tmp}) ?? false), std.json.Value.is_bool({tmp})) }})",
+                        "tuple<bool, bool>")
+            if kind == "f64":
+                return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                        f"((std.json.Value.as_f64({tmp}) ?? 0.0), std.json.Value.is_number({tmp})) }})",
+                        "tuple<f64, bool>")
+            if kind == "i64":
+                return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                        f"((std.json.Value.as_i64({tmp}) ?? 0i64), std.json.Value.is_number({tmp})) }})",
+                        "tuple<i64, bool>")
+            if kind == "json":
+                return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                        f"({tmp}, std.json.Value.is_object({tmp})) }})",
+                        "tuple<json, bool>")
+            raise UnsupportedDraft("unsupported Go type assertion kind")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_field" and len(node.args) == 3 and not node.keywords:
             if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)
                     and isinstance(node.args[2], ast.Constant) and isinstance(node.args[2].value, str)):
@@ -513,6 +542,13 @@ class PyTranslator:
                 types.append(btype)
             return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
+            if not isinstance(node.slice, ast.Slice):
+                base_code, base_type = self.expr(node.value)
+                if base_type == "json":
+                    key_code, key_type = self.expr(node.slice)
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    return f"(std.json.Value.get({base_code}, {key_code}) ?? std.json.Value.Null)", "json"
             if isinstance(node.slice, ast.Slice):
                 base_code, base_type = self.expr(node.value)
                 if node.slice.step is not None:
@@ -2020,6 +2056,15 @@ class PyTranslator:
                 return "(" + "\n".join(lines) + ")", "list<str>"
             if name == "__go_index2" and len(node.args) == 2 and not node.keywords:
                 base_code, base_type = self.expr(node.args[0])
+                if base_type == "json":
+                    key_code, key_type = self.expr(node.args[1])
+                    if key_type != "str":
+                        raise UnsupportedDraft("map key must be str")
+                    tmp = self.fresh("go_jm")
+                    val = self.fresh("go_jv")
+                    return (f"({{ let {tmp}: std.json.Value = {base_code}; "
+                            f"let {val}: std.json.Value = (std.json.Value.get({tmp}, {key_code}) ?? std.json.Value.Null); "
+                            f"({val}, !std.json.Value.is_null({val})) }})", "tuple<json, bool>")
                 if not (isinstance(base_type, str) and base_type.startswith("map<str, ") and base_type.endswith(">")):
                     raise UnsupportedDraft("unsupported multiple assignment target")
                 key_code, key_type = self.expr(node.args[1])
@@ -3112,7 +3157,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time", "json") or (isinstance(part, str) and part.startswith(("list<", "map<"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:

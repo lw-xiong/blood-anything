@@ -747,6 +747,32 @@ class GoParser:
     def postfix(self, node):
         while True:
             if self.accept("."):
+                if self.accept("("):
+                    parts = []
+                    depth = 0
+                    while True:
+                        k, tok = self.peek()
+                        if tok is None:
+                            raise UnsupportedDraft("unterminated Go type assertion")
+                        if depth == 0 and tok == ")":
+                            self.next()
+                            break
+                        if tok in ("[", "(", "{"):
+                            depth += 1
+                        elif tok in ("]", "}", ")"):
+                            depth -= 1
+                        parts.append(self.next()[1])
+                    asserted = "".join(parts)
+                    kind_map = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
+                                "int": "i64", "int64": "i64", "int32": "i64", "uint": "i64", "uint64": "i64"}
+                    kind = kind_map.get(asserted)
+                    if kind is None and asserted in ("map[string]any", "map[string]interface{}", "any", "interface{}"):
+                        kind = "json"
+                    if kind is None:
+                        raise UnsupportedDraft("unsupported Go type assertion")
+                    node = ast.Call(func=ast.Name(id="__go_type_assert", ctx=ast.Load()),
+                                    args=[node, ast.Constant(value=kind)], keywords=[])
+                    continue
                 kind, attr = self.next()
                 if kind != "id":
                     raise UnsupportedDraft("bad Go selector")

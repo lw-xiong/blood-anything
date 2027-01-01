@@ -12104,3 +12104,32 @@ class GoJsonStructDraftTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJsonMapDraftTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_map_reads_and_type_assertions_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jsonmapprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import \"encoding/json\"\n\n"
+                "func CustomModelValueAlias(value string) string {\n"
+                "\tvar decoded map[string]any\n"
+                "\tif err := json.Unmarshal([]byte(value), &decoded); err != nil { return \"\" }\n"
+                "\talias, _ := decoded[\"providerAlias\"].(string)\n"
+                "\treturn alias\n"
+                "}\n\n"
+                "func ExtractCustomToolInput(argumentsText string) string {\n"
+                "\tvar parsed map[string]any\n"
+                "\tif err := json.Unmarshal([]byte(argumentsText), &parsed); err != nil { return argumentsText }\n"
+                "\tif input, ok := parsed[\"input\"].(string); ok { return input }\n"
+                "\treturn argumentsText\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
