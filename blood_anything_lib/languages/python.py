@@ -2771,6 +2771,25 @@ class PyTranslator:
                 return f"({{ let {var}: Vec<u8> = {digest}.to_vec(); {var} }})", "bytes"
             if name == "__go_append" and len(node.args) >= 1 and not node.keywords:
                 base_code, base_type = self.expr(node.args[0])
+                if base_type == "bytes":
+                    var = self.fresh("go_ap")
+                    lines = [f"({{\n    let {var}: Vec<u8> = ({base_code}).clone()"]
+                    for arg in node.args[1:]:
+                        if isinstance(arg, ast.Starred):
+                            spread_code, spread_type = self.expr(arg.value)
+                            if spread_type != "bytes":
+                                raise UnsupportedDraft("append spread type mismatch")
+                            item = self.fresh("go_ai")
+                            lines.append(f"    for {item} in {spread_code} {{\n        {var}.push({item})\n    }}")
+                        else:
+                            code, etype = self.expr(arg)
+                            if etype != "i64":
+                                raise UnsupportedDraft("append element type mismatch")
+                            if code.isdigit() or (code.startswith("-") and code[1:].isdigit()):
+                                code = f"{code}i64"
+                            lines.append(f"    {var}.push(({code}).to_u8())")
+                    lines.append(f"    {var}\n}})")
+                    return "\n".join(lines), "bytes"
                 if not (isinstance(base_type, str) and base_type.startswith("list<") and base_type.endswith(">")):
                     raise UnsupportedDraft("append target is not a list")
                 inner = base_type[5:-1]
@@ -3351,7 +3370,7 @@ class PyTranslator:
                     return f"(std.text.char_count({args[0][0]}).to_i64())", "i64"
                 if args[0][1] == "json":
                     return f"(std.json.Value.len({args[0][0]}).to_i64())", "i64"
-                if str(args[0][1]).startswith(("list<", "map<")):
+                if str(args[0][1]).startswith(("list<", "map<")) or args[0][1] == "bytes":
                     return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64", "str"):
                 code, btype = args[0]

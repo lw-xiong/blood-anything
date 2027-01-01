@@ -13792,3 +13792,18 @@ class GoHtmlEscapeTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoBytesAppendTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_bytes_append_and_len(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module bytesap\n\ngo 1.22\n")
+            go_src = 'package app\n\nvar positions = []int{4, 7, 20}\n\nfunc sampleBytes(messageText string) string {\n\tsampled := make([]byte, 0, len(positions))\n\tfor _, pos := range positions {\n\t\tif pos < len(messageText) {\n\t\t\tsampled = append(sampled, byte(messageText[pos]))\n\t\t} else {\n\t\t\tsampled = append(sampled, 0x30)\n\t\t}\n\t}\n\treturn string(sampled)\n}\n\nfunc SampleShort(s string) string { return sampleBytes("ab") }\nfunc SampleLong(s string) string { return sampleBytes("0123456789abcdefghijklmnopqr") }\nfunc AppendMulti(s string) string { out := make([]byte, 0, 4); out = append(out, 65, 66); return string(out) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
