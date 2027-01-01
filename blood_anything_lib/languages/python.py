@@ -1296,6 +1296,36 @@ class PyTranslator:
                 return self.regex_match_code(pat, node.args[0])
             if isinstance(pat, str) and node.func.attr == "ReplaceAllString" and len(node.args) == 2:
                 return self.regex_replace_code(pat, node.args[0], node.args[1])
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^([0-9a-fA-F]{4,16}):?[ \t]+(\S.*)$":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_hex")
+                s_, i_, b_ = v+"_s", v+"_i", v+"_b"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {i_} < {s_}.len().to_i64() && {i_} < 17i64 {{",
+                    f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                    f"        if !(({b_} >= 48i64 && {b_} <= 57i64) || ({b_} >= 65i64 && {b_} <= 70i64) || ({b_} >= 97i64 && {b_} <= 102i64)) {{ break }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                    f"    let {v}_g1: i64 = {i_}",
+                    f"    let {v}_ok: bool = {v}_g1 >= 4i64 && {v}_g1 <= 16i64",
+                    f"    if {v}_ok && {i_} < {s_}.len().to_i64() && {s_}.byte({i_}.to_u64()).to_i64() == 58i64 {{ {i_} = {i_} + 1i64 }}",
+                    f"    let {v}_ws: i64 = {i_}",
+                    f"    while {i_} < {s_}.len().to_i64() {{",
+                    f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                    f"        if {b_} != 32i64 && {b_} != 9i64 {{ break }}",
+                    f"        {i_} = {i_} + 1i64",
+                    f"    }}",
+                    f"    if {i_} <= {v}_ws {{ {v}_ok = false }}",
+                    f"    if {i_} >= {s_}.len().to_i64() {{ {v}_ok = false }}",
+                    f"    if {v}_ok && {s_}.byte({i_}.to_u64()).to_i64() <= 32i64 {{ {v}_ok = false }}",
+                    f"    if {v}_ok {{ [{s_}.clone(), {s_}[0u64..{v}_g1.to_u64()].clone(), {s_}[{i_}.to_u64()..{s_}.len()].clone()] }} else {{ Vec.new<str>() }}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
             if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\*+?()[]{}|^$"):
                 ac, at = self.expr(node.args[0])
                 if at != "str":
@@ -1515,6 +1545,51 @@ class PyTranslator:
                     f"}})",
                     "tuple<urlvalues, bool>",
                 )
+            if name == "__go_regexp_compile" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regexp.Compile needs str")
+                v = self.fresh("go_rc")
+                s_, i_, b_ = v+"_s", v+"_i", v+"_b"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {v}_ok: bool = true",
+                    f"    let {v}_paren: i64 = 0i64",
+                    f"    let {v}_br: bool = false",
+                    f"    let {i_}: i64 = 0i64",
+                    f"    while {v}_ok && {i_} < {s_}.len().to_i64() {{",
+                    f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                    f"        if {b_} == 92i64 {{",
+                    f"            {i_} = {i_} + 2i64",
+                    f"            if {i_} > {s_}.len().to_i64() + 1i64 {{ {v}_ok = false }}",
+                    f"        }} else {{",
+                    f"            if {v}_br {{",
+                    f"                if {b_} == 93i64 {{ {v}_br = false }}",
+                    f"            }} else {{",
+                    f"                if {b_} == 91i64 {{ {v}_br = true }}",
+                    f"                else {{",
+                    f"                    if {b_} == 40i64 {{ {v}_paren = {v}_paren + 1i64 }}",
+                    f"                    else {{",
+                    f"                        if {b_} == 41i64 {{ {v}_paren = {v}_paren - 1i64; if {v}_paren < 0i64 {{ {v}_ok = false }} }}",
+                    f"                        else {{",
+                    f"                            if {i_} == 0i64 && ({b_} == 42i64 || {b_} == 43i64 || {b_} == 63i64) {{ {v}_ok = false }}",
+                    f"                        }}",
+                    f"                    }}",
+                    f"                }}",
+                    f"            }}",
+                    f"            {i_} = {i_} + 1i64",
+                    f"        }}",
+                    f"    }}",
+                    f"    if {v}_paren != 0i64 || {v}_br {{ {v}_ok = false }}",
+                    f"    (1i64, {v}_ok)",
+                    f"}})",
+                ]
+                return "\n".join(lines), "tuple<i64, bool>"
+            if name == "__go_regexp_quote_meta" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regexp.QuoteMeta needs str")
+                return f"({ac}).clone()", "str"
             if name == "__go_path_match" and len(node.args) == 2 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
                 sc, st = self.expr(node.args[1])

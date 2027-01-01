@@ -1885,6 +1885,18 @@ class GoParser:
                 if uname not in umap or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
+            if tok == "regexp" and self.peek()[1] == ".":
+                self.next()
+                _, rname = self.next()
+                if rname == "Compile" and self.peek()[1] == "(":
+                    rargs = self.args()
+                    if len(rargs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_regexp_compile", ctx=ast.Load()), args=rargs, keywords=[])
+                if rname == "QuoteMeta" and self.peek()[1] == "(":
+                    rargs = self.args()
+                    if len(rargs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_regexp_quote_meta", ctx=ast.Load()), args=rargs, keywords=[])
+                raise UnsupportedDraft(f"unsupported regexp.{rname}")
             if tok == "mime" and self.peek()[1] == ".":
                 self.next()
                 _, mname = self.next()
