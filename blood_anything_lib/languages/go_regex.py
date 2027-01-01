@@ -1,7 +1,13 @@
 """Small regex-subset compilers shared by Go regex lowering."""
+from functools import lru_cache
 
 
 def _rx_byte_cond(bs, var):
+    return _rx_byte_cond_cached(tuple(sorted(bs)), var)
+
+
+@lru_cache(maxsize=None)
+def _rx_byte_cond_cached(bs, var):
     ranges = []
     for b in sorted(bs):
         if ranges and b == ranges[-1][1] + 1:
@@ -17,6 +23,7 @@ def _rx_byte_cond(bs, var):
     return "(" + " || ".join(parts) + ")"
 
 
+@lru_cache(maxsize=None)
 def _rx_parse_class(body):
     out = set()
     i = 0
@@ -47,6 +54,7 @@ def _rx_parse_class(body):
     return out
 
 
+@lru_cache(maxsize=None)
 def _rx_tokens(pattern):
     if not pattern.startswith("^") or not pattern.endswith("$"):
         return None
