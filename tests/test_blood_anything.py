@@ -14004,3 +14004,20 @@ class GoBinaryEndianTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoImportedConstNoUnitTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_imported_constant_without_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module example.com/constprobe\n\ngo 1.22\n")
+            (project / "internal/constants").mkdir(parents=True)
+            (project / "internal/useragent").mkdir(parents=True)
+            (project / "internal/constants/constants.go").write_text('package constants\n\nconst HeaderUserAgent = "User-Agent"\nconst DefaultClientUserAgent = "node"\n')
+            (project / "internal/useragent/useragent.go").write_text('package useragent\n\nimport (\n\t"strings"\n\n\t"example.com/constprobe/internal/constants"\n)\n\nfunc withDefaultUserAgent(headers map[string]string) map[string]string {\n\tfor k := range headers {\n\t\tif strings.EqualFold(k, constants.HeaderUserAgent) {\n\t\t\treturn headers\n\t\t}\n\t}\n\tout := make(map[string]string, len(headers)+1)\n\tfor k, v := range headers {\n\t\tout[k] = v\n\t}\n\tout[constants.HeaderUserAgent] = constants.DefaultClientUserAgent\n\treturn out\n}\n\nfunc stringsEqualFold(a, b string) bool {\n\treturn a == b\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

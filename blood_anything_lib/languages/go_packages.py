@@ -122,7 +122,13 @@ def go_package_index(project):
     constants = {}
     decls_by_dir = {}
     imports_by_dir = {}
-    for rel_dir in package_dirs:
+    pending = list(package_dirs)
+    visited = set()
+    while pending:
+        rel_dir = pending.pop(0)
+        if rel_dir in visited:
+            continue
+        visited.add(rel_dir)
         directory = project / rel_dir if rel_dir else project
         decls = []
         imports = {}
@@ -145,6 +151,10 @@ def go_package_index(project):
             imports.update(go_file_imports(project, path.relative_to(project).as_posix()))
         decls_by_dir[rel_dir] = decls
         imports_by_dir[rel_dir] = imports
+        for import_path in imports.values():
+            target = go_import_dir(module_path, import_path)
+            if target is not None and target not in visited and target not in pending:
+                pending.append(target)
         known = {}
         for _pass in range(6):
             changed = False
@@ -202,9 +212,9 @@ def go_module_lookups(project, info):
     constants = dict(package_constants.get(rel_dir, {}))
     for alias, import_path in go_file_imports(project, rel_file).items():
         target_dir = go_import_dir(module_path, import_path)
-        if target_dir is None or target_dir not in package_functions:
+        if target_dir is None:
             continue
-        for go_name, value in package_functions[target_dir].items():
+        for go_name, value in package_functions.get(target_dir, {}).items():
             functions[f"{alias}.{go_name}"] = value
         for name, value in package_constants.get(target_dir, {}).items():
             constants[f"{alias}.{name}"] = value
