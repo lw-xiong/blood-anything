@@ -2163,6 +2163,15 @@ class GoParser:
                     if tname in time_calls:
                         return ast.Call(func=ast.Name(id=time_calls[tname], ctx=ast.Load()), args=targs, keywords=[])
                 raise UnsupportedDraft(f"unsupported time.{tname}")
+            if tok == "html" and self.peek()[1] == ".":
+                self.next()
+                _, hname = self.next()
+                if hname != "EscapeString" or self.peek()[1] != "(":
+                    raise UnsupportedDraft(f"unsupported html.{hname}")
+                hargs = self.args()
+                if len(hargs) != 1:
+                    raise UnsupportedDraft("html.EscapeString needs one argument")
+                return ast.Call(func=ast.Name(id="__go_html_escape_string", ctx=ast.Load()), args=hargs, keywords=[])
             if tok == "runtime" and self.peek()[1] == ".":
                 self.next()
                 _, rname = self.next()

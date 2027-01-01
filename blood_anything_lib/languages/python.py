@@ -2405,6 +2405,14 @@ class PyTranslator:
                 for old_s, new_s in reps:
                     expr = f"{expr}.replace({blood_literal(old_s)}, {blood_literal(new_s)})"
                 return f'({{ let {out} = ""; {fn}(mut {out}, {s_code}); {expr} }})', "str"
+            if name == "__go_html_escape_string" and len(node.args) == 1 and not node.keywords:
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("html.EscapeString needs str")
+                out_expr = f"({s_code}).clone()"
+                for old_s, new_s in (("&", "&amp;"), ("'", "&#39;"), ("<", "&lt;"), (">", "&gt;"), ('"', "&#34;")):
+                    out_expr = f"{out_expr}.replace({blood_literal(old_s)}, {blood_literal(new_s)})"
+                return out_expr, "str"
             if name in ("__go_url_query_unescape", "__go_url_path_unescape") and len(node.args) == 1 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
