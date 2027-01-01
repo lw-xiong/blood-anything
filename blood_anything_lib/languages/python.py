@@ -3394,6 +3394,15 @@ class PyTranslator:
         return None
 
     def stmt_lines(self, stmts):
+        saved_declared = set(self.declared)
+        saved_types = dict(self.types)
+        try:
+            return self._stmt_lines(stmts)
+        finally:
+            self.declared = saved_declared
+            self.types = saved_types
+
+    def _stmt_lines(self, stmts):
         lines = []
         for stmt in stmts:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):

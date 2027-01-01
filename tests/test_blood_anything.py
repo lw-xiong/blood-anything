@@ -12429,3 +12429,47 @@ class GoTimeNowAndFmtHexTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoLexicalScopeTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_block_scoped_declarations_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module scopeprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "func Services(raw string) []string {\n"
+                "\tbrowser := \"\"\n"
+                "\tfor i := 0; i < len(raw); i++ {\n"
+                "\t\tif raw[i] == ':' { browser = raw[i+1:] }\n"
+                "\t}\n"
+                "\tservices := map[string]string{\"chrome\": \"Chrome Safe Storage\", \"brave\": \"Brave Safe Storage\"}\n"
+                "\tif service, ok := services[browser]; ok {\n"
+                "\t\treturn []string{service}\n"
+                "\t}\n"
+                "\tout := make([]string, 0)\n"
+                "\tfor _, browser := range []string{\"chrome\", \"brave\"} {\n"
+                "\t\tservice, ok := services[browser]\n"
+                "\t\tif ok { out = append(out, service) }\n"
+                "\t}\n"
+                "\treturn out\n"
+                "}\n\n"
+                "func ConfigURL(name string) string {\n"
+                "\tif name == \"cn\" {\n"
+                "\t\tv := \"cn-url\"\n"
+                "\t\tif v != \"\" { return v }\n"
+                "\t\treturn \"none\"\n"
+                "\t}\n"
+                "\tif name == \"intl\" {\n"
+                "\t\tv := \"intl-url\"\n"
+                "\t\tif v != \"\" { return v }\n"
+                "\t}\n"
+                "\treturn \"\"\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
