@@ -882,7 +882,7 @@ class PyTranslator:
             if isinstance(st, ast.If):
                 if any(isinstance(sub, ast.Return) for sub in ast.walk(ast.Module(body=st.body + st.orelse, type_ignores=[]))):
                     raise UnsupportedDraft("unsupported closure return branch")
-            out.append("\n".join(self.stmt_lines([st])))
+            out.append("\n".join(self._stmt_lines([st])))
             index += 1
         return out
 
@@ -2701,8 +2701,14 @@ class PyTranslator:
                 raise UnsupportedDraft("url.Values.Set needs str")
             return stmt.value.func.value.id + ".insert((" + kc + ").clone(), (" + vc + ").clone())"
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id == "__go_for_init_while":
-            init_lines = self.stmt_lines([stmt.value.go_init])
-            return "\n".join(init_lines + [self.while_text(stmt.value.go_while)])
+            saved_declared = set(self.declared)
+            saved_types = dict(self.types)
+            try:
+                init_lines = self._stmt_lines([stmt.value.go_init])
+                return "\n".join(init_lines + [self.while_text(stmt.value.go_while)])
+            finally:
+                self.declared = saved_declared
+                self.types = saved_types
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name) and stmt.value.func.id in ("__go_builder_str_push", "__go_builder_byte", "__go_builder_rune"):
             call = stmt.value
             if len(call.args) != 2 or call.keywords:
