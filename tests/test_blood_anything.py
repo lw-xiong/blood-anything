@@ -13571,3 +13571,44 @@ func CasePlain(s string) bool { return miniMaxCodePlainReplyText("A  B\nC") == "
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoPathSeparatorAndRelTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_path_separator_constants_and_escapes_resolved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module sepprobe\n\ngo 1.22\n")
+            go_src = r'''package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func SepString(s string) string { return string(os.PathSeparator) }
+func ListSepString(s string) string { return string(os.PathListSeparator) }
+func FileSepString(s string) string { return string(filepath.Separator) }
+
+func escapesResolved(linkPath, baseResolved string) bool {
+	tgt, err := os.Readlink(linkPath)
+	if err != nil {
+		return false
+	}
+	if !filepath.IsAbs(tgt) {
+		tgt = filepath.Join(filepath.Dir(linkPath), tgt)
+	}
+	rel, err := filepath.Rel(baseResolved, filepath.Clean(tgt))
+	if err != nil {
+		return true
+	}
+	return rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+'''
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

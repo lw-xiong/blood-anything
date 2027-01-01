@@ -1939,6 +1939,8 @@ class GoParser:
                 pkg_name = tok
                 self.next()
                 _, fname = self.next()
+                if fname == "Separator" and self.peek()[1] != "(":
+                    return ast.Constant(value="/")
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 fargs = self.args()
@@ -2041,6 +2043,8 @@ class GoParser:
             if tok == "os" and self.peek()[1] == ".":
                 self.next()
                 _, oname = self.next()
+                if oname in ("PathSeparator", "PathListSeparator") and self.peek()[1] != "(":
+                    return ast.Constant(value="/" if oname == "PathSeparator" else ":")
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 oargs = self.args()
