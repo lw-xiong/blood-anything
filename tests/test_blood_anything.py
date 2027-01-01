@@ -8525,6 +8525,141 @@ else:
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
             self.assertIn("provide { std.sys.Host }", (project / "blood/port_tests.blood").read_text())
 
+    def test_go_draft_http_net_urlvalues_and_strconv_formatting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "web_helpers.go").write_text(
+                "package app\n"
+                "\n"
+                "import (\n"
+                "\t\"math\"\n"
+                "\t\"net\"\n"
+                "\t\"net/http\"\n"
+                "\t\"net/url\"\n"
+                "\t\"strconv\"\n"
+                "\t\"strings\"\n"
+                ")\n"
+                "\n"
+                "func CrudVerb(method string) string {\n"
+                "\tswitch method {\n"
+                "\tcase http.MethodPost: return \"create\"\n"
+                "\tcase http.MethodPut, http.MethodPatch: return \"update\"\n"
+                "\tcase http.MethodDelete: return \"delete\"\n"
+                "\tcase http.MethodGet, http.MethodHead: return \"read\"\n"
+                "\tdefault: return method\n"
+                "\t}\n"
+                "}\n"
+                "\n"
+                "func OutcomeForStatus(status int) string {\n"
+                "\tswitch {\n"
+                "\tcase status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusTooManyRequests:\n"
+                "\t\treturn \"denied\"\n"
+                "\tcase status >= 400 || status == 0:\n"
+                "\t\treturn \"failure\"\n"
+                "\tdefault:\n"
+                "\t\treturn \"success\"\n"
+                "\t}\n"
+                "}\n"
+                "\n"
+                "func OwnedHeader(name string) bool {\n"
+                "\tswitch http.CanonicalHeaderKey(name) {\n"
+                "\tcase \"X-Media-Items\", \"X-Media-Bytes\":\n"
+                "\t\treturn true\n"
+                "\t}\n"
+                "\treturn false\n"
+                "}\n"
+                "\n"
+                "func JoinHost(scheme string, host string, port string) string {\n"
+                "\tif (scheme == \"https\" && port == \"443\") || (scheme == \"http\" && port == \"80\") { port = \"\" }\n"
+                "\tif port != \"\" { return net.JoinHostPort(host, port) }\n"
+                "\tif strings.Contains(host, \":\") { return \"[\" + host + \"]\" }\n"
+                "\treturn host\n"
+                "}\n"
+                "\n"
+                "func SplitHost(rest string) string {\n"
+                "\thost, port, err := net.SplitHostPort(rest)\n"
+                "\tif err != nil { return \"\" }\n"
+                "\treturn host + \":\" + port\n"
+                "}\n"
+                "\n"
+                "func IsLoopHost(host string) bool {\n"
+                "\tif host == \"localhost\" { return true }\n"
+                "\tip := net.ParseIP(host)\n"
+                "\treturn ip != nil && ip.IsLoopback()\n"
+                "}\n"
+                "\n"
+                "func IsPrivateAddr(addr string) bool {\n"
+                "\traw := strings.ToLower(strings.Trim(addr, \"[]\"))\n"
+                "\tif mapped, ok := strings.CutPrefix(raw, \"::ffff:\"); ok { raw = mapped }\n"
+                "\tip := net.ParseIP(raw)\n"
+                "\tif ip == nil { return true }\n"
+                "\tif ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {\n"
+                "\t\treturn true\n"
+                "\t}\n"
+                "\treturn false\n"
+                "}\n"
+                "\n"
+                "func IsMulticastOnly(s string) bool {\n"
+                "\tip := net.ParseIP(s)\n"
+                "\tif ip == nil { return false }\n"
+                "\treturn ip.IsMulticast()\n"
+                "}\n"
+                "\n"
+                "func FormBody(at string, freq string) string {\n"
+                "\tbody := url.Values{}\n"
+                "\tif at != \"\" { body.Set(\"at\", at) }\n"
+                "\tbody.Set(\"f.req\", freq)\n"
+                "\treturn body.Encode()\n"
+                "}\n"
+                "\n"
+                "func AuthURL(base string, clientID string, state string) string {\n"
+                "\tparams := url.Values{\"client_id\": {clientID}, \"state\": {state}}\n"
+                "\tif clientID == \"placeholder\" { params.Set(\"agent_hint\", \"test value\") }\n"
+                "\treturn base + \"?\" + params.Encode()\n"
+                "}\n"
+                "\n"
+                "func NumSpeakers(raw string) string {\n"
+                "\tif raw == \"\" { return \"\" }\n"
+                "\tn, err := strconv.ParseFloat(raw, 64)\n"
+                "\tif err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) { return \"\" }\n"
+                "\tif n < 1 || n > 32 { return \"\" }\n"
+                "\treturn strconv.FormatFloat(n, 'f', -1, 64)\n"
+                "}\n"
+                "\n"
+                "func PerTokenPrice(ratePer1M float64) string {\n"
+                "\tif ratePer1M == 0 { return \"0\" }\n"
+                "\tperToken := ratePer1M / 1000000.0\n"
+                "\tstr := strconv.FormatFloat(perToken, 'f', 12, 64)\n"
+                "\tstr = strings.TrimRight(str, \"0\")\n"
+                "\tstr = strings.TrimRight(str, \".\")\n"
+                "\tif str == \"\" { return \"0\" }\n"
+                "\treturn str\n"
+                "}\n"
+                "\n"
+                "func QuoteArg(arg string) string {\n"
+                "\tif arg == \"\" { return \"''\" }\n"
+                "\tif !strings.ContainsAny(arg, \" \\t\\n\\\"'\\\\\") { return arg }\n"
+                "\treturn strconv.Quote(arg)\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            expected = [
+                "web_helpers:auth_u_r_l", "web_helpers:crud_verb", "web_helpers:form_body",
+                "web_helpers:is_loop_host", "web_helpers:is_multicast_only", "web_helpers:is_private_addr",
+                "web_helpers:join_host", "web_helpers:num_speakers", "web_helpers:outcome_for_status",
+                "web_helpers:owned_header", "web_helpers:per_token_price", "web_helpers:quote_arg",
+                "web_helpers:split_host",
+            ]
+            self.assertEqual(sorted(state["units"]), expected)
+            self.assertEqual(sorted(report["drafted"]), expected, report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
