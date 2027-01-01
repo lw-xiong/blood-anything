@@ -13061,3 +13061,27 @@ class GoRegexUuidScpRemoteOriginTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexPdfKiroCoverageTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_pdf_pages_kiro_clean_and_coverage_regexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxsanprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"regexp\"\n\n"
+                "var pdfRe = regexp.MustCompile(`^\\d+(-\\d+)?$`)\n"
+                "var kiroRe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)\n"
+                "var jestRe = regexp.MustCompile(`^[\\s|:-]+$`)\n"
+                "var pctRe = regexp.MustCompile(`^(\\d{1,3}(?:\\.\\d+)?)%$`)\n\n"
+                "func PdfPos(s string) bool { return pdfRe.MatchString(\"3-5\") }\n"
+                "func KiroPos(s string) string { return kiroRe.ReplaceAllString(\"a b/c\", \"_\") }\n"
+                "func JestPos(s string) bool { return jestRe.MatchString(\"---|---\") }\n"
+                "func PctPos(s string) bool { m := pctRe.FindStringSubmatch(\"83.5%\"); return m != nil && len(m) >= 2 && m[1] == \"83.5\" }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

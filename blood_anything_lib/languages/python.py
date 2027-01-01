@@ -1175,6 +1175,39 @@ class PyTranslator:
                 f"}})",
                 "bool",
             )
+        if pattern == r"^\d+(-\d+)?$":
+            s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {pfx}_ok: bool = {s_}.len() > 0u64\n"
+                f"    let {pfx}_dash: bool = false\n"
+                f"    let {pfx}_idash: i64 = -1i64\n"
+                f"    let {i_}: i64 = 0i64\n"
+                f"    while {pfx}_ok && {i_} < {s_}.len().to_i64() {{\n"
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()\n"
+                f"        if ({b_} >= 48i64 && {b_} <= 57i64) {{\n"
+                f"        }} else {{ if {b_} == 45i64 && !{pfx}_dash && {i_} > 0i64 && {i_} + 1i64 < {s_}.len().to_i64() {{ {pfx}_dash = true; {pfx}_idash = {i_} }} else {{ {pfx}_ok = false }} }}\n"
+                f"        {i_} = {i_} + 1i64\n"
+                f"    }}\n"
+                f"    {pfx}_ok\n"
+                f"}})",
+                "bool",
+            )
+        if pattern == r"^[\s|:-]+$":
+            s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
+            return (
+                f"({{ let {s_}: str = ({ac}).clone()\n"
+                f"    let {pfx}_ok: bool = {s_}.len() > 0u64\n"
+                f"    let {i_}: i64 = 0i64\n"
+                f"    while {pfx}_ok && {i_} < {s_}.len().to_i64() {{\n"
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()\n"
+                f"        if !({b_} == 32i64 || {b_} == 9i64 || {b_} == 10i64 || {b_} == 13i64 || {b_} == 11i64 || {b_} == 12i64 || {b_} == 124i64 || {b_} == 58i64 || {b_} == 45i64) {{ {pfx}_ok = false }}\n"
+                f"        {i_} = {i_} + 1i64\n"
+                f"    }}\n"
+                f"    {pfx}_ok\n"
+                f"}})",
+                "bool",
+            )
         if pattern == r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$":
             s_, i_, b_ = pfx+"_s", pfx+"_i", pfx+"_b"
             return (
@@ -1304,6 +1337,26 @@ class PyTranslator:
             return builder_code("bracket_suffix")
         if pattern == r"-\d{8}$":
             return builder_code("date_suffix")
+        if pattern == r"[^a-zA-Z0-9_-]":
+            pfx = self.fresh("go_rr")
+            s_, r_, out_, i_, b_ = pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_i", pfx+"_b"
+            lines = [
+                f"({{ let {s_}: str = ({sc}).clone()",
+                f"    let {r_}: str = ({rc}).clone()",
+                f"    let {out_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                f"        if ({b_} >= 48i64 && {b_} <= 57i64) || ({b_} >= 65i64 && {b_} <= 90i64) || ({b_} >= 97i64 && {b_} <= 122i64) || {b_} == 95i64 || {b_} == 45i64 {{",
+                f"            {out_}.push_byte({s_}.byte({i_}.to_u64()))",
+                f"        }} else {{",
+                f"            if {b_} < 128i64 {{ {out_}.push_str({r_}.clone()) }} else {{ if {b_} >= 192i64 {{ {out_}.push_str({r_}.clone()) }} }}",
+                f"        }}",
+                f"        {i_} = {i_} + 1i64",
+                f"    }}",
+                f"    ({out_}.to_str() ?? \"\")\n}})",
+            ]
+            return "\n".join(lines), "str"
         if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
             return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
         raise UnsupportedDraft("unsupported regex replacement")
@@ -1482,6 +1535,36 @@ class PyTranslator:
                     f"            }}",
                     f"        }}",
                     f"    }}",
+                    f"    {out}",
+                    f"}})",
+                ]
+                return "\n".join(lines), "list<str>"
+            if isinstance(pat, str) and node.func.attr == "FindStringSubmatch" and len(node.args) == 1 and pat == r"^(\d{1,3}(?:\.\d+)?)%$":
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                v = self.fresh("go_pct")
+                s_, out = v+"_s", v+"_out"
+                lines = [
+                    f"({{ let {s_}: str = ({ac}).clone()",
+                    f"    let {out}: Vec<str> = Vec.new<str>()",
+                    f"    let {v}_n: i64 = {s_}.len().to_i64()",
+                    f"    let {v}_ok: bool = {v}_n >= 2i64 && {s_}.byte(({v}_n - 1i64).to_u64()).to_i64() == 37i64",
+                    f"    let {v}_i: i64 = 0i64",
+                    f"    let {v}_pre: i64 = 0i64",
+                    f"    let {v}_post: i64 = 0i64",
+                    f"    let {v}_dot: bool = false",
+                    f"    while {v}_ok && {v}_i < {v}_n - 1i64 {{",
+                    f"        let {v}_b: i64 = {s_}.byte({v}_i.to_u64()).to_i64()",
+                    f"        if {v}_b >= 48i64 && {v}_b <= 57i64 {{",
+                    f"            if {v}_dot {{ {v}_post = {v}_post + 1i64 }} else {{ {v}_pre = {v}_pre + 1i64; if {v}_pre > 3i64 {{ {v}_ok = false }} }}",
+                    f"        }} else {{",
+                    f"            if {v}_b == 46i64 && !{v}_dot && {v}_pre > 0i64 && {v}_i + 1i64 < {v}_n - 1i64 {{ {v}_dot = true }} else {{ {v}_ok = false }}",
+                    f"        }}",
+                    f"        {v}_i = {v}_i + 1i64",
+                    f"    }}",
+                    f"    if {v}_pre < 1i64 || ({v}_dot && {v}_post < 1i64) {{ {v}_ok = false }}",
+                    f"    if {v}_ok {{ {out}.push({s_}.clone()); {out}.push({s_}[0u64..({v}_n - 1i64).to_u64()].clone()) }}",
                     f"    {out}",
                     f"}})",
                 ]
