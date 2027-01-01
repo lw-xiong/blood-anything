@@ -1,5 +1,6 @@
 """Generated module: languages.go (split from blood_anything.py)."""
 import ast
+import copy
 import re
 from pathlib import Path
 from blood_anything_lib.languages.go_types import (go_blood_type, parse_go_params)
@@ -248,6 +249,7 @@ class GoParser:
         self.hashers = {}
         self.closures = {}
         self.json_vars = {}
+        self.json_list_vars = {}
         self.named_structs = dict(struct_defs or {})
         self.func_aliases = dict(func_aliases or {})
 
@@ -351,8 +353,14 @@ class GoParser:
             self.expect(":=")
             self.expect("range")
             iter_expr = self.expression()
-            body = self.block()
             target = self.param_map.get(var, var)
+            json_list_fields = None
+            if isinstance(iter_expr, ast.Name) and iter_expr.id in getattr(self, "json_list_vars", {}):
+                json_list_fields = self.json_list_vars[iter_expr.id]
+                self.json_vars[target] = json_list_fields
+            body = self.block()
+            if json_list_fields is not None:
+                self.json_vars.pop(target, None)
             return ast.For(target=ast.Name(id=target, ctx=ast.Store()), iter=ast.Call(func=ast.Name(id="__go_values", ctx=ast.Load()), args=[iter_expr], keywords=[]), body=body)
         if kind == "id" and first != "_":
             save = self.i
@@ -481,6 +489,81 @@ class GoParser:
                 stmts.append(stmt)
 
     def switch_statement(self):
+        if (self.i + 1 < len(self.tokens) and self.peek()[0] == "id"
+                and self.tokens[self.i + 1][1] == ":="):
+            save = self.i
+            _, var_name = self.next()
+            self.next()
+            try:
+                scrutinee = self.expression()
+            except UnsupportedDraft:
+                self.i = save
+                scrutinee = None
+            if isinstance(scrutinee, ast.Call) and isinstance(scrutinee.func, ast.Name) and scrutinee.func.id == "__go_type_switch":
+                self.expect("{")
+                var = self.param_map.get(var_name, var_name)
+                branches = []
+                default_body = None
+                while True:
+                    self.skip_seps()
+                    if self.accept("}"):
+                        break
+                    if self.accept("case"):
+                        types = []
+                        while True:
+                            parts = []
+                            depth = 0
+                            while True:
+                                k, tok = self.peek()
+                                if tok is None:
+                                    raise UnsupportedDraft("unterminated Go type switch case")
+                                if depth == 0 and tok in (",", ":"):
+                                    break
+                                if tok in ("[", "("):
+                                    depth += 1
+                                elif tok in ("]", ")"):
+                                    depth -= 1
+                                parts.append(self.next()[1])
+                            types.append("".join(parts))
+                            if self.accept(","):
+                                continue
+                            self.expect(":")
+                            break
+                        branches.append((types, self.case_body()))
+                    elif self.accept("default"):
+                        self.expect(":")
+                        default_body = self.case_body()
+                    else:
+                        raise UnsupportedDraft("unsupported Go switch")
+                base = scrutinee.args[0]
+                kind_map = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
+                            "int": "i64", "int64": "i64", "int32": "i64",
+                            "map[string]any": "object", "map[string]interface{}": "object",
+                            "[]any": "array", "[]interface{}": "array"}
+                def replace_var(nodes, replacement):
+                    class Replacer(ast.NodeTransformer):
+                        def visit_Name(self, node):
+                            if node.id == var and isinstance(node.ctx, ast.Load):
+                                return copy.deepcopy(replacement)
+                            return node
+                    repl = Replacer()
+                    out = []
+                    for item in nodes:
+                        out.append(ast.fix_missing_locations(repl.visit(copy.deepcopy(item))))
+                    return out
+                result = default_body or []
+                for types, body in reversed(branches):
+                    if len(types) != 1 or types[0] not in kind_map:
+                        raise UnsupportedDraft("unsupported Go type switch case")
+                    kind = kind_map[types[0]]
+                    getter = ast.Call(func=ast.Name(id="__go_type_get", ctx=ast.Load()),
+                                      args=[copy.deepcopy(base), ast.Constant(value=kind)], keywords=[])
+                    test = ast.Call(func=ast.Name(id="__go_type_ok", ctx=ast.Load()),
+                                    args=[copy.deepcopy(base), ast.Constant(value=kind)], keywords=[])
+                    new_body = replace_var(body, getter)
+                    result = [ast.If(test=test, body=new_body, orelse=result)]
+                return result
+            self.i = save
         init = None
         if self.has_if_init():
             init = self.statement()
@@ -600,9 +683,16 @@ class GoParser:
                     raise UnsupportedDraft("bad Go var declaration")
                 names.append(extra_name)
             struct_fields = None
+            list_fields = None
             if self.peek()[1] == "struct":
                 struct_fields = self.parse_struct_fields()
                 type_text = "struct"
+            elif (self.tokens[self.i][1] == "[" and self.i + 2 < len(self.tokens)
+                    and self.tokens[self.i + 1][1] == "]" and self.tokens[self.i + 2][1] == "struct"):
+                self.next()
+                self.next()
+                list_fields = self.parse_struct_fields()
+                type_text = "[]struct"
             else:
                 type_text = self.type_string_until({"=", ";", "}"})
                 resolved_name = type_text.replace(" ", "").split(".")[-1]
@@ -622,6 +712,9 @@ class GoParser:
             compact_type = type_text.replace(" ", "")
             if expr is None and struct_fields is not None:
                 self.json_vars[names[0]] = struct_fields
+                expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
+            elif expr is None and list_fields is not None:
+                self.json_list_vars[names[0]] = list_fields
                 expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
             elif expr is None and (compact_type in ("any", "interface{}", "jsontext.Value") or compact_type in ("map[string]any", "map[string]interface{}")):
                 expr = ast.Call(func=ast.Name(id="__go_json_new", ctx=ast.Load()), args=[], keywords=[])
@@ -869,6 +962,9 @@ class GoParser:
                             depth -= 1
                         parts.append(self.next()[1])
                     asserted = "".join(parts)
+                    if asserted == "type":
+                        node = ast.Call(func=ast.Name(id="__go_type_switch", ctx=ast.Load()), args=[node], keywords=[])
+                        continue
                     kind_map = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
                                 "int": "i64", "int64": "i64", "int32": "i64", "uint": "i64", "uint64": "i64"}
                     kind = kind_map.get(asserted)

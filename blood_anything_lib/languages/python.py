@@ -142,6 +142,31 @@ class PyTranslator:
     def expr(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
             return "std.json.Value.Null", "json"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_type_ok", "__go_type_get") and len(node.args) == 2 and not node.keywords:
+            if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+                raise UnsupportedDraft("bad Go type switch metadata")
+            base_code, base_type = self.expr(node.args[0])
+            if base_type != "json":
+                raise UnsupportedDraft("unsupported Go type switch base")
+            kind = node.args[1].value
+            if node.func.id == "__go_type_ok":
+                test = {"str": "std.json.Value.is_str", "bool": "std.json.Value.is_bool",
+                        "f64": "std.json.Value.is_number", "i64": "std.json.Value.is_number",
+                        "object": "std.json.Value.is_object", "array": "std.json.Value.is_array"}.get(kind)
+                if test is None:
+                    raise UnsupportedDraft("unsupported Go type switch kind")
+                return f"{test}({base_code})", "bool"
+            if kind == "str":
+                return f"((std.json.Value.as_str({base_code}) ?? \"\").clone())", "str"
+            if kind == "bool":
+                return f"(std.json.Value.as_bool({base_code}) ?? false)", "bool"
+            if kind == "f64":
+                return f"(std.json.Value.as_f64({base_code}) ?? 0.0)", "f64"
+            if kind == "i64":
+                return f"(std.json.Value.as_i64({base_code}) ?? 0i64)", "i64"
+            if kind in ("object", "array"):
+                return base_code, "json"
+            raise UnsupportedDraft("unsupported Go type switch kind")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_type_assert" and len(node.args) == 2 and not node.keywords:
             if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
                 raise UnsupportedDraft("bad Go type assertion metadata")
@@ -2392,6 +2417,8 @@ class PyTranslator:
                 if name == "__go_make_map" and btype.startswith("map<str, ") and btype.endswith(">"):
                     return f"Map.new<str, {blood_type(btype[9:-1])}>()", btype
             args = [self.expr(arg) for arg in node.args]
+            if name == "__go_len" and len(args) == 1 and args[0][1] == "json":
+                return f"(std.json.Value.len({args[0][0]}).to_i64())", "i64"
             if name in ("__lua_len", "__rust_len", "__cpp_len", "__go_len") and len(args) == 1:
                 return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "__rust_is_empty" and len(args) == 1:
@@ -2404,6 +2431,8 @@ class PyTranslator:
                     return str(len(parts)), "i64"
                 if args[0][1] == "str":
                     return f"(std.text.char_count({args[0][0]}).to_i64())", "i64"
+                if args[0][1] == "json":
+                    return f"(std.json.Value.len({args[0][0]}).to_i64())", "i64"
                 if str(args[0][1]).startswith(("list<", "map<")):
                     return f"({args[0][0]}.len().to_i64())", "i64"
             if name == "bool" and len(args) == 1 and args[0][1] in ("i64", "f64", "str"):
@@ -3740,6 +3769,34 @@ class PyTranslator:
         ):
             source = stmt.iter.args[0]
             source_code, source_type = self.expr(source)
+            if source_type == "json":
+                target = stmt.target.id
+                saved_types = dict(self.types)
+                saved_declared = set(self.declared)
+                try:
+                    self.types[target] = "json"
+                    body = "\n".join("    " + line for line in self.stmt_lines(stmt.body))
+                finally:
+                    self.types = saved_types
+                    self.declared = saved_declared
+                pfx = self.fresh("go_jv")
+                v, arr, i, n = pfx + "_v", pfx + "_a", pfx + "_i", pfx + "_n"
+                return (
+                    f"let {v}: std.json.Value = {source_code}\n"
+                    f"let {arr}: Vec<std.json.Value> = Vec.new<std.json.Value>()\n"
+                    f"match {v} {{\n"
+                    f"    std.json.Value.List {{ items }} => {{\n"
+                    f"        let {i}: u64 = 0u64\n"
+                    f"        let {n}: u64 = items.len()\n"
+                    f"        while {i} < {n} {{\n"
+                    f"            {arr}.push(items.get({i}).clone())\n"
+                    f"            {i} = {i} + 1u64\n"
+                    f"        }}\n"
+                    f"    }},\n"
+                    f"    _ => {{}},\n"
+                    f"}}\n"
+                    f"for {target} in {arr} {{\n{body}\n}}"
+                )
             if source_type == "bytes":
                 target = stmt.target.id
                 ch_var = "go_byte_ch"

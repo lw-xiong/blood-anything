@@ -12333,3 +12333,62 @@ class GoPackageFuncAliasTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJsonListAndTypeSwitchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_struct_slice_unmarshal_and_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jsonlistprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"encoding/json\"\n\t\"strings\"\n)\n\n"
+                "func ExpandCookieJSON(raw string) (string, bool) {\n"
+                "\tvar entries []struct {\n"
+                "\t\tName  string `json:\"name\"`\n"
+                "\t\tValue string `json:\"value\"`\n"
+                "\t}\n"
+                "\tif err := json.Unmarshal([]byte(raw), &entries); err != nil || len(entries) == 0 { return \"\", false }\n"
+                "\tparts := make([]string, 0, len(entries))\n"
+                "\tfor _, entry := range entries {\n"
+                "\t\tif entry.Name == \"\" { continue }\n"
+                "\t\tparts = append(parts, entry.Name+\"=\"+entry.Value)\n"
+                "\t}\n"
+                "\tif len(parts) == 0 { return \"\", false }\n"
+                "\treturn strings.Join(parts, \"; \"), true\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_map_type_switch_draft_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module typeswitchprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\n"
+                "import (\n\t\"encoding/json\"\n\t\"strconv\"\n)\n\n"
+                "func ExportTokensField(tokensJSON, field string) string {\n"
+                "\tif tokensJSON == \"\" { return \"0\" }\n"
+                "\tvar tokens map[string]any\n"
+                "\tif err := json.Unmarshal([]byte(tokensJSON), &tokens); err != nil { return \"0\" }\n"
+                "\tswitch v := tokens[field].(type) {\n"
+                "\tcase float64:\n"
+                "\t\treturn strconv.FormatInt(int64(v), 10)\n"
+                "\tcase string:\n"
+                "\t\treturn v\n"
+                "\tdefault:\n"
+                "\t\treturn \"0\"\n"
+                "\t}\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
