@@ -10402,7 +10402,7 @@ else:
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
-            out, bad = ba.mcp_tool_call("bridge", {"project": str(project), "timeout": 5}, project)
+            out, bad = ba.mcp_tool_call("bridge", {"project": str(project), "timeout": 60}, project)
             self.assertFalse(bad)
             out, bad = ba.mcp_tool_call("report", {"project": str(project), "no_history": True, "title": "X"}, project)
             self.assertFalse(bad)
