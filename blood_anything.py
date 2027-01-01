@@ -10736,6 +10736,8 @@ class PyTranslator:
                 return code, btype
             if isinstance(node.op, ast.Not) and btype == "bool":
                 return f"(!{code})", "bool"
+            if isinstance(node.op, ast.Invert) and btype == "i64":
+                return f"(~{code})", "i64"
             raise UnsupportedDraft("unsupported unary op")
         if isinstance(node, ast.BinOp):
             left, lt = self.expr(node.left)
@@ -12878,7 +12880,7 @@ class PyTranslator:
                     return f"{name}[{index_code}.to_u64()] = {value_code}"
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
             name = stmt.target.id
-            if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
+            if name not in self.types or not isinstance(stmt.op, (ast.Add, ast.Sub, ast.Mult, ast.Mod, ast.Div, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
                 raise UnsupportedDraft("unsupported augmented assignment")
             code, btype = self.expr(stmt.value)
             left_type = self.types[name]
@@ -12910,12 +12912,20 @@ class PyTranslator:
                 else:
                     self.string_chunks(stmt.value, chunks)
                 return f"{name} = {blood_interp(chunks)}"
-            sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.BitAnd: "&", ast.BitOr: "|",
-                   ast.BitXor: "^", ast.LShift: "<<", ast.RShift: ">>"}[type(stmt.op)]
+            sym = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%", ast.Div: "/", ast.BitAnd: "&",
+                   ast.BitOr: "|", ast.BitXor: "^", ast.LShift: "<<", ast.RShift: ">>"}[type(stmt.op)]
             if isinstance(stmt.op, (ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
                 if left_type != "i64" or btype != "i64":
                     raise UnsupportedDraft("bitwise operands must be i64")
                 return f"{name} = {name} {sym} {code}"
+            if isinstance(stmt.op, ast.Mod):
+                if left_type != "i64" or btype != "i64":
+                    raise UnsupportedDraft("modulo operands must be i64")
+                return f"{name} = {name} % {code}"
+            if isinstance(stmt.op, ast.Div):
+                if left_type not in ("i64", "f64") or btype not in ("i64", "f64"):
+                    raise UnsupportedDraft("division operands must be numeric")
+                return f"{name} = {name} / {code}"
             if left_type == btype and left_type in ("i64", "f64"):
                 return f"{name} = {name} {sym} {code}"
             if left_type in ("i64", "f64") and btype in ("i64", "f64") and sym != "*":
@@ -13081,13 +13091,19 @@ class PyTranslator:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
             args = node.args
             if len(args) == 1:
-                start_code = "0"
+                start_code = "0i64"
                 stop_code, stop_type = self.expr(args[0])
+                if isinstance(args[0], ast.Constant) and isinstance(args[0].value, int):
+                    stop_code = f"{stop_code}i64"
             elif len(args) in (2, 3):
                 start_code, start_type = self.expr(args[0])
                 stop_code, stop_type = self.expr(args[1])
                 if start_type != "i64":
                     raise UnsupportedDraft("range start must be i64")
+                if isinstance(args[0], ast.Constant) and isinstance(args[0].value, int):
+                    start_code = f"{start_code}i64"
+                if isinstance(args[1], ast.Constant) and isinstance(args[1].value, int):
+                    stop_code = f"{stop_code}i64"
                 if len(args) == 3:
                     if not (isinstance(args[2], ast.Constant) and args[2].value == 1):
                         raise UnsupportedDraft("only range step 1 is supported")
@@ -14978,13 +14994,19 @@ class GoParser:
                     expr = self.expression()
                     self.accept(";")
                     return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
-            if self.peek()[1] in ("&", "|", "^", "<<", ">>") and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1][1] == "=":
-                bit_ops = {"&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift}
+            if self.peek()[1] in ("&", "|", "^", "<<", ">>", "%", "/") and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1][1] == "=":
+                op_map = {"&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift,
+                          "%": ast.Mod, "/": ast.Div}
                 token = self.next()[1]
                 self.next()
                 expr = self.expression()
                 self.accept(";")
-                return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=bit_ops[token](), value=expr)
+                return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op_map[token](), value=expr)
+            for token, op in (("/=", ast.Div), ("%=", ast.Mod)):
+                if self.accept(token):
+                    expr = self.expression()
+                    self.accept(";")
+                    return ast.AugAssign(target=ast.Name(id=self.param_map.get(name, name), ctx=ast.Store()), op=op(), value=expr)
             for token, op in (("++", ast.Add), ("--", ast.Sub)):
                 if self.accept(token):
                     self.accept(";")
@@ -15074,6 +15096,8 @@ class GoParser:
             return ast.UnaryOp(op=ast.USub(), operand=self.unary())
         if self.accept("+"):
             return ast.UnaryOp(op=ast.UAdd(), operand=self.unary())
+        if self.accept("^"):
+            return ast.UnaryOp(op=ast.Invert(), operand=self.unary())
         node = self.primary()
         while self.peek()[1] in ("[", ".", "("):
             node = self.postfix(node)

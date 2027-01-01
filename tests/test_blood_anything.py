@@ -8203,6 +8203,47 @@ else:
             self.assertEqual(sorted(report["drafted"]), ["app:cursor_checksum_at", "app:is_public_i_pv4"], report["skipped"])
             self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
 
+    def test_go_draft_bitwise_not_div_mod_assign_and_literal_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "app.go").write_text(
+                "package app\n"
+                "\n"
+                "import \"encoding/hex\"\n"
+                "\n"
+                "func Itoa(n int) string {\n"
+                "\tif n == 0 { return \"0\" }\n"
+                "\tvar buf [20]byte\n"
+                "\ti := len(buf)\n"
+                "\tfor n > 0 {\n"
+                "\t\ti--\n"
+                "\t\tbuf[i] = byte('0' + n%10)\n"
+                "\t\tn /= 10\n"
+                "\t}\n"
+                "\treturn string(buf[i:])\n"
+                "}\n"
+                "\n"
+                "func DescendingTimeHex(timeMs uint64, counter uint64) string {\n"
+                "\tcurrent := timeMs*0x1000 + counter\n"
+                "\tvalue := ^current & (uint64(1)<<48 - 1)\n"
+                "\tvar timeBytes [6]byte\n"
+                "\tfor i := range 6 {\n"
+                "\t\ttimeBytes[i] = byte((value >> (40 - 8*uint64(i))) & 0xff)\n"
+                "\t}\n"
+                "\treturn hex.EncodeToString(timeBytes[:])\n"
+                "}\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=False, timeout=60, only=None)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(sorted(state["units"]), ["app:descending_time_hex", "app:itoa"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), json=True)), 0)
+            report = json.loads(buf.getvalue())
+            self.assertEqual(sorted(report["drafted"]), ["app:descending_time_hex", "app:itoa"], report["skipped"])
+            self.assertEqual(ba.run_gate(project, state, held_out=0), 0)
+
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK not installed")
     def test_java_builtin_arrays_record(self):
         with tempfile.TemporaryDirectory() as tmp:
