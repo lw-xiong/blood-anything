@@ -523,6 +523,12 @@ class PyTranslator:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "fileinfo" and not node.keywords and not node.args and node.func.attr in ("IsDir", "Size"):
             var = node.func.value.id
             return ("(" + var + ".0)" if node.func.attr == "IsDir" else "(" + var + ".1)", "bool" if node.func.attr == "IsDir" else "i64")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "urlvalues" and node.func.attr == "Get" and not node.keywords and len(node.args) == 1:
+            kc, kt = self.expr(node.args[0])
+            if kt != "str":
+                raise UnsupportedDraft("url.Values.Get needs str")
+            var = node.func.value.id
+            return f"(({var}).get(({kc}).clone()) ?? \"\").clone()", "str"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "urlvalues" and node.func.attr == "Encode" and not node.keywords and not node.args:
             var = node.func.value.id
             vp = self.fresh("go_uv")
@@ -1357,6 +1363,84 @@ class PyTranslator:
                 if t != "str":
                     raise UnsupportedDraft("filepath.IsAbs needs str")
                 return f"std.path.is_abs_in(std.path.PathFlavor.Posix, {c})", "bool"
+            if name == "__go_url_parse_query" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("url.ParseQuery needs str")
+                v = self.fresh("go_upq")
+                s_, m_, parts_, part_, kv_, k_, val_ = v+"_s", v+"_m", v+"_parts", v+"_part", v+"_kv", v+"_k", v+"_v"
+                return (
+                    f"({{ let {s_}: str = ({ac}).clone()\n"
+                    f"    let {m_}: Map<str, str> = Map.new<str, str>()\n"
+                    f"    let {parts_} = std.text.split({s_}, \"&\")\n"
+                    f"    for {part_} in {parts_} {{\n"
+                    f"        if {part_}.len() > 0u64 {{\n"
+                    f"            let {kv_} = std.text.splitn({part_}.clone(), \"=\", 2u64)\n"
+                    f"            let {k_}: str = {kv_}[0u64].clone()\n"
+                    f"            let {val_}: str = if {kv_}.len() > 1u64 {{ {kv_}[1u64].clone() }} else {{ \"\" }}\n"
+                    f"            if {k_}.len() > 0u64 && !{m_}.contains({k_}.clone()) {{ {m_}.insert({k_}, {val_}) }}\n"
+                    f"        }}\n"
+                    f"    }}\n"
+                    f"    ({m_}, true)\n"
+                    f"}})",
+                    "tuple<urlvalues, bool>",
+                )
+            if name == "__go_path_match" and len(node.args) == 2 and not node.keywords:
+                pc, pt = self.expr(node.args[0])
+                sc, st = self.expr(node.args[1])
+                if pt != "str" or st != "str":
+                    raise UnsupportedDraft("path.Match needs str")
+                v = self.fresh("go_pm")
+                p_, s_ = v+"_p", v+"_s"
+                lines = [
+                    f"({{ let {p_}: str = ({pc}).clone()",
+                    f"    let {s_}: str = ({sc}).clone()",
+                    f"    let {v}_pi: i64 = 0i64",
+                    f"    let {v}_si: i64 = 0i64",
+                    f"    let {v}_star: i64 = -1i64",
+                    f"    let {v}_mark: i64 = 0i64",
+                    f"    let {v}_ok: bool = true",
+                    f"    while {v}_si < {s_}.len().to_i64() {{",
+                    f"        if {v}_pi < {p_}.len().to_i64() && ({p_}.byte({v}_pi.to_u64()).to_i64() == 63i64 || {p_}.byte({v}_pi.to_u64()) == {s_}.byte({v}_si.to_u64())) {{",
+                    f"            {v}_pi = {v}_pi + 1i64",
+                    f"            {v}_si = {v}_si + 1i64",
+                    f"        }} else {{",
+                    f"            if {v}_pi < {p_}.len().to_i64() && {p_}.byte({v}_pi.to_u64()).to_i64() == 42i64 {{",
+                    f"                {v}_star = {v}_pi",
+                    f"                {v}_mark = {v}_si",
+                    f"                {v}_pi = {v}_pi + 1i64",
+                    f"            }} else {{",
+                    f"                if {v}_star >= 0i64 {{",
+                    f"                    {v}_pi = {v}_star + 1i64",
+                    f"                    {v}_mark = {v}_mark + 1i64",
+                    f"                    {v}_si = {v}_mark",
+                    f"                }} else {{ {v}_ok = false; break }}",
+                    f"            }}",
+                    f"        }}",
+                    f"    }}",
+                    f"    if {v}_ok {{",
+                    f"        while {v}_pi < {p_}.len().to_i64() && {p_}.byte({v}_pi.to_u64()).to_i64() == 42i64 {{ {v}_pi = {v}_pi + 1i64 }}",
+                    f"        if {v}_pi != {p_}.len().to_i64() {{ {v}_ok = false }}",
+                    f"    }}",
+                    f"    ({v}_ok, true)",
+                    f"}})",
+                ]
+                return "\n".join(lines), "tuple<bool, bool>"
+            if name == "__go_mime_type_by_ext" and len(node.args) == 1 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("mime.TypeByExtension needs str")
+                table = {".wasm": "application/wasm", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                         ".webp": "image/webp", ".pdf": "application/pdf", ".xml": "text/xml; charset=utf-8",
+                         ".zip": "application/zip", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".csv": "text/csv; charset=utf-8",
+                         ".avif": "image/avif", ".bmp": "image/bmp", ".ico": "image/vnd.microsoft.icon", ".mjs": "text/javascript; charset=utf-8"}
+                pfx = self.fresh("go_mt")
+                e = pfx+"_e"
+                lines = [f"({{ let {e}: str = ({ac}).clone()", f"    let {pfx}_r: str = \"\""]
+                for ext, mime_val in table.items():
+                    lines.append(f"    if {e} == {blood_literal(ext)} {{ {pfx}_r = {blood_literal(mime_val)} }}")
+                lines.append(f"    {pfx}_r\n}})")
+                return "\n".join(lines), "str"
             if name == "__go_path_rel" and len(node.args) == 2 and not node.keywords:
                 bc, bt = self.expr(node.args[0])
                 tc, tt = self.expr(node.args[1])
@@ -3843,7 +3927,7 @@ class PyTranslator:
         if all(isinstance(target, ast.Name) for target in targets):
             value_code, value_type = self.expr(stmt.value)
             parts = tuple_parts(value_type)
-            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time", "json") or (isinstance(part, str) and part.startswith(("list<", "map<", "row:"))) for part in parts):
+            if parts is not None and len(parts) == len(targets) and all(part in ("i64", "f64", "bool", "str", "bytes", "url", "fileinfo", "time", "json", "urlvalues") or (isinstance(part, str) and part.startswith(("list<", "map<", "row:"))) for part in parts):
                 lines = []
                 tmp = "tuple_tmp"
                 while tmp in self.types or tmp in self.params:
@@ -3853,7 +3937,7 @@ class PyTranslator:
                     name = target.id
                     if name == "_":
                         continue
-                    need_clone = part == "str" or part == "bytes" or (isinstance(part, str) and part.startswith(("list<", "map<", "row:")))
+                    need_clone = part in ("str", "bytes", "urlvalues") or (isinstance(part, str) and part.startswith(("list<", "map<", "row:")))
                     field = f"{tmp}.{index}.clone()" if need_clone else f"{tmp}.{index}"
                     decl_type = "str" if part.startswith("row:") else blood_type(part)
                     if name in self.declared or name in self.types:

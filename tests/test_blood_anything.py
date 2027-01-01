@@ -12933,3 +12933,22 @@ class GoIotaUtf8RegexTupleBatchTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoMimeAndUrlParseQueryTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_mime_type_by_extension_and_url_parse_query(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module mimeqprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport (\n\t\"mime\"\n\t\"path\"\n\t\"strings\"\n\t\"net/url\"\n)\n\n"
+                "func CType(name string) string { switch path.Ext(name) { case \".js\": return \"text/javascript; charset=utf-8\"; case \".png\": return \"image/png\" }; if t := mime.TypeByExtension(path.Ext(name)); t != \"\" { return t }; return \"application/octet-stream\" }\n"
+                "func ExtractU(raw string) string { vals, err := url.ParseQuery(strings.TrimPrefix(raw, \"?\")); if err != nil { return \"\" }; return vals.Get(\"u\") }\n"
+                "func MatchGlob(pattern, name string) bool { matched, err := path.Match(strings.ToLower(pattern), strings.ToLower(name)); if err != nil { return false }; return matched }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

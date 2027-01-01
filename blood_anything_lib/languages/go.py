@@ -1885,6 +1885,14 @@ class GoParser:
                 if uname not in umap or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported utf8.{uname}")
                 return ast.Call(func=ast.Name(id=umap[uname], ctx=ast.Load()), args=uargs, keywords=[])
+            if tok == "mime" and self.peek()[1] == ".":
+                self.next()
+                _, mname = self.next()
+                if mname == "TypeByExtension" and self.peek()[1] == "(":
+                    margs = self.args()
+                    if len(margs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_mime_type_by_ext", ctx=ast.Load()), args=margs, keywords=[])
+                raise UnsupportedDraft(f"unsupported mime.{mname}")
             if tok in ("filepath", "path") and self.peek()[1] == ".":
                 pkg_name = tok
                 self.next()
@@ -1892,6 +1900,8 @@ class GoParser:
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported {pkg_name}.{fname}")
                 fargs = self.args()
+                if fname == "Match" and len(fargs) == 2:
+                    return ast.Call(func=ast.Name(id="__go_path_match", ctx=ast.Load()), args=fargs, keywords=[])
                 fmap = {"Join": "__go_path_join", "Base": "__go_path_base", "Dir": "__go_path_dir",
                         "Ext": "__go_path_ext", "Clean": "__go_path_clean", "ToSlash": "__go_path_identity",
                         "FromSlash": "__go_path_identity", "IsAbs": "__go_path_is_abs", "Rel": "__go_path_rel",
@@ -2037,7 +2047,7 @@ class GoParser:
                 uargs = self.args()
                 url_map = {"QueryEscape": "__go_url_query_escape", "PathEscape": "__go_url_path_escape",
                            "QueryUnescape": "__go_url_query_unescape", "PathUnescape": "__go_url_path_unescape",
-                           "Parse": "__go_url_parse"}
+                           "Parse": "__go_url_parse", "ParseQuery": "__go_url_parse_query"}
                 if uname not in url_map or len(uargs) != 1:
                     raise UnsupportedDraft(f"unsupported url.{uname}")
                 return ast.Call(func=ast.Name(id=url_map[uname], ctx=ast.Load()), args=uargs, keywords=[])
