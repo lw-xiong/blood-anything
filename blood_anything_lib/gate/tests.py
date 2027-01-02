@@ -138,7 +138,11 @@ def add_env_needs(port_text):
             return port_text
 
 
-def tests_for_entry(key, info, env_wrap=False):
+def failing_functions(port_text):
+    return set(re.findall(r"(?m)^pub\s+fn\s+(\w+)[^\n]*\bfails\s*\{", port_text))
+
+
+def tests_for_entry(key, info, env_wrap=False, failing_fns=()):
     fn = info["blood_fn"]
     fails = bool(info.get("errors"))
     arg_types = info.get("arg_types") or []
@@ -148,7 +152,7 @@ def tests_for_entry(key, info, env_wrap=False):
     for index, record in enumerate(info.get("records", []), start=1):
         title = blood_literal(f"{key} case {index}")
         setup, args = map_setup(record["args"], arg_types, f"a{index}")
-        call = f"{fn}({args})?"
+        call = f"{fn}({args})?" if fn in failing_fns else f"{fn}({args})"
         if map_result:
             variable = f"got_{index}"
             key_type, value_type = map_parts(return_type)
@@ -182,11 +186,11 @@ def tests_for_entry(key, info, env_wrap=False):
     return "\n\n".join(blocks)
 
 
-def tests_text(state, env_fns=()):
+def tests_text(state, env_fns=(), failing_fns=()):
     parts = [f"namespace {NAMESPACE}"]
     for key in sorted(state["units"]):
         info = state["units"][key]
-        text = tests_for_entry(key, info, info.get("blood_fn") in env_fns)
+        text = tests_for_entry(key, info, info.get("blood_fn") in env_fns, failing_fns)
         if text:
             parts.append(text)
     return "\n\n".join(parts) + "\n"
@@ -194,8 +198,10 @@ def tests_text(state, env_fns=()):
 
 def write_tests(project, state):
     port_path = project / "blood/port.blood"
-    env_fns = any_needing_functions(port_path.read_text()) if port_path.exists() else set()
-    write_text(project / "blood/port_tests.blood", tests_text(state, env_fns))
+    port_text = port_path.read_text() if port_path.exists() else ""
+    env_fns = any_needing_functions(port_text) if port_text else set()
+    failing_fns = failing_functions(port_text)
+    write_text(project / "blood/port_tests.blood", tests_text(state, env_fns, failing_fns))
 
 
 def write_package(project):

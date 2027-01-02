@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from blood_anything_lib.compiler import (blood_bin)
 from blood_anything_lib.config import (SCHEMA, __version__)
-from blood_anything_lib.gate.tests import (any_needing_functions, tests_text, unported_units)
+from blood_anything_lib.gate.tests import (any_needing_functions, failing_functions, tests_text, unported_units)
 from blood_anything_lib.state import (load_state)
 
 
@@ -78,7 +78,7 @@ def cmd_mutate(args):
     if unported:
         print("mutate failed: unported units remain; run gate first")
         return 1
-    baseline_tests = tests_text(state, any_needing_functions(port_text))
+    baseline_tests = tests_text(state, any_needing_functions(port_text), failing_functions(port_text))
     candidates = mutation_candidates(port_text)
     limit = max(1, args.limit)
     candidates = candidates[:limit]
