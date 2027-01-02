@@ -14081,3 +14081,18 @@ class GoRegistryModelLookupTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoModelTransportMapTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_nested_map_transport_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module transportprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "strings"\n\nvar modelTransports = map[string]map[string]string{\n\t"gemini": {\n\t\t"gemini-2.5-flash-native-audio-preview-09-17": "gemini-live",\n\t\t"gemini-3.5-transcribe-live":                 "gemini-live",\n\t},\n\t"vertex": {\n\t\t"gemini-live-2.5": "vertex-live",\n\t},\n}\n\nfunc ResolveModelTransport(provider string, model string) string {\n\tbyModel, ok := modelTransports[strings.ToLower(provider)]\n\tif !ok {\n\t\treturn ""\n\t}\n\treturn strings.TrimSpace(byModel[model])\n}\n\nfunc T1(s string) string { return ResolveModelTransport("GEMINI", "gemini-3.5-transcribe-live") }\nfunc T2(s string) string { return ResolveModelTransport("Vertex", " gemini-live-2.5 ") }\nfunc T3(s string) string { return ResolveModelTransport("nope", "x") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
