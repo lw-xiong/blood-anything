@@ -552,6 +552,23 @@ class PyTranslator:
                 f"    \"${{{hx}[0u64..8u64].clone()}}-${{{hx}[8u64..12u64].clone()}}-${{{hx}[12u64..16u64].clone()}}-${{{hx}[16u64..20u64].clone()}}-${{{hx}[20u64..32u64].clone()}}\" }})\n",
                 "str",
             )
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_new_string" and not node.args and not node.keywords:
+            return '"00000000-0000-0000-0000-000000000000"', "str"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_from_bytes" and len(node.args) == 1 and not node.keywords:
+            b_code, b_type = self.expr(node.args[0])
+            if b_type not in ("bytes", "list<u8>"):
+                raise UnsupportedDraft("uuid.FromBytes needs bytes")
+            pfx = self.fresh("go_uf")
+            bb, bx, ok = pfx + "_b", pfx + "_x", pfx + "_ok"
+            return (
+                f"({{ let {bb}: Vec<u8> = ({b_code}).clone()\n"
+                f"    let {ok}: bool = {bb}.len() == 16u64\n"
+                f"    let {bx}: str = if {ok} {{ std.enc.hex_str({bb}) }} else {{ \"\" }}\n"
+                f"    let {pfx}_u: str = if {ok} {{ \"${{{bx}[0u64..8u64].clone()}}-${{{bx}[8u64..12u64].clone()}}-${{{bx}[12u64..16u64].clone()}}-${{{bx}[16u64..20u64].clone()}}-${{{bx}[20u64..32u64].clone()}}\" }} else {{ \"\" }}\n"
+                f"    ({pfx}_u, {ok})\n"
+                f"}})",
+                "tuple<str, bool>",
+            )
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_uuid_parse" and len(node.args) == 1 and not node.keywords:
             s_code, s_type = self.expr(node.args[0])
             if s_type != "str":
@@ -3101,10 +3118,21 @@ class PyTranslator:
                 return "\n".join(lines), base_type
             if name == "__go_copy" and len(node.args) == 2 and not node.keywords:
                 dst_node, src_node = node.args
+                if isinstance(dst_node, ast.Subscript) and isinstance(dst_node.slice, ast.Slice) and dst_node.slice.lower is None and dst_node.slice.upper is None and isinstance(dst_node.value, ast.Name):
+                    dst_node = dst_node.value
                 if not isinstance(dst_node, ast.Name):
                     raise UnsupportedDraft("copy target must be a local list")
                 dst_code, dst_type = self.expr(dst_node)
                 src_code, src_type = self.expr(src_node)
+                if dst_type == "bytes" and src_type == "bytes":
+                    var = self.fresh("go_cp")
+                    item = self.fresh("go_cpi")
+                    srcv = self.fresh("go_cps")
+                    return (
+                        f"({{ let {srcv}: Vec<u8> = ({src_code}).clone(); let {var}: i64 = if {dst_code}.len() < {srcv}.len() {{ {dst_code}.len().to_i64() }} else {{ {srcv}.len().to_i64() }}; "
+                        f"for {item} in 0..{var} {{ {dst_code}[{item}.to_u64()] = {srcv}[{item}.to_u64()] }}; {var} }})",
+                        "i64",
+                    )
                 if not (isinstance(dst_type, str) and dst_type.startswith("list<") and dst_type.endswith(">")) or dst_type != src_type:
                     raise UnsupportedDraft("copy needs matching lists")
                 inner = dst_type[5:-1]

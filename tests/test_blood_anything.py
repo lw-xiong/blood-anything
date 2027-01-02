@@ -14261,3 +14261,22 @@ class GoEffectPropagationAndLoopMutationTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoUuidFromBytesCopyTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_uuid_from_bytes_and_bytes_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module uuidprobe\n\ngo 1.22\n\nrequire github.com/google/uuid v1.6.0\n\nreplace github.com/google/uuid => ./uuid\n")
+            go_src = 'package app\n\nimport (\n\t"crypto/sha1"\n\t"github.com/google/uuid"\n)\n\nfunc stableConversationUUID(key string) string {\n\tsum := sha1.Sum([]byte(key))\n\tvar b [16]byte\n\tcopy(b[:], sum[:16])\n\tb[6] = (b[6] & 0x0f) | 0x50\n\tb[8] = (b[8] & 0x3f) | 0x80\n\tu, err := uuid.FromBytes(b[:])\n\tif err != nil {\n\t\treturn uuid.NewString()\n\t}\n\treturn u.String()\n}\n\nfunc C1(s string) string { return stableConversationUUID(s) }\n'
+            uuid_src = 'package uuid\n\nimport (\n\t"encoding/hex"\n\t"errors"\n)\n\ntype UUID [16]byte\n\nfunc FromBytes(b []byte) (UUID, error) {\n\tvar u UUID\n\tif len(b) != 16 {\n\t\treturn u, errors.New("invalid UUID length")\n\t}\n\tcopy(u[:], b)\n\treturn u, nil\n}\n\nfunc (u UUID) String() string {\n\th := hex.EncodeToString(u[:])\n\treturn h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]\n}\n\nfunc NewString() string { return "00000000-0000-0000-0000-000000000000" }\n'
+            (project / "app.go").write_text(go_src)
+            (project / "uuid").mkdir()
+            (project / "uuid/go.mod").write_text("module github.com/google/uuid\n\ngo 1.22\n")
+            (project / "uuid/uuid.go").write_text(uuid_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

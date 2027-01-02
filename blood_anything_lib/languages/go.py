@@ -2226,15 +2226,21 @@ class GoParser:
             if tok == "uuid" and self.peek()[1] == ".":
                 self.next()
                 _, uname = self.next()
-                if uname in ("NewSHA1", "Parse") and self.peek()[1] == "(":
+                if uname == "NewString" and self.peek()[1] == "(":
+                    uargs = self.args()
+                    if uargs:
+                        raise UnsupportedDraft("uuid.NewString takes no arguments")
+                    return ast.Call(func=ast.Name(id="__go_uuid_new_string", ctx=ast.Load()), args=[], keywords=[])
+                if uname in ("NewSHA1", "Parse", "FromBytes") and self.peek()[1] == "(":
                     uargs = self.args()
                     if uname == "NewSHA1":
                         if len(uargs) != 2:
                             raise UnsupportedDraft("uuid.NewSHA1 needs two arguments")
                         return ast.Call(func=ast.Name(id="__go_uuid_new_sha1", ctx=ast.Load()), args=uargs, keywords=[])
                     if len(uargs) != 1:
-                        raise UnsupportedDraft("uuid.Parse needs one argument")
-                    return ast.Call(func=ast.Name(id="__go_uuid_parse", ctx=ast.Load()), args=uargs, keywords=[])
+                        raise UnsupportedDraft(f"uuid.{uname} needs one argument")
+                    helper = "__go_uuid_parse" if uname == "Parse" else "__go_uuid_from_bytes"
+                    return ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=uargs, keywords=[])
                 raise UnsupportedDraft(f"unsupported uuid.{uname}")
             if tok == "time" and self.peek()[1] == ".":
                 self.next()
