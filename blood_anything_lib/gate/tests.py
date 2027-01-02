@@ -1,6 +1,8 @@
 """Generated module: gate.tests (split from blood_anything.py)."""
 import hashlib
 import re
+import subprocess
+from blood_anything_lib.compiler import blood_bin
 from blood_anything_lib.code_utils import (extract_function)
 from blood_anything_lib.config import (BLOOD_KEYWORDS, NAMESPACE, PORT_ERROR)
 from blood_anything_lib.recorders.common import (blood_default_literal, blood_literal, blood_literal_typed, blood_type, coerce_map_key, map_parts, option_inner, tuple_parts)
@@ -197,6 +199,7 @@ def tests_text(state, env_fns=(), failing_fns=()):
 
 
 def write_tests(project, state):
+    write_package(project)
     port_path = project / "blood/port.blood"
     port_text = port_path.read_text() if port_path.exists() else ""
     env_fns = any_needing_functions(port_text) if port_text else set()
@@ -207,8 +210,20 @@ def write_tests(project, state):
 def write_package(project):
     blood_dir = project / "blood"
     manifest = blood_dir / "package.blood"
+    uses_regex = "regex." in "\n".join(p.read_text() for p in blood_dir.glob("*.blood"))
     if not manifest.exists():
-        write_text(manifest, f'Package {{\n    name: "{NAMESPACE}"\n    version: "0.1.0"\n}}\n')
+        deps = '    deps: [Dep { name: "regex", source: .Blood }]\n' if uses_regex else ""
+        write_text(manifest, f'Package {{\n    name: "{NAMESPACE}"\n    version: "0.1.0"\n{deps}}}\n')
+    elif uses_regex:
+        manifest_text = manifest.read_text()
+        if "name: \"regex\"" not in manifest_text:
+            manifest_text = re.sub(r"}\s*$", '    deps: [Dep { name: "regex", source: .Blood }]\n}\n', manifest_text, count=1)
+            write_text(manifest, manifest_text)
+    lock = blood_dir / "package.lock"
+    if uses_regex and (not lock.exists() or '"regex"' not in lock.read_text()):
+        if lock.exists():
+            lock.unlink()
+        subprocess.run([blood_bin(), "pkg", "lock"], cwd=blood_dir, capture_output=True, text=True, timeout=60)
     agents = blood_dir / "AGENTS.md"
     if not agents.exists():
         write_text(agents, """# Blood port

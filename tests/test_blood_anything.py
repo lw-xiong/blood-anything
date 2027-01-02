@@ -14295,3 +14295,25 @@ class GoSamePackageHelperTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexPackageFallbackTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regex_replace_match_find_via_regex_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text('package app\n\nimport "regexp"\n\nvar re = regexp.MustCompile(`(?i)foo\\s+(\\w+)`)\n\nfunc R1(s string) string { return re.ReplaceAllString(s, "X:$1") }\nfunc R0(s string) string { return re.ReplaceAllString(s, "") }\nfunc M1(s string) bool { return re.MatchString(s) }\nfunc I1(s string) []int { return re.FindStringIndex(s) }\nfunc S1(s string) []string { return re.FindStringSubmatch(s) }\n')
+            cases = project / "cases.json"
+            cases.write_text(json.dumps({
+                "app:r1": [["FOO bar and foo baz"], ["nothing here"]],
+                "app:r0": [["FOO bar and foo baz"], ["nothing here"]],
+                "app:m1": [["xx FOO y"], ["nope"]],
+                "app:i1": [["xx FOO y"], ["nope"]],
+                "app:s1": [["xx FOO y"], ["nope"]],
+            }))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=str(cases), adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

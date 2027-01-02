@@ -1545,7 +1545,11 @@ class PyTranslator:
         simple_matcher = _rx_simple_class_match(pattern, ac, pfx)
         if simple_matcher is not None:
             return simple_matcher, "bool"
-        raise UnsupportedDraft("unsupported regex pattern")
+        m_ = pfx + "_m"
+        return (
+            f"({{ let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre({blood_literal(pattern)})? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}; {m_}.is_match(({ac}).clone()) }})",
+            "bool",
+        )
 
     def regex_replace_code(self, pattern, src_node, repl_node):
         sc, st = self.expr(src_node)
@@ -1558,7 +1562,74 @@ class PyTranslator:
             return matched
         if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
             return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
-        raise UnsupportedDraft("unsupported regex replacement")
+        # Generic fallback through Blood's regex package.
+        m_, s_, r_, o_, pos_, done_, pref_ = pfx+"_m", pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_p", pfx+"_d", pfx+"_rest"
+        lines = [
+            f"({{ let {s_}: str = ({sc}).clone()",
+            f"    let {r_}: str = ({rc}).clone()",
+            f"    let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre({blood_literal(pattern)})? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}",
+            f"    let {o_}: str = \"\"",
+            f"    let {pos_}: u64 = 0u64",
+            f"    let {done_}: bool = false",
+            f"    while {pos_} <= {s_}.len() && !{done_} {{",
+            f"        match {m_}.captures_at({s_}.clone(), {pos_}) {{",
+            f"            .Some(rx_groups) => {{",
+            f"                if rx_groups.len() > 0u64 {{ match rx_groups[0u64] {{",
+            f"                    .Some(sp) => {{ if sp.lo < {pos_} {{ {done_} = true }} else {{",
+            f"                        {o_}.push({s_}[{pos_}..sp.lo].clone())",
+            f"                        {o_}.push({r_}.clone())",
+            f"                        {pos_} = sp.hi",
+            f"                        if sp.lo == sp.hi {{ if {pos_} < {s_}.len() {{ {pos_} = {pos_} + 1u64 }} else {{ {pos_} = {s_}.len() + 1u64 }} }}",
+            f"                    }} }}",
+            f"                    .None => {{ {done_} = true }}",
+            f"                }} }} else {{ {done_} = true }}",
+            f"            }}",
+            f"            .None => {{ {done_} = true }}",
+            f"        }}",
+            f"    }}",
+            f"    if {pos_} <= {s_}.len() {{ {o_}.push({s_}[{pos_}..].clone()) }}",
+            f"    {o_}\n}})",
+        ]
+        # handle static replacement expansion for $N / ${N}
+        import ast as _ast
+        if isinstance(repl_node, _ast.Constant) and isinstance(repl_node.value, str):
+            text = repl_node.value
+            # simpler: build expansion logic replacing push_str(r_...) line
+            segs = []
+            i = 0
+            while i < len(text):
+                if text[i] == "$":
+                    if i+1 < len(text) and text[i+1] == "$":
+                        segs.append(("lit", "$")); i += 2; continue
+                    j = i+1
+                    if j < len(text) and text[j] == "{":
+                        k = text.find("}", j)
+                        if k > j and text[j+1:k].isdigit():
+                            segs.append(("grp", int(text[j+1:k]))); i = k+1; continue
+                    k = j
+                    while k < len(text) and text[k].isdigit():
+                        k += 1
+                    if k > j:
+                        segs.append(("grp", int(text[j:k]))); i = k; continue
+                    segs.append(("lit", "$")); i += 1
+                else:
+                    k = i
+                    while k < len(text) and text[k] != "$":
+                        k += 1
+                    segs.append(("lit", text[i:k])); i = k
+            if any(kind == "grp" for kind, _ in segs):
+                exp_lines = [f"                        let rx_rep: str = \"\""]
+                for kind, val in segs:
+                    if kind == "lit":
+                        exp_lines.append(f"                        rx_rep.push({blood_literal(val)})")
+                    else:
+                        exp_lines.append(f"                        if rx_groups.len() > {val}u64 {{ match rx_groups[{val}u64] {{ .Some(gsp) => rx_rep.push({s_}[gsp.lo..gsp.hi].clone()), .None => {{}} }} }}")
+                exp_lines.append(f"                        {o_}.push(rx_rep.clone())")
+                old_line = f"                        {o_}.push({r_}.clone())"
+                lines = [l for l in lines if l != old_line]
+                idx = next(i for i, l in enumerate(lines) if l.startswith(f"                        {o_}.push({s_}[{pos_}..sp.lo]"))
+                lines = lines[:idx+1] + exp_lines + lines[idx+1:]
+        return "\n".join(lines), "str"
 
     def call(self, node):
         if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and not node.keywords:
@@ -1571,6 +1642,80 @@ class PyTranslator:
                 found = find_pattern(node.func.attr, pat, self, node)
                 if found is not None:
                     return found
+            if isinstance(pat, str) and node.func.attr in ("FindString", "FindStringIndex", "FindStringSubmatch", "FindAllStringSubmatch", "FindAllStringIndex") and node.args:
+                ac, at = self.expr(node.args[0])
+                if at != "str":
+                    raise UnsupportedDraft("regex find needs str")
+                pfx = self.fresh("go_rf")
+                m_, s_ = pfx + "_m", pfx + "_s"
+                comp = f"try {{ regex.compile_pcre({blood_literal(pat)})? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}"
+                line0 = [f"({{ let {s_}: str = ({ac}).clone()", f"    let {m_}: regex.PcreMatcher = {comp}"]
+                meth = node.func.attr
+                if meth == "FindString":
+                    body = [
+                        f"    match {m_}.find({s_}.clone()) {{",
+                        f"        .Some(sp) => {s_}[sp.lo..sp.hi].clone(),",
+                        f"        .None => \"\"",
+                        f"    }}",
+                    ]
+                    return ("\n".join(line0 + body + ["})"]), "str")
+                if meth == "FindStringIndex":
+                    body = [
+                        f"    match {m_}.find({s_}.clone()) {{",
+                        f"        .Some(sp) => {{ let rx_out = Vec.new<i64>(); rx_out.push(sp.lo.to_i64()); rx_out.push(sp.hi.to_i64()); rx_out }},",
+                        f"        .None => Vec.new<i64>()",
+                        f"    }}",
+                    ]
+                    return ("\n".join(line0 + body + ["})"]), "list<i64>")
+                if meth == "FindStringSubmatch":
+                    body = [
+                        f"    match {m_}.captures_at({s_}.clone(), 0u64) {{",
+                        f"        .Some(rx_groups) => {{ let rx_out = Vec.new<str>(); let rx_i: u64 = 0u64; while rx_i < rx_groups.len() {{ match rx_groups[rx_i] {{ .Some(sp) => rx_out.push({s_}[sp.lo..sp.hi].clone()), .None => rx_out.push(\"\") }}; rx_i = rx_i + 1u64 }}; rx_out }},",
+                        f"        .None => Vec.new<str>()",
+                        f"    }}",
+                    ]
+                    return ("\n".join(line0 + body + ["})"]), "list<str>")
+                limit = "-1"
+                if len(node.args) >= 2:
+                    lc, lt = self.expr(node.args[1])
+                    limit = lc
+                if meth in ("FindAllStringSubmatch", "FindAllStringIndex"):
+                    if meth == "FindAllStringSubmatch":
+                        pre = f"let rx_out = Vec.new<Vec<str>>();"
+                    else:
+                        pre = f"let rx_out = Vec.new<Vec<i64>>();"
+                    body = [
+                        f"    {pre} let rx_pos: u64 = 0u64 let rx_lim: i64 = {limit} let rx_n: i64 = 0i64 let rx_done: bool = false",
+                        f"    while rx_pos <= {s_}.len() && !rx_done {{",
+                        f"        if rx_lim >= 0i64 && rx_n >= rx_lim {{ rx_done = true }} else {{",
+                        f"        match {m_}.captures_at({s_}.clone(), rx_pos) {{",
+                        f"            .Some(rx_groups) => {{",
+                        f"                match rx_groups[0u64] {{",
+                        f"                    .Some(sp) => {{",
+                    ]
+                    if meth == "FindAllStringSubmatch":
+                        body += [
+                            f"                        let rx_row = Vec.new<str>(); let rx_i: u64 = 0u64; while rx_i < rx_groups.len() {{ match rx_groups[rx_i] {{ .Some(gsp) => rx_row.push({s_}[gsp.lo..gsp.hi].clone()), .None => rx_row.push(\"\") }}; rx_i = rx_i + 1u64 }}; rx_out.push(rx_row)",
+                        ]
+                    else:
+                        body += [
+                            f"                        let rx_row = Vec.new<i64>(); rx_row.push(sp.lo.to_i64()); rx_row.push(sp.hi.to_i64()); rx_out.push(rx_row)",
+                        ]
+                    body += [
+                        f"                        rx_n = rx_n + 1i64",
+                        f"                        if sp.hi == sp.lo {{ if sp.hi < {s_}.len() {{ rx_pos = sp.hi + 1u64 }} else {{ rx_done = true }} }} else {{ rx_pos = sp.hi }}",
+                        f"                    }}",
+                        f"                    .None => {{ rx_done = true }}",
+                        f"                }}",
+                        f"            }}",
+                        f"            .None => {{ rx_done = true }}",
+                        f"        }}",
+                        f"        }}",
+                        f"    }}",
+                        f"    rx_out",
+                    ]
+                    vt = "list<list<str>>" if meth == "FindAllStringSubmatch" else "list<list<i64>>"
+                    return ("\n".join(line0 + body + ["})"]), vt)
             if isinstance(pat, str) and node.func.attr in ("FindStringIndex", "FindStringSubmatch") and len(node.args) == 1 and not any(ch in pat for ch in ".\\\\*+?()[]{}|^$"):
                 ac, at = self.expr(node.args[0])
                 if at != "str":
