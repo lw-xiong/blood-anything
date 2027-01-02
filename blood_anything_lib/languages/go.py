@@ -2,10 +2,28 @@
 import ast
 import copy
 import re
+import subprocess
 from pathlib import Path
 from blood_anything_lib.languages.go_types import (go_blood_type, parse_go_params)
 from blood_anything_lib.languages.js import (unescape_js_string)
 from blood_anything_lib.languages.python import (UnsupportedDraft, signed_int_literal)
+
+
+_GO_TOOLCHAIN_VERSION = None
+
+
+# shortcut: runtime.Version bakes the host Go toolchain string; regenerate after Go upgrades
+def go_toolchain_version():
+    global _GO_TOOLCHAIN_VERSION
+    if _GO_TOOLCHAIN_VERSION is None:
+        try:
+            proc = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True, timeout=10)
+            _GO_TOOLCHAIN_VERSION = proc.stdout.strip() if proc.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            _GO_TOOLCHAIN_VERSION = ""
+    if not _GO_TOOLCHAIN_VERSION:
+        raise UnsupportedDraft("unsupported runtime.Version")
+    return _GO_TOOLCHAIN_VERSION
 
 
 def parse_go_param_names(raw):
@@ -2203,6 +2221,11 @@ class GoParser:
                 runtime_constants = {"GOOS": "linux", "GOARCH": "amd64", "Compiler": "gc"}
                 if rname in runtime_constants and self.peek()[1] != "(":
                     return ast.Constant(value=runtime_constants[rname])
+                if rname == "Version" and self.peek()[1] == "(":
+                    vargs = self.args()
+                    if vargs:
+                        raise UnsupportedDraft("unsupported runtime.Version args")
+                    return ast.Constant(value=go_toolchain_version())
                 raise UnsupportedDraft(f"unsupported runtime.{rname}")
             if tok in ("sha256", "sha512", "sha1", "md5") and self.peek()[1] == ".":
                 self.next()
