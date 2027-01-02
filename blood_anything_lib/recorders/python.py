@@ -407,20 +407,31 @@ class _RecorderTimeout(BaseException):
 
 def _descendant_pids(root):
     children = {}
-    try:
-        entries = os.listdir("/proc")
-    except OSError:
-        return []
-    for entry in entries:
-        if not entry.isdigit():
-            continue
+    if Path("/proc").is_dir():
         try:
-            stat = Path(f"/proc/{entry}/stat").read_text()
+            entries = os.listdir("/proc")
         except OSError:
-            continue
-        parts = stat.rsplit(")", 1)[-1].split()
-        if len(parts) > 1:
-            children.setdefault(int(parts[1]), []).append(int(entry))
+            entries = []
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                stat = Path(f"/proc/{entry}/stat").read_text()
+            except OSError:
+                continue
+            parts = stat.rsplit(")", 1)[-1].split()
+            if len(parts) > 1:
+                children.setdefault(int(parts[1]), []).append(int(entry))
+    else:
+        try:
+            import subprocess
+            listing = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            listing = ""
+        for line in listing.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                children.setdefault(int(parts[1]), []).append(int(parts[0]))
     pids = []
     stack = list(children.get(root, []))
     while stack:
