@@ -1667,6 +1667,39 @@ class PyTranslator:
                 return self.inline_closure_expr(node)
             if name == "__go_typed_list" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
                 go_type = node.args[0].value
+                anon_fields = getattr(node, "_anon_struct_fields", None)
+                if anon_fields:
+                    elements = node.args[1:]
+                    if not elements:
+                        return "Vec.new<Map<str, str>>()", "list<map<str, str>>"
+                    evaluated = []
+                    inner = None
+                    for element in elements:
+                        if not isinstance(element, ast.List) or len(element.elts) != len(anon_fields):
+                            raise UnsupportedDraft("unsupported Go struct slice element")
+                        vals = []
+                        for val in element.elts:
+                            vc, vt = self.expr(val)
+                            if vt not in ("i64", "f64", "bool", "str"):
+                                raise UnsupportedDraft("unsupported Go struct slice field type")
+                            if inner is None:
+                                inner = vt
+                            elif inner != vt:
+                                raise UnsupportedDraft("mixed Go struct slice field types")
+                            vals.append((vc, vt))
+                        evaluated.append(vals)
+                    outer = self.fresh("go_sl")
+                    lines = [f"({{\n    let {outer} = Vec.new<Map<str, {blood_type(inner)}>>()"]
+                    for vals in evaluated:
+                        row = self.fresh("go_sr")
+                        lines.append(f"    let {row} = Map.new<str, {blood_type(inner)}>()")
+                        for field, (vc, vt) in zip(anon_fields, vals):
+                            if vt == "str":
+                                vc = f"{vc}.clone()"
+                            lines.append(f"    {row}.insert({blood_literal(field)}, {vc})")
+                        lines.append(f"    {outer}.push({row})")
+                    lines.append(f"    {outer}\n}})")
+                    return "\n".join(lines), f"list<map<str, {inner}>>"
                 if go_type.startswith("[]*"):
                     btype = "list<json>"
                 else:

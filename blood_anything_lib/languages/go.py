@@ -2339,6 +2339,7 @@ class GoParser:
             if self.accept("]"):
                 type_parts = []
                 depth = 0
+                anon_fields = None
                 while True:
                     kind, token = self.peek()
                     if token is None:
@@ -2348,15 +2349,33 @@ class GoParser:
                     if depth == 0 and token == "struct" and self.i + 1 < len(self.tokens) and self.tokens[self.i + 1][1] == "{":
                         type_parts.append(self.next()[1])
                         brace_depth = 0
+                        inner_tokens = []
                         while True:
-                            _, bt = self.next()
+                            kk, bt = self.next()
                             type_parts.append(bt)
                             if bt == "{":
                                 brace_depth += 1
+                                if brace_depth == 1:
+                                    continue
                             elif bt == "}":
                                 brace_depth -= 1
-                            if brace_depth == 0:
-                                break
+                                if brace_depth == 0:
+                                    break
+                            if brace_depth >= 1:
+                                inner_tokens.append((kk, bt))
+                        groups = [[]]
+                        for tk, tt in inner_tokens:
+                            if tt == ";":
+                                groups.append([])
+                            else:
+                                groups[-1].append((tk, tt))
+                        parsed_fields = []
+                        for group in groups:
+                            ids = [tt for tk, tt in group if tk == "id"]
+                            if len(ids) >= 2:
+                                parsed_fields.extend(ids[:-1])
+                        if parsed_fields:
+                            anon_fields = parsed_fields
                         continue
                     if token in ("[", "(", "{"):
                         depth += 1
@@ -2384,6 +2403,8 @@ class GoParser:
                         self.expect("}")
                         break
                 node = ast.Call(func=ast.Name(id="__go_typed_list", ctx=ast.Load()), args=[ast.Constant(value=go_type)] + elts, keywords=[])
+                if anon_fields is not None:
+                    node._anon_struct_fields = anon_fields
                 if go_type.startswith("[]*"):
                     base = go_type[3:].strip()
                     pk = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
