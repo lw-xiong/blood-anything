@@ -112,6 +112,42 @@ def _go_catch_wildcards(code):
             index = i + 1
 
 
+def _go_blank_literals(code):
+    out = []
+    i = 0
+    n = len(code)
+    while i < n:
+        if code[i] != '"':
+            out.append(code[i])
+            i += 1
+            continue
+        out.append('"')
+        i += 1
+        while i < n:
+            ch = code[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                out.append('"')
+                i += 1
+                break
+            if ch == "$" and i + 1 < n and code[i + 1] == "{":
+                depth = 1
+                out.append("${")
+                i += 2
+                while i < n and depth:
+                    if code[i] == "{":
+                        depth += 1
+                    elif code[i] == "}":
+                        depth -= 1
+                    out.append(code[i])
+                    i += 1
+                continue
+            i += 1
+    return "".join(out)
+
+
 def _go_finish_code(code, strip_unused=True):
     code = _go_catch_wildcards(code)
     if not strip_unused:
@@ -119,7 +155,7 @@ def _go_finish_code(code, strip_unused=True):
     first, sep, body = code.partition("\n")
     if " fails { PortError }" not in first:
         return code
-    clean = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', body)
+    clean = _go_blank_literals(body)
     if "PortError" in clean or "?" in clean or "try " in clean or "fail " in clean:
         return code
     return first.replace(" fails { PortError }", "", 1) + sep + body
