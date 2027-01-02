@@ -1429,16 +1429,17 @@ class PyExprMixin:
                         k += 1
                     segs.append(("lit", text[i:k])); i = k
             if any(kind == "grp" for kind, _ in segs):
-                exp_lines = [f"                        let rx_rep: str = \"\""]
+                ind = "                            "
+                exp_lines = [f"{ind}let rx_rep: str = \"\""]
                 for kind, val in segs:
                     if kind == "lit":
-                        exp_lines.append(f"                        rx_rep.push({blood_literal(val)})")
+                        exp_lines.append(f"{ind}rx_rep.push({blood_literal(val)})")
                     else:
-                        exp_lines.append(f"                        if rx_groups.len() > {val}u64 {{ match rx_groups[{val}u64] {{ .Some(gsp) => rx_rep.push({s_}[gsp.lo..gsp.hi].clone()), .None => {{}} }} }}")
-                exp_lines.append(f"                        {o_}.push(rx_rep.clone())")
-                old_line = f"                        {o_}.push({r_}.clone())"
+                        exp_lines.append(f"{ind}if rx_groups.len() > {val}u64 {{ match rx_groups[{val}u64] {{ .Some(gsp) => rx_rep.push({s_}[gsp.lo..gsp.hi].clone()), .None => {{}} }} }}")
+                exp_lines.append(f"{ind}{o_}.push(rx_rep.clone())")
+                old_line = f"{ind}{o_}.push({r_}.clone())"
                 lines = [l for l in lines if l != old_line]
-                idx = next(i for i, l in enumerate(lines) if l.startswith(f"                        {o_}.push({s_}[{pos_}..sp.lo]"))
+                idx = next(i for i, l in enumerate(lines) if l.lstrip().startswith(f"{o_}.push({s_}[{pos_}..sp.lo]"))
                 lines = lines[:idx+1] + exp_lines + lines[idx+1:]
         return "\n".join(lines), "str"
 
