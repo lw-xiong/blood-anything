@@ -739,9 +739,13 @@ class PyTranslator:
                             return f"(({base_code}) - ({other_code}))", "i64"
                         sym = "<" if method == "Before" else ">"
                         return f"(({base_code}) {sym} ({other_code}))", "bool"
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "fileinfo" and not node.keywords and not node.args and node.func.attr in ("IsDir", "Size"):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "fileinfo" and not node.keywords and not node.args and node.func.attr in ("IsDir", "Size", "Mode"):
             var = node.func.value.id
-            return ("(" + var + ".0)" if node.func.attr == "IsDir" else "(" + var + ".1)", "bool" if node.func.attr == "IsDir" else "i64")
+            if node.func.attr == "IsDir":
+                return "(" + var + ".0)", "bool"
+            if node.func.attr == "Size":
+                return "(" + var + ".1)", "i64"
+            return "(" + var + ".2)", "i64"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and self.types.get(node.func.value.id) == "urlvalues" and node.func.attr == "Get" and not node.keywords and len(node.args) == 1:
             kc, kt = self.expr(node.args[0])
             if kt != "str":
@@ -2311,6 +2315,21 @@ class PyTranslator:
                     "(try { let go_rf: Vec<u8> = std.sys.Fs.read((" + pc + ").clone())?; (go_rf, true) } catch { std.sys.IoError { .. } => (Vec.new<u8>(), false) })",
                     "tuple<bytes, bool>",
                 )
+            if name == "__go_stdin_stat" and len(node.args) == 1 and not node.keywords:
+                fc, ft = self.expr(node.args[0])
+                if ft != "i64":
+                    raise UnsupportedDraft("os.Stdin.Stat selector")
+                self.needs.add("std.sys.Fs")
+                call = "std.sys.stdin_stat()" if any(isinstance(a, ast.Constant) and a.value == 0 for a in node.args) else "std.sys.stdout_stat()"
+                return (
+                    f"({{ let go_si = {call}\n"
+                    "if go_si.is_none() { ((false, 0i64, 0i64), false) } else {\n"
+                    "let go_st = go_si ?? std.sys.Stat { kind: std.sys.FileKind.Other, len: 0u64, modified: std.time.Timestamp { ns: 0 }, inode: 0u64 }\n"
+                    "let go_md: i64 = ((if (go_st.mode & 0xF000u16) == 0x2000u16 { 2097152i64 } else { 0i64 }) | (go_st.mode & 0x1FFu16).to_i64())\n"
+                    "((false, go_st.len.to_i64(), go_md), true)\n"
+                    "} })",
+                    "tuple<fileinfo, bool>",
+                )
             if name == "__go_stat" and len(node.args) == 1 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
                 if pt != "str":
@@ -2318,7 +2337,8 @@ class PyTranslator:
                 self.needs.add("std.sys.Fs")
                 return (
                     "(try { let go_st = std.sys.Fs.stat((" + pc + ").clone())?; "
-                    "((match go_st.kind { std.sys.FileKind.Dir => true, _ => false }, go_st.len.to_i64()), true) } "
+                    "let go_md: i64 = ((if (go_st.mode & 0xF000u16) == 0x2000u16 { 2097152i64 } else { 0i64 }) | (go_st.mode & 0x1FFu16).to_i64()); "
+                    "((match go_st.kind { std.sys.FileKind.Dir => true, _ => false }, go_st.len.to_i64(), go_md), true) } "
                     "catch { std.sys.IoError { .. } => ((false, 0i64), false) })",
                     "tuple<fileinfo, bool>",
                 )

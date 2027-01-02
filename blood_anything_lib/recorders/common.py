@@ -211,7 +211,7 @@ def blood_type(btype):
     if btype == "urlvalues":
         return "Map<str, str>"
     if btype == "fileinfo":
-        return "(bool, i64)"
+        return "(bool, i64, i64)"
     if btype == "builder":
         return "std.bytes.Bytes"
     if btype == "time":

@@ -2102,6 +2102,16 @@ class GoParser:
                 _, oname = self.next()
                 if oname in ("PathSeparator", "PathListSeparator") and self.peek()[1] != "(":
                     return ast.Constant(value="/" if oname == "PathSeparator" else ":")
+                if oname in ("ModeCharDevice", "ModeType") and self.peek()[1] != "(":
+                    return ast.Constant(value=2097152 if oname == "ModeCharDevice" else 2130706432)
+                if oname in ("Stdin", "Stdout") and self.peek()[1] == ".":
+                    self.next()
+                    _, smethod = self.next()
+                    if smethod != "Stat" or self.peek()[1] != "(":
+                        raise UnsupportedDraft(f"unsupported os.{oname}.{smethod}")
+                    if self.args():
+                        raise UnsupportedDraft("unsupported Stat args")
+                    return ast.Call(func=ast.Name(id="__go_stdin_stat", ctx=ast.Load()), args=[ast.Constant(value=0 if oname == "Stdin" else 1)], keywords=[])
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 oargs = self.args()
