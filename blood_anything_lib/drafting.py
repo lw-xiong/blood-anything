@@ -1,10 +1,12 @@
 """Generated module: drafting (split from blood_anything.py)."""
 import ast
 import re
+from pathlib import Path
 from blood_anything_lib.gate.tests import (sanitize_ident)
 from blood_anything_lib.languages.c import (c_like_body_to_js, find_c_function)
 from blood_anything_lib.languages.go import (GoParser, find_go_function, go_project_struct_defs, go_project_func_aliases, go_project_map_aliases)
 from blood_anything_lib.languages.go_packages import (go_module_lookups)
+from blood_anything_lib.languages.go_types import (go_blood_type, go_named_types, go_return_blood_type, parse_go_params)
 from blood_anything_lib.languages.js import (JsParser, find_js_function)
 from blood_anything_lib.languages.python import (PyTranslator, UnsupportedDraft, find_py_function)
 from blood_anything_lib.languages.rust import (RustParser, find_rust_function)
@@ -186,17 +188,172 @@ def draft_unit(project, info):
         if len(source_params) != len(info["params"]):
             return None, "parameter count mismatch"
         param_map = dict(zip(source_params, info["params"]))
+        functions, constants = go_module_lookups(project, info)
+        named = go_named_types(project, info["file"])
+        struct_defs = go_project_struct_defs(project)
+        for sname, fields in struct_defs.items():
+            parts = []
+            for fname, meta in fields.items():
+                ftype = meta.get("type", {})
+                kind = ftype.get("kind")
+                if ftype.get("pointer") or kind not in ("i64", "f64", "bool", "str"):
+                    parts = []
+                    break
+                parts.append(f"{fname}:{kind}")
+            if parts:
+                named.setdefault(sname, "struct{" + ",".join(parts) + "}")
+        func_aliases = go_project_func_aliases(project)
+        map_aliases = go_project_map_aliases(project)
+        rel_dir = Path(info["file"]).parent
+        dir_sources = {}
         try:
-            parser = GoParser(body, param_map, go_project_struct_defs(project), go_project_func_aliases(project), go_project_map_aliases(project), named_results)
-            stmts = parser.program()
-            template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
-            template.body = stmts
-            type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
-            type_map["__fn_name__"] = info["blood_fn"]
-            functions, constants = go_module_lookups(project, info)
-            code = PyTranslator(type_map, info["return_type"], fails=True, functions=functions, constants=constants, question_calls=True).translate(template)
-        except UnsupportedDraft as error:
-            return None, error.reason
+            for src_path in sorted((project / rel_dir).glob("*.go")):
+                if not src_path.name.endswith("_test.go"):
+                    dir_sources[src_path.relative_to(project).as_posix()] = src_path.read_text(errors="replace")
+        except OSError:
+            pass
+        helper_defs = []
+        helper_names = {}
+
+        def add_go_helper(go_name, depth=0, stack=()):
+            if go_name in functions or go_name in helper_names or depth > 4 or go_name in stack:
+                return False
+            sig = None
+            for rel, text in dir_sources.items():
+                m = re.search(r"(?m)^\s*func\s+" + re.escape(go_name) + r"\s*\(([^)]*)\)\s*([^{]*)\{", text)
+                if m:
+                    src_start = m.end() - 1
+                    depth = 0
+                    quote = None
+                    si = src_start
+                    src_end = None
+                    while si < len(text):
+                        ch = text[si]
+                        if quote:
+                            if ch == "\\" and quote != "`":
+                                si += 2
+                                continue
+                            if ch == quote:
+                                quote = None
+                        elif ch in ('"', "`", "'"):
+                            quote = ch
+                        elif ch == "/" and si + 1 < len(text) and text[si + 1] == "/":
+                            nl = text.find("\n", si)
+                            si = len(text) if nl < 0 else nl
+                            continue
+                        elif ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                            if depth == 0:
+                                src_end = si
+                                break
+                        si += 1
+                    if src_end is None:
+                        continue
+                    sig = (rel, m.group(1), m.group(2).strip(), text[src_start + 1:src_end])
+                    break
+            if sig is None:
+                return False
+            rel, raw_params, returns, h_body = sig
+            if "..." in raw_params:
+                return False
+            try:
+                parsed_params = parse_go_params(raw_params)
+            except ValueError:
+                return False
+            if not parsed_params:
+                return False
+            helper_param_names = []
+            helper_param_types = []
+            for pname, ptype in parsed_params:
+                bt = go_blood_type(ptype, named)
+                if bt is None:
+                    return False
+                helper_param_names.append(pname)
+                helper_param_types.append(bt)
+            helper_ret = go_return_blood_type(returns, named)
+            if helper_ret is None:
+                return False
+            helper_fn = "dep_" + sanitize_ident(info["blood_fn"]) + "_" + sanitize_ident(go_name)
+            if helper_fn in helper_names.values():
+                return False
+            helper_names[go_name] = helper_fn
+            h_named = []
+            h_map = {name: name for name in helper_param_names}
+            h_functions = dict(functions)
+            for hk, hv in helper_names.items():
+                h_functions[hk] = (hv, hv)  # return type filled below after success
+            added_deps = []
+            for _attempt in range(12):
+                try:
+                    hp = GoParser(h_body, h_map, struct_defs, func_aliases, map_aliases, h_named)
+                    h_stmts = hp.program()
+                    h_tmpl = ast.parse(f"def f({', '.join(helper_param_names)}):\n    pass\n").body[0]
+                    h_tmpl.body = h_stmts
+                    h_types = {n: t for n, t in zip(helper_param_names, helper_param_types)}
+                    h_types["__fn_name__"] = helper_fn
+                    h_functions2 = dict(functions)
+                    for hk, hv in helper_names.items():
+                        if hk != go_name:
+                            h_functions2[hk] = (hv, helper_info_rets.get(hk, "str"))
+                    h_code = PyTranslator(h_types, helper_ret, fails=True, functions=h_functions2, constants=constants, question_calls=True).translate(h_tmpl)
+                    break
+                except UnsupportedDraft as error:
+                    dep = None
+                    if error.reason.startswith("unresolved dependency: "):
+                        dep = error.reason.split(": ", 1)[1]
+                    if dep and dep not in helper_names and add_go_helper(dep, depth + 1, stack + (go_name,)):
+                        added_deps.append(dep)
+                        continue
+                    helper_names.pop(go_name, None)
+                    return False
+            else:
+                helper_names.pop(go_name, None)
+                return False
+            helper_info_rets[go_name] = helper_ret
+            functions[go_name] = (helper_fn, helper_ret)
+            if depth == 0:
+                # dependencies were appended when translated; add this helper now
+                pass
+            helper_defs.append(h_code)
+            return True
+
+        helper_info_rets = {}
+        # Translate root, resolving missing same-package helpers on demand.
+        last_error = None
+        for _attempt in range(24):
+            for hk, hv in helper_names.items():
+                functions[hk] = (hv, helper_info_rets.get(hk, "str"))
+            try:
+                parser = GoParser(body, param_map, struct_defs, func_aliases, map_aliases, named_results)
+                stmts = parser.program()
+                template = ast.parse(f"def f({', '.join(info['params'])}):\n    pass\n").body[0]
+                template.body = stmts
+                type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
+                type_map["__fn_name__"] = info["blood_fn"]
+                code = PyTranslator(type_map, info["return_type"], fails=True, functions=functions, constants=constants, question_calls=True).translate(template)
+                last_error = None
+                break
+            except UnsupportedDraft as error:
+                last_error = error
+                if error.reason.startswith("unresolved dependency: "):
+                    dep = error.reason.split(": ", 1)[1]
+                    if add_go_helper(dep):
+                        continue
+                return None, error.reason
+        if last_error is not None:
+            return None, last_error.reason
+        if helper_defs:
+            # helper_defs are appended in translation order; dependencies first may be nested; keep unique by name
+            seen = set()
+            ordered = []
+            for hcode in helper_defs:
+                m = re.search(r"(?m)^pub fn (\w+)", hcode)
+                if m and m.group(1) not in seen:
+                    seen.add(m.group(1))
+                    ordered.append(hcode)
+            code = "\n\n".join(ordered + [code])
         return code, None
     if backend in ("adapter", "c", "cpp", "java") and str(info.get("file", "")).endswith((".c", ".cpp", ".cc", ".cxx", ".java")):
         try:
