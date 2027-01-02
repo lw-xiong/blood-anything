@@ -130,7 +130,9 @@ class PyCallBuiltinsMixin:
             val = args[0][0]
             return (
                 f"({{ let {tmp}: f64 = {val}; "
-                f"if {tmp} >= 9223372036854775808.0 || {tmp} < -9223372036854775808.0 || {tmp} != {tmp} "
+                f"if std.os.host_cpu() == std.os.CpuArch.Aarch64 {{ "
+                f"if {tmp} != {tmp} {{ 0i64 }} else {{ {tmp}.to_i64() }} }} else if "
+                f"{tmp} >= 9223372036854775808.0 || {tmp} < -9223372036854775808.0 || {tmp} != {tmp} "
                 f"{{ -9223372036854775808i64 }} else {{ {tmp}.to_i64() }} }})",
                 "i64",
             )

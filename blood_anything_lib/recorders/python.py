@@ -493,7 +493,7 @@ def record_python_units(project, units, extra, timeout=60, samples=True, pin_clo
             + repr(file_dir)
             + "); import blood_anything as ba; ba.python_worker_main(sys.argv[1])"
         )
-        completed = run_command([sys.executable, "-c", script, str(config_path)], project, timeout * (len(units) + 1))
+        completed = run_command([sys.executable, "-c", script, str(config_path)], project, timeout * (len(units) + 1) + 10)
         if completed.returncode != 0 or not result_path.exists():
             detail = (completed.stdout + completed.stderr).strip()[-2000:]
             raise SystemExit(f"python recorder failed: {detail or completed.returncode}")
