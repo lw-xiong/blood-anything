@@ -1,5 +1,6 @@
 """Generated module: languages.python (split from blood_anything.py)."""
 import ast
+import json
 import copy
 import types
 from blood_anything_lib.languages.go_regex_handlers import (find_pattern, match_pattern, replace_pattern)
@@ -1053,6 +1054,12 @@ class PyTranslator:
                 return f"Map.new<str, {blood_type(explicit_map[9:-1])}>()", explicit_map
             if not node.keys:
                 raise UnsupportedDraft("empty map literal type is unknown")
+            if explicit_map == "map<str, json_raw>":
+                parts = []
+                self.go_raw_json_node(node, parts)
+                jp = self.fresh("go_rj")
+                body = [f"let {jp}: Vec<str> = Vec.new<str>()"] + [f"{jp}.push({part})" for part in parts]
+                return "({\n    " + "\n    ".join(body) + f'\n    std.text.join({jp}, "")\n}})', "json_raw"
             entries = []
             inner = None
             for key_node, val_node in zip(node.keys, node.values):
@@ -2262,6 +2269,11 @@ class PyTranslator:
                 out = pfx+"_o"
                 return f"({{ let {out} = ({ac}).clone(); {out}.sort(); {out} }})", at
             if name == "__go_json_marshal" and len(node.args) == 1 and not node.keywords:
+                if isinstance(node.args[0], ast.Dict) and getattr(node.args[0], "_go_map_type", None) == "map<str, json_raw>":
+                    vc, vt = self.expr(node.args[0])
+                    if vt != "json_raw":
+                        raise UnsupportedDraft("json.Marshal any map")
+                    return f"(std.bytes.of_str({vc}), true)", "tuple<bytes, bool>"
                 if isinstance(node.args[0], ast.Dict):
                     pairs = []
                     for key_node, val_node in zip(node.args[0].keys, node.args[0].values):
@@ -2338,6 +2350,8 @@ class PyTranslator:
                     return code, "tuple<bytes, bool>"
                 if vt == "json":
                     return f"(std.bytes.of_str({self.json_sorted_encode(vc)}), true)", "tuple<bytes, bool>"
+                if vt == "json_raw":
+                    return f"(std.bytes.of_str({vc}), true)", "tuple<bytes, bool>"
                 raise UnsupportedDraft("unsupported json.Marshal type")
             if name == "__go_read_file" and len(node.args) == 1 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
@@ -4198,6 +4212,42 @@ class PyTranslator:
             return f"{name}.sort()"
         raise UnsupportedDraft(f"unsupported list method {method}")
 
+    def go_raw_json_node(self, node, parts):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_typed_list" and not node.keywords:
+            parts.append('"["')
+            for idx, element in enumerate(node.args[1:]):
+                if idx:
+                    parts.append('","')
+                self.go_raw_json_node(element, parts)
+            parts.append('"]"')
+            return
+        if isinstance(node, ast.List):
+            parts.append('"["')
+            for idx, element in enumerate(node.elts):
+                if idx:
+                    parts.append('","')
+                self.go_raw_json_node(element, parts)
+            parts.append('"]"')
+            return
+        if isinstance(node, ast.Dict):
+            keys = []
+            for key_node, val_node in zip(node.keys, node.values):
+                if not (isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)):
+                    raise UnsupportedDraft("json_raw map keys must be string constants")
+                keys.append((key_node.value, val_node))
+            parts.append('"{"')
+            for idx, (key, val_node) in enumerate(sorted(keys, key=lambda kv: kv[0])):
+                if idx:
+                    parts.append('","')
+                parts.append(blood_literal(json.dumps(key) + ":"))
+                self.go_raw_json_node(val_node, parts)
+            parts.append('"}"')
+            return
+        vc, vt = self.expr(node)
+        if vt not in ("i64", "f64", "bool", "str"):
+            raise UnsupportedDraft("unsupported json_raw value type")
+        parts.append(f"std.json.encode({vc})")
+
     def json_sorted_encode(self, vc):
         p = self.fresh("go_je")
         keys, values = p + "_keys", p + "_values"
@@ -4500,6 +4550,11 @@ class PyTranslator:
                 self.declared.add(name)
                 self.types[name] = "floatmap"
                 return f"let {name}: i64 = 0i64"
+            if isinstance(stmt.value, ast.Dict) and name not in self.declared and getattr(stmt.value, "_go_map_type", None) == "map<str, json_raw>":
+                code, btype = self.expr(stmt.value)
+                self.declared.add(name)
+                self.types[name] = btype
+                return f"let {name}: str = {code}"
             if (
                 isinstance(stmt.value, ast.Dict)
                 and name not in self.declared

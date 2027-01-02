@@ -1539,7 +1539,7 @@ class GoParser:
                         continue
                     raise UnsupportedDraft("unsupported Go map type")
                 simple_map = {"string": "str", "int": "i64", "int64": "i64", "int32": "i64",
-                              "float64": "f64", "bool": "bool"}
+                              "float64": "f64", "bool": "bool", "any": "json_raw"}
                 map_key = simple_map.get("".join(key_parts))
                 map_val = simple_map.get("".join(value_parts))
                 map_attr = f"map<{map_key}, {map_val}>" if map_key and map_val else None

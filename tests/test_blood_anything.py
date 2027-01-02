@@ -14186,3 +14186,18 @@ class GoAnonymousStructSliceExprTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoJsonAnyMapRawTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_json_marshal_any_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module jsonanyprobe\n\ngo 1.27\n")
+            go_src = 'package app\n\nimport json "encoding/json/v2"\n\nvar probeMessages = map[string]string{"quick": "ok", "standard": "hello"}\nvar probeMaxTokens = map[string]int{"quick": 3, "standard": 100}\n\nfunc probeBody(model, level string) string {\n\tpayload := map[string]any{\n\t\t"model":      model,\n\t\t"messages":   []map[string]string{{"role": "user", "content": probeMessages[level]}},\n\t\t"max_tokens": probeMaxTokens[level],\n\t\t"stream":     false,\n\t}\n\tencoded, err := json.Marshal(payload, json.Deterministic(true))\n\tif err != nil {\n\t\treturn "{}"\n\t}\n\treturn string(encoded)\n}\n\nfunc J1(model, level string) string { return probeBody(model, level) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

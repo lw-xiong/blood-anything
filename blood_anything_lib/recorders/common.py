@@ -218,6 +218,8 @@ def blood_type(btype):
         return "i64"
     if btype == "json":
         return "std.json.Value"
+    if btype == "json_raw":
+        return "str"
     if btype == "bytes":
         return "Vec<u8>"
     if btype.startswith("list<") and btype.endswith(">"):
