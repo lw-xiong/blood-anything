@@ -320,7 +320,8 @@ class PyTranslator:
             return None
         val = self.constants[name]
         if isinstance(val, dict) and val and all(isinstance(row, dict) for row in val.values()):
-            return name, val
+            if all(str(field).isidentifier() for row in val.values() for field in row):
+                return name, val
         return None
 
     def row_field_code(self, table_name, field, key_code):
@@ -1243,8 +1244,11 @@ class PyTranslator:
                 zero = {"i64": "0", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
                 if zero is None:
                     raise UnsupportedDraft("unsupported map subscript type")
+                if inner.startswith("map<str, ") and inner.endswith(">"):
+                    sub_inner = inner[9:-1]
+                    return f"({base_code}.get({key_code}) ?? Map.new<str, {blood_type(sub_inner)}>()).clone()", inner
                 if inner.startswith("map<") and inner.endswith(">"):
-                    return f"({base_code}.get({key_code}) ?? Map.new<{blood_type(inner)}>()).clone()", inner
+                    return f"({base_code}.get({key_code}) ?? Map.new<str, str>()).clone()", inner
                 if inner == "str":
                     return f"({base_code}.get({key_code}) ?? {zero}).clone()", inner
                 return f"({base_code}.get({key_code}) ?? {zero})", inner
@@ -1391,11 +1395,10 @@ class PyTranslator:
                 self.declared.add(ret_var)
                 self.types[ret_var] = ret_btype
                 lines.append(f"    let {ret_var}: {blood_type(ret_btype)} = {default_code}")
+                body = list(body) + [ast.Return(value=ast.Name(id=ret_var, ctx=ast.Load()))]
             items = self.block(body)
             for _kind, text in items:
                 lines.extend("    " + line for line in text.splitlines())
-            if ret_var is not None:
-                lines.append(f"    {ret_var}")
             lines.append("})")
             return "\n".join(lines), ret_btype
         finally:
@@ -1405,21 +1408,42 @@ class PyTranslator:
 
     def rewrite_closure_returns(self, stmts, ret_var, in_loop=False):
         out = []
-        for st in stmts:
+        index = 0
+        while index < len(stmts):
+            st = stmts[index]
             if isinstance(st, ast.Return):
-                if not in_loop or st.value is None:
+                if st.value is None:
                     raise UnsupportedDraft("unsupported closure early return")
                 out.append(ast.Assign(targets=[ast.Name(id=ret_var, ctx=ast.Store())], value=st.value))
-                out.append(ast.Break())
+                if in_loop:
+                    out.append(ast.Break())
+                return out
+            if isinstance(st, ast.If):
+                has_ret = any(isinstance(sub, ast.Return) for branch in (st.body, st.orelse) for sub in branch)
+                st.body = self.rewrite_closure_returns(st.body, ret_var, in_loop)
+                if st.orelse:
+                    st.orelse = self.rewrite_closure_returns(st.orelse, ret_var, in_loop)
+                elif not in_loop and has_ret and index + 1 < len(stmts):
+                    st.orelse = self.rewrite_closure_returns(stmts[index + 1:], ret_var, in_loop)
+                    out.append(st)
+                    return out
+                out.append(st)
+                if not in_loop and has_ret:
+                    return out
+                index += 1
                 continue
             if isinstance(st, (ast.For, ast.While)):
-                st.body = self.rewrite_closure_returns(st.body, ret_var, True)
+                has_ret = any(isinstance(sub, ast.Return) for sub in ast.walk(ast.Module(body=st.body, type_ignores=[])))
+                if has_ret:
+                    if not in_loop and index + 1 < len(stmts):
+                        raise UnsupportedDraft("closure loop early return with trailing code")
+                    st.body = self.rewrite_closure_returns(st.body, ret_var, True)
+                else:
+                    st.body = self.rewrite_closure_returns(st.body, ret_var, in_loop)
                 if getattr(st, "orelse", None):
                     st.orelse = self.rewrite_closure_returns(st.orelse, ret_var, in_loop)
-            elif isinstance(st, ast.If):
-                st.body = self.rewrite_closure_returns(st.body, ret_var, in_loop)
-                st.orelse = self.rewrite_closure_returns(st.orelse, ret_var, in_loop)
             out.append(st)
+            index += 1
         return out
 
     def closure_void_lines(self, stmts):
@@ -3269,6 +3293,12 @@ class PyTranslator:
                 if key_type != "str":
                     raise UnsupportedDraft("map key must be str")
                 inner = base_type[9:-1]
+                if inner.startswith("map<str, ") and inner.endswith(">"):
+                    empty_map = f"Map.new<str, {blood_type(inner[9:-1])}>()"
+                    return (
+                        f"(if {base_code}.contains({key_code}) {{ (({base_code}.get({key_code}) ?? {empty_map}).clone(), true) }} else {{ ({empty_map}, false) }})",
+                        f"tuple<{inner}, bool>",
+                    )
                 zero = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
                 if zero is None:
                     raise UnsupportedDraft("unsupported map subscript type")
@@ -5540,7 +5570,7 @@ class PyTranslator:
             if isinstance(stmt, ast.While):
                 lines.append(("stmt", self.while_text(stmt)))
                 continue
-            if isinstance(stmt, ast.If) and index == len(stmts) - 1:
+            if isinstance(stmt, ast.If) and index == len(stmts) - 1 and not (not stmt.orelse and self.terminates(stmt.body)):
                 cond_code, cond_type = self.expr(stmt.test)
                 if cond_type != "bool":
                     raise UnsupportedDraft("if condition is not bool")
@@ -5570,7 +5600,7 @@ class PyTranslator:
                 lines.extend(self.block([combined]))
                 return lines
             if isinstance(stmt, ast.If):
-                lines.append(("stmt", self.stmt_lines([stmt])[0][1]))
+                lines.append(("stmt", self.stmt_lines([stmt])[0]))
                 continue
             append = self.append_text(stmt)
             if append is not None:
@@ -5614,6 +5644,8 @@ class PyTranslator:
             self.types = saved_types
 
     def _branch(self, stmts):
+        if not stmts:
+            return "let _: bool = true"
         if len(stmts) == 1 and isinstance(stmts[0], ast.Raise):
             return self.raise_text(stmts[0])
         if (len(stmts) > 1 and isinstance(stmts[0], ast.If) and not stmts[0].orelse
@@ -5631,6 +5663,8 @@ class PyTranslator:
         if lines and lines[-1][0] == "expr":
             return "\n        ".join(text for _kind, text in lines)
         if lines and all(kind == "stmt" for kind, _text in lines):
+            return "\n        ".join(text for _kind, text in lines)
+        if lines and all(kind == "stmt" for kind, _text in lines[:-1]) and lines[-1][0] == "expr":
             return "\n        ".join(text for _kind, text in lines)
         raise UnsupportedDraft("unsupported branch body")
 

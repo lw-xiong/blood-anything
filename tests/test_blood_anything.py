@@ -14066,3 +14066,18 @@ class GoAnonymousStructConstTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegistryModelLookupTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_nested_map_registry_lookups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module regprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "strings"\n\nvar ProviderModelKinds = map[string]map[string]string{\n\t"fish": {"s1": "tts", "s2": "tts"},\n\t"grok-web": {"grok-image": "image"},\n}\n\nvar ProviderAliasMap = map[string]string{\n\t"fw": "fish",\n}\n\nvar ProviderModelPayloadShapes = map[string]map[string]string{\n\t"fish": {"s1": "fields", "s2": "raw"},\n\t"cf": {"@cf/x": "fields"},\n}\n\nvar ProviderModelUpstreamIDs = map[string]map[string]string{\n\t"fish": {"s1.0": "canon-s1"},\n}\n\nfunc ResolveAlias(provider string) string {\n\tif canon, ok := ProviderAliasMap[provider]; ok {\n\t\treturn canon\n\t}\n\treturn provider\n}\n\nfunc GetProviderModelKind(aliasOrID, modelID string) string {\n\tlookup := func(providerKey string) string {\n\t\tbyModel, ok := ProviderModelKinds[providerKey]\n\t\tif !ok {\n\t\t\treturn ""\n\t\t}\n\t\tif kind, ok := byModel[modelID]; ok {\n\t\t\treturn kind\n\t\t}\n\t\tif stripped := strings.TrimPrefix(modelID, providerKey+"/"); stripped != modelID {\n\t\t\tif kind, ok := byModel[stripped]; ok {\n\t\t\t\treturn kind\n\t\t\t}\n\t\t}\n\t\tif kind, ok := byModel[providerKey+"/"+modelID]; ok {\n\t\t\treturn kind\n\t\t}\n\t\treturn ""\n\t}\n\tif kind := lookup(aliasOrID); kind != "" {\n\t\treturn kind\n\t}\n\tif canon, ok := ProviderAliasMap[aliasOrID]; ok {\n\t\tif kind := lookup(canon); kind != "" {\n\t\t\treturn kind\n\t\t}\n\t}\n\treturn ""\n}\n\nfunc GetProviderModelPayloadShape(provider, model string) string {\n\tcanon := ResolveAlias(provider)\n\tfor _, p := range []string{provider, canon} {\n\t\tif m, ok := ProviderModelPayloadShapes[p]; ok {\n\t\t\tif s, ok := m[model]; ok {\n\t\t\t\treturn s\n\t\t\t}\n\t\t}\n\t}\n\treturn "questions"\n}\n\nfunc GetProviderModelUpstreamID(provider, model string) string {\n\tcanon := ResolveAlias(provider)\n\tfor _, p := range []string{provider, canon} {\n\t\tif m, ok := ProviderModelUpstreamIDs[p]; ok {\n\t\t\tif id, ok := m[model]; ok {\n\t\t\t\treturn id\n\t\t\t}\n\t\t}\n\t}\n\treturn model\n}\n\nfunc K1(s string) string { return GetProviderModelKind("fish", "fish/s1") }\nfunc K2(s string) string { return GetProviderModelKind("fw", "s2") }\nfunc P1(s string) string { return GetProviderModelPayloadShape("cf", "@cf/x") }\nfunc P2(s string) string { return GetProviderModelPayloadShape("none", "m") }\nfunc U1(s string) string { return GetProviderModelUpstreamID("fish", "s1.0") }\nfunc U2(s string) string { return GetProviderModelUpstreamID("fish", "other") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
