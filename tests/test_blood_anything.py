@@ -14317,3 +14317,17 @@ class GoRegexPackageFallbackTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoStructSliceOptionPointerTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_struct_slice_fields_option_pointers_and_parseint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module stprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text('package app\n\nimport "strconv"\n\ntype Point struct {\n\tX     int\n\tY     string\n\tTags  []string\n\tMaybe *int\n}\n\nfunc MakePoint(x int, tags []string) Point {\n\treturn Point{X: x, Y: "ok", Tags: tags}\n}\n\nfunc FirstTag(p Point) string {\n\tif len(p.Tags) == 0 {\n\t\treturn ""\n\t}\n\treturn p.Y + p.Tags[0]\n}\n\nfunc Abs(v *int) int {\n\tif v == nil {\n\t\treturn 0\n\t}\n\treturn *v\n}\n\nfunc pick(flag bool, x int) *int {\n\tif !flag {\n\t\treturn nil\n\t}\n\ty := x + 1\n\treturn &y\n}\n\nfunc C1(x int, tags []string) string {\n\tp := MakePoint(x, tags)\n\tif p.Maybe == nil {\n\t\treturn FirstTag(p)\n\t}\n\treturn FirstTag(p)\n}\n\nfunc C2(x int) int {\n\tv := pick(x > 0, x)\n\tif v == nil {\n\t\treturn -1\n\t}\n\treturn Abs(&x) + *v\n}\n\nfunc parseHex(s string) (int, bool) {\n\tv, err := strconv.ParseInt(s, 16, 32)\n\tif err != nil {\n\t\treturn 0, false\n\t}\n\treturn int(v), true\n}\n\nfunc HexPlus(s string) int {\n\tv, ok := parseHex(s)\n\tif !ok {\n\t\treturn -1\n\t}\n\treturn v + 1\n}\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

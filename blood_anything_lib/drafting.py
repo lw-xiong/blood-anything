@@ -196,10 +196,17 @@ def draft_unit(project, info):
             for fname, meta in fields.items():
                 ftype = meta.get("type", {})
                 kind = ftype.get("kind")
-                if ftype.get("pointer") or kind not in ("i64", "f64", "bool", "str"):
+                if kind in ("i64", "f64", "bool", "str", "time"):
+                    base = kind
+                else:
+                    gotype = ftype.get("gotype", "")
+                    base = "time" if gotype == "time.Time" else (go_blood_type(gotype, named) if gotype else None)
+                if base is None:
                     parts = []
                     break
-                parts.append(f"{fname}:{kind}")
+                if ftype.get("pointer"):
+                    base = f"option<{base}>"
+                parts.append(f"{fname}:{base}")
             if parts:
                 named.setdefault(sname, "struct{" + ",".join(parts) + "}")
         func_aliases = go_project_func_aliases(project)

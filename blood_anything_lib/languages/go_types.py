@@ -27,6 +27,9 @@ def parse_go_params(raw):
 def go_blood_type(gotype, named=None):
     gotype = gotype.strip()
     if gotype.startswith("*"):
+        inner = go_blood_type(gotype[1:], named)
+        if isinstance(inner, str) and (inner in ("i64", "f64", "bool", "str", "time", "json") or inner.startswith(("struct{", "list<", "map<", "option<", "tuple<"))):
+            return f"option<{inner}>"
         return None
     scalars = {"int": "i64", "int8": "i64", "int16": "i64", "int32": "i64", "int64": "i64",
                "uint": "i64", "uint8": "i64", "uint16": "i64", "uint32": "i64", "uint64": "i64",

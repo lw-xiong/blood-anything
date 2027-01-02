@@ -6,7 +6,7 @@ import types
 from blood_anything_lib.languages.go_regex_handlers import (find_pattern, match_pattern, replace_pattern)
 from blood_anything_lib.languages.go_regex import (_rx_byte_cond, _rx_parse_class, _rx_tokens, _rx_simple_class_match)
 from blood_anything_lib.languages.go_types import (go_blood_type, go_return_blood_type)
-from blood_anything_lib.recorders.common import (blood_default_literal, blood_literal, blood_type, normalize_structured, safe_str, tuple_parts, type_name)
+from blood_anything_lib.recorders.common import (blood_default_literal, blood_literal, blood_type, normalize_structured, option_inner, safe_str, tuple_parts, type_name)
 
 
 class UnsupportedDraft(Exception):
@@ -232,6 +232,15 @@ class PyTranslator:
         raise UnsupportedDraft("unsupported strings.Map result")
 
     def coerce_return_constant(self, node, code, btype, target=None):
+        target_type = target or self.ret
+        if isinstance(node, ast.Constant) and node.value is None and isinstance(target_type, str):
+            if target_type.startswith("option<"):
+                return ".None", target_type
+            if target_type.startswith("list<") and target_type.endswith(">"):
+                return f"Vec.new<{blood_type(target_type[5:-1])}>()", target_type
+            if target_type.startswith("map<") and target_type.endswith(">"):
+                kt, vt = target_type[4:-1].split(",", 1)
+                return f"Map.new<{blood_type(kt.strip())}, {blood_type(vt.strip())}>()", target_type
         if btype == "i64" and (target or self.ret) == "f64":
             value = None
             if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
@@ -367,6 +376,31 @@ class PyTranslator:
     def expr(self, node):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_json_new" and not node.args and not node.keywords:
             return "std.json.Value.Null", "json"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_zero_btype" and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and not node.keywords:
+            kind = node.args[0].value
+            if kind.startswith("list<") and kind.endswith(">"):
+                return f"Vec.new<{blood_type(kind[5:-1])}>()", kind
+            if kind.startswith("map<") and kind.endswith(">"):
+                kt, vt = kind[4:-1].split(",", 1)
+                return f"Map.new<{blood_type(kt.strip())}, {blood_type(vt.strip())}>()", kind
+            if kind.startswith("option<") and kind.endswith(">"):
+                return ".None", kind
+            raise UnsupportedDraft("unsupported zero value")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_addr" and len(node.args) == 1 and not node.keywords:
+            ac, at = self.expr(node.args[0])
+            if not (at in ("i64", "f64", "bool", "str", "time", "json") or (isinstance(at, str) and at.startswith(("struct{", "list<", "map<", "option<")))):
+                raise UnsupportedDraft("unsupported Go address-of")
+            if isinstance(at, str) and (at == "str" or at.startswith(("struct{", "list<", "map<"))):
+                return f".Some({ac}.clone())", f"option<{at}>"
+            return f".Some({ac})", f"option<{at}>"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_deref" and len(node.args) == 1 and not node.keywords:
+            ac, at = self.expr(node.args[0])
+            if isinstance(at, str) and at.startswith("option<") and at.endswith(">"):
+                inner = option_inner(at)
+                v = self.fresh("go_drv")
+                out = v + "_v"
+                return (f"({{ let {v}: {blood_type(at)} = {ac}; match {v} {{ .Some({out}) => {out}, .None => fail PortError.Failed {{ kind: \"runtime error: invalid memory address or nil pointer dereference\" }} }} }})", inner)
+            raise UnsupportedDraft("unsupported Go pointer dereference")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("__go_type_ok", "__go_type_get") and len(node.args) == 2 and not node.keywords:
             if not (isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
                 raise UnsupportedDraft("bad Go type switch metadata")
@@ -889,6 +923,12 @@ class PyTranslator:
                 rt = self.types.get(node.value.id)
                 if isinstance(rt, str) and rt.startswith("struct{") and rt.endswith("}"):
                     return self.struct_field(rt, node.attr, node.value.id)
+                if isinstance(rt, str) and rt.startswith("option<struct{") and rt.endswith("}>"):
+                    inner = rt[7:-1]
+                    v = self.fresh("go_op")
+                    sv = v + "_s"
+                    fcode, ftype = self.struct_field(inner, node.attr, sv)
+                    return (f"({{ let {v}: {blood_type(rt)} = {node.value.id}.clone(); match {v} {{ .Some({sv}) => {fcode}, .None => fail PortError.Failed {{ kind: \"runtime error: invalid memory address or nil pointer dereference\" }} }} }})", ftype)
                 if isinstance(rt, str) and rt.startswith("map<str, ") and rt.endswith(">"):
                     inner = rt[9:-1]
                     zero = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
@@ -903,6 +943,16 @@ class PyTranslator:
                 rv_code, rv_type = self.expr(node.value)
                 if isinstance(rv_type, str) and rv_type.startswith("row:"):
                     return self.row_field_code(rv_type[4:], node.attr, rv_code)
+                if isinstance(rv_type, str) and rv_type.startswith("struct{") and rv_type.endswith("}"):
+                    return self.struct_field(rv_type, node.attr, rv_code)
+            if not isinstance(node.value, ast.Name):
+                rv_code, rv_type = self.expr(node.value)
+                if isinstance(rv_type, str) and rv_type.startswith("option<struct{") and rv_type.endswith("}>"):
+                    inner = rv_type[7:-1]
+                    v = self.fresh("go_op")
+                    sv = v + "_s"
+                    fcode, ftype = self.struct_field(inner, node.attr, sv)
+                    return (f"({{ let {v}: {blood_type(rv_type)} = {rv_code}; match {v} {{ .Some({sv}) => {fcode}, .None => fail PortError.Failed {{ kind: \"runtime error: invalid memory address or nil pointer dereference\" }} }} }})", ftype)
                 if isinstance(rv_type, str) and rv_type.startswith("struct{") and rv_type.endswith("}"):
                     return self.struct_field(rv_type, node.attr, rv_code)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
@@ -1021,8 +1071,13 @@ class PyTranslator:
                         chunks.append(test if isinstance(op, ast.Eq) else f"!{test}")
                         prev_code, prev_type, prev_node = "true", "bool", comparator
                         continue
+                    if isinstance(prev_type, str) and prev_type.startswith("option<"):
+                        test = f"({prev_code} is .None)"
+                        chunks.append(test if isinstance(op, ast.Eq) else f"!{test}")
+                        prev_code, prev_type, prev_node = "true", "bool", comparator
+                        continue
                     if prev_type != "bool":
-                        raise UnsupportedDraft("unsupported nil value")
+                        raise UnsupportedDraft(f"unsupported nil value: {prev_type}")
                     right_code, right_type = "true", "bool"
                 else:
                     right_code, right_type = self.expr(comparator)
@@ -1113,9 +1168,11 @@ class PyTranslator:
             types = []
             for elt in node.elts:
                 code, btype = self.expr(elt)
-                if btype not in ("i64", "f64", "str", "bool"):
+                if not (btype in ("i64", "f64", "str", "bool", "time", "json") or (isinstance(btype, str) and btype.startswith(("list<", "map<", "option<", "struct{", "tuple<")))):
                     raise UnsupportedDraft("unsupported tuple element type")
                 if btype == "str" and isinstance(elt, ast.Name):
+                    code = f"{code}.clone()"
+                elif isinstance(btype, str) and btype.startswith(("list<", "map<")) and isinstance(elt, ast.Name):
                     code = f"{code}.clone()"
                 parts.append(code)
                 types.append(btype)
@@ -3720,6 +3777,45 @@ class PyTranslator:
                     "})",
                     "bool",
                 )
+            if name == "__go_parse_int" and len(node.args) == 3 and not node.keywords and isinstance(node.args[1], ast.Constant) and node.args[1].value in (2, 8, 16) and isinstance(node.args[2], ast.Constant) and node.args[2].value in (0, 32, 64):
+                s_code, s_type = self.expr(node.args[0])
+                if s_type != "str":
+                    raise UnsupportedDraft("strconv.ParseInt needs str argument")
+                base = node.args[1].value
+                bits = node.args[2].value
+                if bits in (0, 64):
+                    lim_pos = 9223372036854775807
+                    lim_neg = 9223372036854775808
+                else:
+                    lim_pos = (1 << (bits - 1)) - 1
+                    lim_neg = 1 << (bits - 1)
+                return (
+                    "({ \n"
+                    f"    let go_pi_s: str = ({s_code}).clone()\n"
+                    "    let go_pi_neg: bool = false\n"
+                    "    let go_pi_digits: i64 = 0\n"
+                    "    let go_pi_value: i64 = 0\n"
+                    "    let go_pi_ok: bool = go_pi_s.len() > 0\n"
+                    "    let go_pi_pos: i64 = 0\n"
+                    "    for go_pi_ch in go_pi_s.chars() {\n"
+                    "        let go_pi_u: u32 = go_pi_ch\n"
+                    "        let go_pi_c: i64 = go_pi_u.to_i64()\n"
+                    "        if go_pi_ok {\n"
+                    "            if go_pi_pos == 0 && (go_pi_c == 43 || go_pi_c == 45) {\n"
+                    "                go_pi_neg = go_pi_c == 45\n"
+                    "            } else {\n"
+                    "                let go_pi_d: i64 = if go_pi_c >= 48 && go_pi_c <= 57 { go_pi_c - 48 } else if go_pi_c >= 97 && go_pi_c <= 102 { go_pi_c - 87 } else if go_pi_c >= 65 && go_pi_c <= 70 { go_pi_c - 55 } else { -1 }\n"
+                    f"                if go_pi_d >= 0 && go_pi_d < {base} {{ let go_pi_lim: i64 = if go_pi_neg {{ {lim_neg}i64 }} else {{ {lim_pos}i64 }}; if go_pi_value > (go_pi_lim - go_pi_d) / {base} {{ go_pi_ok = false }} else {{ go_pi_value = go_pi_value * {base} + go_pi_d; go_pi_digits = go_pi_digits + 1 }} }} else {{ go_pi_ok = false }}\n"
+                    "            }\n"
+                    "        }\n"
+                    "        go_pi_pos = go_pi_pos + 1\n"
+                    "    }\n"
+                    "    if go_pi_digits == 0 { go_pi_ok = false }\n"
+                    "    if go_pi_ok && go_pi_neg { go_pi_value = -go_pi_value }\n"
+                    "    if go_pi_ok { (go_pi_value, true) } else { (0i64, false) }\n"
+                    "})\n",
+                    "tuple<i64, bool>",
+                )
             if name == "__go_atoi" and len(node.args) == 1 and not node.keywords:
                 s_code, s_type = self.expr(node.args[0])
                 if s_type != "str":
@@ -5080,6 +5176,9 @@ class PyTranslator:
                 continue
             if isinstance(stmt, ast.Return) and stmt.value is not None:
                 if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
+                    if isinstance(self.ret, str) and self.ret.startswith("option<") and self.ret.endswith(">"):
+                        lines.append("return .None")
+                        continue
                     if isinstance(self.ret, str) and self.ret.startswith("list<") and self.ret.endswith(">"):
                         lines.append(f"return Vec.new<{blood_type(self.ret[5:-1])}>()")
                         continue
@@ -5091,8 +5190,13 @@ class PyTranslator:
                     if expected and len(expected) == len(stmt.value.elts):
                         pieces = []
                         types = []
+                        saved_ret = self.ret
                         for elt, target_part in zip(stmt.value.elts, expected):
-                            part_code, part_type = self.expr(elt)
+                            self.ret = target_part
+                            try:
+                                part_code, part_type = self.expr(elt)
+                            finally:
+                                self.ret = saved_ret
                             part_code, part_type = self.coerce_return_constant(elt, part_code, part_type, target_part)
                             if part_type == "str" and isinstance(elt, ast.Name):
                                 part_code = f"{part_code}.clone()"

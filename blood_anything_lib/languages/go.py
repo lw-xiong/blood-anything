@@ -1017,7 +1017,7 @@ class GoParser:
             if ptr_kind is None and isinstance(operand, ast.Name):
                 ptr_kind = getattr(self, "ptr_vars", {}).get(operand.id)
             if ptr_kind is None:
-                raise UnsupportedDraft("unsupported Go expression")
+                return ast.Call(func=ast.Name(id="__go_deref", ctx=ast.Load()), args=[operand], keywords=[])
             return ast.Call(func=ast.Name(id="__go_json_deref", ctx=ast.Load()),
                             args=[operand, ast.Constant(value=ptr_kind)], keywords=[])
         if self.accept("&"):
@@ -1244,8 +1244,10 @@ class GoParser:
                     fkind = "bool"
                 elif gotype in ("float64", "float32"):
                     fkind = "f64"
-                elif gotype in ("int", "int64", "int32", "uint", "uint64", "uint32"):
+                elif gotype in ("int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune"):
                     fkind = "i64"
+                elif gotype == "time.Time":
+                    fkind = "time"
                 elif gotype in ("any", "interface{}"):
                     fkind = "json"
                 else:
@@ -1260,20 +1262,82 @@ class GoParser:
             self.accept(";")
             fields[fname] = {"type": ftype, "tag": tag}
 
-    def named_struct_btype(self, name):
+    def struct_field_btype(self, ftype, seen=None):
+        kind = ftype.get("kind")
+        if kind in ("i64", "f64", "bool", "str", "time"):
+            base = kind
+        else:
+            gotype = ftype.get("gotype", "")
+            base = None
+            if gotype == "time.Time":
+                base = "time"
+            elif gotype:
+                base = go_blood_type(gotype, getattr(self, "named_btypes", None) or {})
+            if base is None:
+                return None
+        if ftype.get("pointer"):
+            return f"option<{base}>"
+        return base
+
+    def named_struct_btype(self, name, seen=None):
         fields = self.named_structs.get(name)
         if not fields:
             return None
+        seen = set(seen or ())
+        if name in seen:
+            return None
+        seen.add(name)
         parts = []
         for fname, meta in fields.items():
             ftype = meta.get("type", {})
             kind = ftype.get("kind")
-            if ftype.get("pointer") or kind not in ("i64", "f64", "bool", "str"):
-                return None
-            parts.append(f"{fname}:{kind}")
+            if kind == "struct" and ftype.get("fields"):
+                nested = self.named_struct_fields_btype(ftype["fields"], seen)
+                if nested is None:
+                    return None
+                base = nested
+            else:
+                base = self.struct_field_btype(ftype, seen)
+                if base is None:
+                    return None
+            if ftype.get("pointer") and not base.startswith("option<"):
+                base = f"option<{base}>"
+            parts.append(f"{fname}:{base}")
         if not parts:
             return None
         return "struct{" + ",".join(parts) + "}"
+
+    def named_struct_fields_btype(self, fields, seen=None):
+        parts = []
+        for fname, meta in fields.items():
+            ftype = meta.get("type", {})
+            if ftype.get("kind") == "struct" and ftype.get("fields"):
+                base = self.named_struct_fields_btype(ftype["fields"], seen)
+                if base is None:
+                    return None
+            else:
+                base = self.struct_field_btype(ftype, seen)
+                if base is None:
+                    return None
+            if ftype.get("pointer") and not base.startswith("option<"):
+                base = f"option<{base}>"
+            parts.append(f"{fname}:{base}")
+        return "struct{" + ",".join(parts) + "}"
+
+    def struct_zero_value(self, kind):
+        if kind == "i64" or kind == "time":
+            return ast.Constant(value=0)
+        if kind == "f64":
+            return ast.Constant(value=0.0)
+        if kind == "bool":
+            return ast.Constant(value=False)
+        if kind == "str":
+            return ast.Constant(value="")
+        if kind.startswith("list<") or kind.startswith("map<"):
+            return ast.Call(func=ast.Name(id="__go_zero_btype", ctx=ast.Load()), args=[ast.Constant(value=kind)], keywords=[])
+        if kind.startswith("option<"):
+            return ast.Call(func=ast.Name(id="__go_zero_btype", ctx=ast.Load()), args=[ast.Constant(value=kind)], keywords=[])
+        return None
 
     def named_struct_literal(self, name):
         stype = self.named_struct_btype(name)
@@ -1297,9 +1361,13 @@ class GoParser:
             self.expect("}")
             break
         ordered = []
+        kinds = {part.split(":", 1)[0]: part.split(":", 1)[1] for part in stype[7:-1].split(",") if part}
         for fname in fields:
             if fname not in vals:
-                raise UnsupportedDraft("unsupported Go struct literal")
+                zero = self.struct_zero_value(kinds.get(fname, ""))
+                if zero is None:
+                    raise UnsupportedDraft("unsupported Go struct literal")
+                vals[fname] = zero
             ordered.append(vals[fname])
         node = ast.Tuple(elts=ordered, ctx=ast.Load())
         node._go_struct_type = stype
@@ -1815,10 +1883,12 @@ class GoParser:
                     return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
                 if name == "ParseInt" and len(args) == 3:
                     base, bits = args[1], args[2]
-                    base_ok = isinstance(base, ast.Constant) and isinstance(base.value, int) and not isinstance(base.value, bool) and base.value == 10
-                    bits_ok = isinstance(bits, ast.Constant) and isinstance(bits.value, int) and not isinstance(bits.value, bool) and bits.value in (0, 64)
+                    base_ok = isinstance(base, ast.Constant) and isinstance(base.value, int) and not isinstance(base.value, bool) and base.value in (0, 2, 8, 10, 16)
+                    bits_ok = isinstance(bits, ast.Constant) and isinstance(bits.value, int) and not isinstance(bits.value, bool) and bits.value in (0, 32, 64)
                     if base_ok and bits_ok:
-                        return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
+                        if base.value == 10:
+                            return ast.Call(func=ast.Name(id="__go_atoi", ctx=ast.Load()), args=[args[0]], keywords=[])
+                        return ast.Call(func=ast.Name(id="__go_parse_int", ctx=ast.Load()), args=[args[0], base, bits], keywords=[])
                 if name == "ParseUint" and len(args) == 3:
                     base, bits = args[1], args[2]
                     if (isinstance(base, ast.Constant) and base.value == 10 and isinstance(bits, ast.Constant)
