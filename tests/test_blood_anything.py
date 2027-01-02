@@ -14096,3 +14096,18 @@ class GoModelTransportMapTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNamedStructSliceConstTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_named_struct_slice_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module aliasprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\ntype MistralVibeAlias struct {\n\tAlias  string\n\tTarget string\n}\n\nvar MistralVibeAliases = []MistralVibeAlias{\n\t{"mistral-large", "mistral-large-4"},\n\t{"mistral-large-latest", "mistral-large-4"},\n\t{"deepseek-v4.1-flash", "deepseek-v4-1-flash-1017"},\n\t{"glm-5.3", "zai-glm-5-3"},\n}\n\nfunc CanonicalMistralVibeModel(model string) string {\n\tfor _, alias := range MistralVibeAliases {\n\t\tif alias.Alias == model {\n\t\t\treturn alias.Target\n\t\t}\n\t}\n\treturn model\n}\n\nfunc IsMistralVibeAlias(id string) bool {\n\tfor _, alias := range MistralVibeAliases {\n\t\tif alias.Alias == id {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n\nfunc C1(s string) string { return CanonicalMistralVibeModel("mistral-large-latest") }\nfunc C2(s string) string { return CanonicalMistralVibeModel("glm-5.3") }\nfunc C3(s string) string { return CanonicalMistralVibeModel("unknown") }\nfunc I1(s string) bool { return IsMistralVibeAlias("deepseek-v4.1-flash") }\nfunc I2(s string) bool { return IsMistralVibeAlias("unknown") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

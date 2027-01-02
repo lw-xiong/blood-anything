@@ -125,10 +125,11 @@ def go_decl_candidates(text):
 
 
 class GoConstEval:
-    def __init__(self, tokens, env):
+    def __init__(self, tokens, env, struct_fields=None):
         self.tokens = tokens
         self.i = 0
         self.env = env
+        self.struct_fields = struct_fields or {}
 
     def peek(self):
         return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
@@ -320,7 +321,8 @@ class GoConstEval:
                     self.next()
                 self.expect("op", "]")
             tkind, tname = self.next()
-            if tkind != "id" or tname not in ("string", "bool", "int", "int64", "float64", "byte", "uint8", "rune"):
+            named_fields = self.struct_fields.get(tname) if tkind == "id" else None
+            if tkind != "id" or (tname not in ("string", "bool", "int", "int64", "float64", "byte", "uint8", "rune") and named_fields is None):
                 raise ValueError("bad slice type")
             if self.peek() == ("op", "("):
                 self.next()
@@ -338,6 +340,11 @@ class GoConstEval:
                 if tname in ("byte", "uint8"):
                     if not isinstance(item, int) or isinstance(item, bool):
                         raise ValueError("bad byte element")
+                if named_fields is not None:
+                    if isinstance(item, list) and len(item) == len(named_fields):
+                        item = dict(zip(named_fields, item))
+                    elif not isinstance(item, dict):
+                        raise ValueError("bad struct slice element")
                 items.append(item)
                 if self.accept("op", ","):
                     continue
@@ -450,7 +457,7 @@ class GoConstEval:
         raise ValueError("bad atom")
 
 
-def go_const_eval(expr, env):
+def go_const_eval(expr, env, struct_fields=None):
     expr = re.sub(r'envOr\(\s*"(?:\\.|[^"\\])*"\s*,\s*("(?:\\.|[^"\\])*")\s*\)', r'\1', expr)
     must_compile = re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.MustCompile\(\s*(`[^`]*`|"(?:\\.|[^"\\])*")\s*\)', expr.strip())
     if must_compile:
@@ -484,7 +491,7 @@ def go_const_eval(expr, env):
         return None
     if not tokens:
         return None
-    parser = GoConstEval(tokens, env)
+    parser = GoConstEval(tokens, env, struct_fields=struct_fields)
     try:
         value = parser.add()
         if parser.i != len(tokens):
@@ -498,15 +505,29 @@ def go_const_eval(expr, env):
         return None
 
 
+def go_struct_fields(text):
+    struct_fields = {}
+    for m in re.finditer(r"(?:^|\n)\s*type\s+([A-Za-z_]\w*)\s+struct\s*\{([^}]*)\}", text):
+        fields = []
+        for line in m.group(2).splitlines():
+            fm = re.match(r"\s*([A-Za-z_]\w*)\s+", line)
+            if fm:
+                fields.append(fm.group(1))
+        if fields:
+            struct_fields[m.group(1)] = fields
+    return struct_fields
+
+
 def go_source_constants(text, base=None):
     env = dict(base or {})
+    struct_fields = go_struct_fields(text)
     decls = go_decl_candidates(text)
     for _pass in range(4):
         changed = False
         for name, expr in decls:
             if name in env:
                 continue
-            value = go_const_eval(expr, env)
+            value = go_const_eval(expr, env, struct_fields=struct_fields)
             if value is not None:
                 env[name] = value
                 changed = True

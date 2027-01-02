@@ -864,6 +864,14 @@ class PyTranslator:
         if isinstance(node, ast.Attribute):
             if isinstance(node.value, ast.Name):
                 rt = self.types.get(node.value.id)
+                if isinstance(rt, str) and rt.startswith("map<str, ") and rt.endswith(">"):
+                    inner = rt[9:-1]
+                    zero = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
+                    if zero is not None:
+                        fetch = f"({node.value.id}.get({blood_literal(node.attr)}) ?? {zero})"
+                        if inner == "str":
+                            fetch += ".clone()"
+                        return fetch, inner
                 if isinstance(rt, str) and rt.startswith("row:"):
                     return self.row_field_code(rt[4:], node.attr, node.value.id)
             if isinstance(node.value, ast.Subscript):

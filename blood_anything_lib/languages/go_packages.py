@@ -3,7 +3,7 @@ from pathlib import Path
 import os
 import re
 from blood_anything_lib.config import (STATE_DIR, STATE_FILE)
-from blood_anything_lib.languages.go_const import (go_const_eval, go_decl_candidates)
+from blood_anything_lib.languages.go_const import (go_const_eval, go_decl_candidates, go_struct_fields)
 from blood_anything_lib.languages.go_types import (strip_go_line_comment)
 from blood_anything_lib.state import (load_state)
 
@@ -132,6 +132,7 @@ def go_package_index(project):
         directory = project / rel_dir if rel_dir else project
         decls = []
         imports = {}
+        dir_struct_fields = {}
         try:
             paths = sorted(directory.glob("*.go"))
         except OSError:
@@ -148,6 +149,7 @@ def go_package_index(project):
                     continue
                 source_cache[cache_key] = text
             decls.extend(go_decl_candidates(text))
+            dir_struct_fields.update(go_struct_fields(text))
             imports.update(go_file_imports(project, path.relative_to(project).as_posix()))
         decls_by_dir[rel_dir] = decls
         imports_by_dir[rel_dir] = imports
@@ -161,7 +163,7 @@ def go_package_index(project):
             for name, expr in decls:
                 if name in known:
                     continue
-                value = go_const_eval(expr, known)
+                value = go_const_eval(expr, known, struct_fields=dir_struct_fields)
                 if value is not None:
                     known[name] = value
                     changed = True
@@ -184,7 +186,7 @@ def go_package_index(project):
             for name, expr in decls:
                 if name in known:
                     continue
-                value = go_const_eval(expr, env)
+                value = go_const_eval(expr, env, struct_fields=dir_struct_fields)
                 if value is not None:
                     known[name] = value
                     env[name] = value
