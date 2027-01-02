@@ -1255,6 +1255,51 @@ class GoParser:
             self.accept(";")
             fields[fname] = {"type": ftype, "tag": tag}
 
+    def named_struct_btype(self, name):
+        fields = self.named_structs.get(name)
+        if not fields:
+            return None
+        parts = []
+        for fname, meta in fields.items():
+            ftype = meta.get("type", {})
+            kind = ftype.get("kind")
+            if ftype.get("pointer") or kind not in ("i64", "f64", "bool", "str"):
+                return None
+            parts.append(f"{fname}:{kind}")
+        if not parts:
+            return None
+        return "struct{" + ",".join(parts) + "}"
+
+    def named_struct_literal(self, name):
+        stype = self.named_struct_btype(name)
+        if not stype:
+            raise UnsupportedDraft("unsupported Go struct literal")
+        self.expect("{")
+        fields = self.named_structs[name]
+        vals = {}
+        while True:
+            self.skip_seps()
+            if self.accept("}"):
+                break
+            kind, fname = self.next()
+            if kind != "id" or fname not in fields:
+                raise UnsupportedDraft("unsupported Go struct literal")
+            self.expect(":")
+            vals[fname] = self.expression()
+            self.skip_seps()
+            if self.accept(","):
+                continue
+            self.expect("}")
+            break
+        ordered = []
+        for fname in fields:
+            if fname not in vals:
+                raise UnsupportedDraft("unsupported Go struct literal")
+            ordered.append(vals[fname])
+        node = ast.Tuple(elts=ordered, ctx=ast.Load())
+        node._go_struct_type = stype
+        return node
+
     def make_call(self):
         self.expect("(")
         if self.accept("map"):
@@ -1280,6 +1325,10 @@ class GoParser:
             self.expression()
         self.expect(")")
         btype = go_blood_type(go_type)
+        if not btype and go_type.startswith("[]"):
+            st = self.named_struct_btype(go_type[2:])
+            if st:
+                btype = f"list<{st}>"
         if not btype:
             raise UnsupportedDraft("unsupported Go make type")
         if isinstance(length, ast.Constant) and isinstance(length.value, int) and not isinstance(length.value, bool) and length.value == 0:
@@ -2320,6 +2369,8 @@ class GoParser:
                 return ast.Call(func=ast.Name(id="__go_copy", ctx=ast.Load()), args=self.args(), keywords=[])
             if tok == "delete" and self.peek()[1] == "(":
                 return ast.Call(func=ast.Name(id="__go_delete", ctx=ast.Load()), args=self.args(), keywords=[])
+            if tok in self.named_structs and self.peek()[1] == "{":
+                return self.named_struct_literal(tok)
             if tok in self.named_maps and self.peek()[1] == "{":
                 self.expect("{")
                 self.expect("}")

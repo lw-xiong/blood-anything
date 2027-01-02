@@ -869,6 +869,8 @@ class PyTranslator:
         if isinstance(node, ast.Attribute):
             if isinstance(node.value, ast.Name):
                 rt = self.types.get(node.value.id)
+                if isinstance(rt, str) and rt.startswith("struct{") and rt.endswith("}"):
+                    return self.struct_field(rt, node.attr, node.value.id)
                 if isinstance(rt, str) and rt.startswith("map<str, ") and rt.endswith(">"):
                     inner = rt[9:-1]
                     zero = {"i64": "0i64", "f64": "0.0", "bool": "false", "str": "\"\""}.get(inner)
@@ -883,6 +885,8 @@ class PyTranslator:
                 rv_code, rv_type = self.expr(node.value)
                 if isinstance(rv_type, str) and rv_type.startswith("row:"):
                     return self.row_field_code(rv_type[4:], node.attr, rv_code)
+                if isinstance(rv_type, str) and rv_type.startswith("struct{") and rv_type.endswith("}"):
+                    return self.struct_field(rv_type, node.attr, rv_code)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             raw_const = self.constants.get(node.value.id)
             if isinstance(raw_const, dict) and node.attr in raw_const:
@@ -1097,6 +1101,8 @@ class PyTranslator:
                     code = f"{code}.clone()"
                 parts.append(code)
                 types.append(btype)
+            if getattr(node, "_go_struct_type", None):
+                return "(" + ", ".join(parts) + ")", node._go_struct_type
             return "(" + ", ".join(parts) + ")", "tuple<" + ", ".join(types) + ">"
         if isinstance(node, ast.Subscript):
             if not isinstance(node.slice, ast.Slice):
@@ -4211,6 +4217,14 @@ class PyTranslator:
                 return f"{name}.sort()\n{name}.reverse()"
             return f"{name}.sort()"
         raise UnsupportedDraft(f"unsupported list method {method}")
+
+    def struct_field(self, stype, attr, code):
+        fields = [part for part in stype[7:-1].split(",") if part]
+        for idx, entry in enumerate(fields):
+            fname, kind = entry.split(":", 1)
+            if fname == attr:
+                return f"({code}).{idx}", kind
+        raise UnsupportedDraft("unknown Go struct field")
 
     def go_raw_json_node(self, node, parts):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__go_typed_list" and not node.keywords:

@@ -220,6 +220,10 @@ def blood_type(btype):
         return "std.json.Value"
     if btype == "json_raw":
         return "str"
+    if isinstance(btype, str) and btype.startswith("struct{") and btype.endswith("}"):
+        fields = [part for part in btype[7:-1].split(",") if part]
+        kinds = [part.split(":", 1)[1] for part in fields]
+        return "(" + ", ".join(blood_type(kind) for kind in kinds) + ")"
     if btype == "bytes":
         return "Vec<u8>"
     if btype.startswith("list<") and btype.endswith(">"):

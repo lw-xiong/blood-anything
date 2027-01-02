@@ -14201,3 +14201,18 @@ class GoJsonAnyMapRawTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoNamedStructSliceRuntimeTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_named_struct_slice_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module structprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\ntype covRow struct {\n\tidx int\n\tpct float64\n}\n\nfunc rowStats(n int) string {\n\trows := make([]covRow, 0, 8)\n\tfor i := 0; i < n%5; i++ {\n\t\tif i%2 == 0 {\n\t\t\trows = append(rows, covRow{idx: i, pct: float64(i) * 10})\n\t\t}\n\t}\n\tif len(rows) == 0 {\n\t\treturn "none"\n\t}\n\tsum := 0.0\n\tfor _, r := range rows {\n\t\tsum += r.pct\n\t}\n\tif rows[0].idx == 0 && sum >= 0 {\n\t\treturn "ok"\n\t}\n\treturn "bad"\n}\n\nfunc S1(n int) string { return rowStats(n) }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
