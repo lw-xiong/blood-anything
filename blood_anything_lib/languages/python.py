@@ -2803,9 +2803,11 @@ class PyTranslator:
                     raise UnsupportedDraft("ParseFloat needs str")
                 v = self.fresh("go_pf_v")
                 ok = self.fresh("go_pf_k")
+                arg = self.fresh("go_pf_a")
                 return (
-                    f"({{ let {v}: f64 = try {{ std.num.parse_f64({s_code})? }} catch {{ std.Malformed {{ .. }} => 0.0, _ => 0.0 }}; "
-                    f"let {ok}: bool = try {{ let _ = std.num.parse_f64({s_code})?; true }} catch {{ std.Malformed {{ .. }} => false, _ => false }}; "
+                    f"({{ let {arg}: str = {s_code}; "
+                    f"let {v}: f64 = try {{ std.num.parse_f64({arg}.clone())? }} catch {{ std.Malformed {{ .. }} => 0.0 }}; "
+                    f"let {ok}: bool = try {{ let _ = std.num.parse_f64({arg}.clone())?; true }} catch {{ std.Malformed {{ .. }} => false }}; "
                     f"({v}, {ok}) }})",
                     "tuple<f64, bool>",
                 )
