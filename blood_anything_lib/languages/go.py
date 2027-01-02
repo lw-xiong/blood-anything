@@ -2104,6 +2104,8 @@ class GoParser:
                     return ast.Constant(value="/" if oname == "PathSeparator" else ":")
                 if oname in ("ModeCharDevice", "ModeType") and self.peek()[1] != "(":
                     return ast.Constant(value=2097152 if oname == "ModeCharDevice" else 2130706432)
+                if oname == "Args" and self.peek()[1] != "(":
+                    return ast.Call(func=ast.Name(id="__go_os_args", ctx=ast.Load()), args=[], keywords=[])
                 if oname in ("Stdin", "Stdout") and self.peek()[1] == ".":
                     self.next()
                     _, smethod = self.next()

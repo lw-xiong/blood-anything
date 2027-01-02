@@ -14141,3 +14141,18 @@ class GoStdinStatTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoOsArgsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_os_args_lowering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module argsprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"os"\n\t"path/filepath"\n\t"strings"\n)\n\nfunc gatewayBinaryNameFromArg0(arg0 string) string {\n\tbase := filepath.Base(arg0)\n\tif len(base) >= 4 && strings.EqualFold(base[len(base)-4:], ".exe") {\n\t\tbase = base[:len(base)-4]\n\t}\n\tif name, ok := strings.CutSuffix(base, "-tray"); ok && name != "" {\n\t\treturn name\n\t}\n\treturn "9router-go"\n}\n\nfunc gatewayBinaryName() string {\n\treturn gatewayBinaryNameFromArg0(os.Args[0])\n}\n\nfunc binaryName() string {\n\tbase := filepath.Base(os.Args[0])\n\tif strings.HasPrefix(base, "opencode-go") {\n\t\treturn "opencode-go"\n\t}\n\treturn "9router-go"\n}\n\nfunc B1(s string) string { return gatewayBinaryName() }\nfunc B2(s string) string { return binaryName() }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

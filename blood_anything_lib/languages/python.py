@@ -2315,6 +2315,9 @@ class PyTranslator:
                     "(try { let go_rf: Vec<u8> = std.sys.Fs.read((" + pc + ").clone())?; (go_rf, true) } catch { std.sys.IoError { .. } => (Vec.new<u8>(), false) })",
                     "tuple<bytes, bool>",
                 )
+            if name == "__go_os_args" and not node.args and not node.keywords:
+                self.needs.add("std.sys.Env")
+                return "std.os.args()", "list<str>"
             if name == "__go_stdin_stat" and len(node.args) == 1 and not node.keywords:
                 fc, ft = self.expr(node.args[0])
                 if ft != "i64":
