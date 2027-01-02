@@ -416,6 +416,9 @@ class PyExprMixin:
                             return f"std.time.format_rfc3339(std.time.Timestamp {{ ns: ((({base_code}) / 1000000000i64) * 1000000000i64) }})", "str"
                         if layout == "RFC3339Nano":
                             return f"std.time.format_rfc3339(std.time.Timestamp {{ ns: {base_code} }})", "str"
+                        formatted = self.go_time_format_code(base_code, layout)
+                        if formatted is not None:
+                            return formatted
                         raise UnsupportedDraft("unsupported Go time format layout")
                     if method == "Truncate" and len(node.args) == 1:
                         dur_code, dur_type = self.expr(node.args[0])
@@ -1246,35 +1249,148 @@ class PyExprMixin:
             "bool",
         )
 
-    def regex_replace_code(self, pattern, src_node, repl_node):
-        sc, st = self.expr(src_node)
-        rc, rt = self.expr(repl_node)
-        if st != "str" or rt != "str":
-            raise UnsupportedDraft("regex ReplaceAllString needs str")
-        pfx = self.fresh("go_rr")
-        matched = replace_pattern(pattern, self, sc, rc, pfx)
-        if matched is not None:
-            return matched
-        if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
-            return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
-        # Generic fallback through Blood's regex package.
-        m_, s_, r_, o_, pos_, done_, pref_ = pfx+"_m", pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_p", pfx+"_d", pfx+"_rest"
+    def go_time_format_code(self, base_code, layout):
+        tokens = [("2006", "y4"), ("000", "ms3"), ("15", "h2"), ("04", "mi2"),
+                  ("05", "s2"), ("01", "mo2"), ("02", "d2")]
+        template_parts = []
+        used = set()
+        i = 0
+        while i < len(layout):
+            matched = None
+            for tok, field in tokens:
+                if layout.startswith(tok, i):
+                    matched = (tok, field)
+                    break
+            if matched is not None:
+                template_parts.append("\x00" + matched[1] + "\x00")
+                used.add(matched[1])
+                i += len(matched[0])
+            else:
+                ch = layout[i]
+                if ch in "$\\\"\n\r\t":
+                    template_parts.append("$$" if ch == "$" else ("\\" + ch if ch in "\\\"\n\r\t" else ch))
+                else:
+                    template_parts.append(ch)
+                i += 1
+        if not used:
+            return None
+        v = self.fresh("go_tf")
+        template = "".join(template_parts)
+        for field in used:
+            template = template.replace("\x00" + field + "\x00", "${" + v + "_" + field + "}")
+        lines = [
+            f"({{ let {v}_ns: i64 = ({base_code})",
+            f"    let {v}_secs: i64 = if {v}_ns >= 0i64 {{ {v}_ns / 1000000000i64 }} else {{ ({v}_ns - 999999999i64) / 1000000000i64 }}",
+            f"    let {v}_rem: i64 = {v}_ns - {v}_secs * 1000000000i64",
+            f"    let {v}_days: i64 = if {v}_secs >= 0i64 {{ {v}_secs / 86400i64 }} else {{ ({v}_secs - 86399i64) / 86400i64 }}",
+            f"    let {v}_sod: i64 = {v}_secs - {v}_days * 86400i64",
+            f"    let {v}_h: i64 = {v}_sod / 3600i64",
+            f"    let {v}_mi: i64 = ({v}_sod % 3600i64) / 60i64",
+            f"    let {v}_s: i64 = {v}_sod % 60i64",
+            f"    let {v}_ms: i64 = {v}_rem / 1000000i64",
+        ]
+        for field in ("y4", "mo2", "d2"):
+            if field not in used:
+                continue
+            civil_field = {"y4": "y", "mo2": "m", "d2": "d"}[field]
+            expr = time_civil_from_ns_expr(f"{v}_ns", civil_field, v + "_" + civil_field).replace("\n", "\n    ")
+            lines.append(f"    let {v}_{civil_field}: i64 = {expr}")
+        def emit_pad(name, var, width):
+            if width == 1:
+                lines.append(f'    let {name}: str = "${{{var}}}"')
+                return
+            lines.append(f'    let {name}: str = ""')
+            parts = []
+            for k in range(1, width):
+                lim = 10 ** k
+                zeros = "0" * (width - k)
+                kw = "if" if k == 1 else "else if"
+                parts.append(f'{kw} {var} < {lim}i64 {{ {name} = "{zeros}${{{var}}}" }}')
+            parts.append(f'else {{ {name} = "${{{var}}}" }}')
+            lines.append("    " + " ".join(parts))
+        pads = {
+            "y4": (f"{v}_y", 4),
+            "mo2": (f"{v}_m", 2),
+            "d2": (f"{v}_d", 2),
+            "h2": (f"{v}_h", 2),
+            "mi2": (f"{v}_mi", 2),
+            "s2": (f"{v}_s", 2),
+            "ms3": (f"{v}_ms", 3),
+        }
+        for field, (var, width) in pads.items():
+            if field in used:
+                emit_pad(f"{v}_{field}", var, width)
+        lines.append('    "' + template + '"')
+        lines.append("})")
+        return "\n".join(lines), "str"
+
+    def regex_replace_func_code(self, pat_code, sc, closure_node, pfx):
+        s_, m_, o_, pos_, done_ = pfx+"_s", pfx+"_m", pfx+"_o", pfx+"_p", pfx+"_d"
+        mv, rep = pfx+"_mv", pfx+"_rep"
+        rep_code, rep_type = self.inline_closure_expr(closure_node, arg_codes=[(mv, "str")])
+        if rep_type != "str":
+            raise UnsupportedDraft("regex ReplaceAllStringFunc closure must return str")
+        rep_indented = rep_code.replace("\n", "\n                        ")
         lines = [
             f"({{ let {s_}: str = ({sc}).clone()",
-            f"    let {r_}: str = ({rc}).clone()",
-            f"    let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre({blood_literal(pattern)})? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}",
+            f"    let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre(({pat_code}).clone())? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}",
             f"    let {o_}: str = \"\"",
             f"    let {pos_}: u64 = 0u64",
             f"    let {done_}: bool = false",
+            f"    let {pfx}_ne: bool = false",
             f"    while {pos_} <= {s_}.len() && !{done_} {{",
             f"        match {m_}.captures_at({s_}.clone(), {pos_}) {{",
             f"            .Some(rx_groups) => {{",
             f"                if rx_groups.len() > 0u64 {{ match rx_groups[0u64] {{",
             f"                    .Some(sp) => {{ if sp.lo < {pos_} {{ {done_} = true }} else {{",
-            f"                        {o_}.push({s_}[{pos_}..sp.lo].clone())",
-            f"                        {o_}.push({r_}.clone())",
-            f"                        {pos_} = sp.hi",
-            f"                        if sp.lo == sp.hi {{ if {pos_} < {s_}.len() {{ {pos_} = {pos_} + 1u64 }} else {{ {pos_} = {s_}.len() + 1u64 }} }}",
+            f"                        if sp.lo == sp.hi && {pfx}_ne && sp.lo == {pos_} {{",
+            f"                            if {pos_} < {s_}.len() {{ {o_}.push({s_}[{pos_}..({pos_} + 1u64)].clone()); {pos_} = {pos_} + 1u64; {pfx}_ne = false }} else {{ {done_} = true }}",
+            f"                        }} else {{",
+            f"                            {o_}.push({s_}[{pos_}..sp.lo].clone())",
+            f"                            let {mv}: str = {s_}[sp.lo..sp.hi].clone()",
+            f"                            let {rep}: str = {rep_indented}",
+            f"                            {o_}.push({rep}.clone())",
+            f"                            if sp.lo == sp.hi {{",
+            f"                                if sp.hi < {s_}.len() {{ {o_}.push({s_}[sp.hi..(sp.hi + 1u64)].clone()); {pos_} = sp.hi + 1u64; {pfx}_ne = false }} else {{ {pos_} = {s_}.len() + 1u64; {pfx}_ne = false }}",
+            f"                            }} else {{ {pos_} = sp.hi; {pfx}_ne = true }}",
+            f"                        }}",
+            f"                    }} }}",
+            f"                    .None => {{ {done_} = true }}",
+            f"                }} }} else {{ {done_} = true }}",
+            f"            }}",
+            f"            .None => {{ {done_} = true }}",
+            f"        }}",
+            f"    }}",
+            f"    if {pos_} <= {s_}.len() {{ {o_}.push({s_}[{pos_}..].clone()) }}",
+            f"    {o_}",
+            f"}})",
+        ]
+        return "\n".join(lines), "str"
+
+    def regex_replace_generic_code(self, pat_code, sc, rc, repl_node, pfx):
+        m_, s_, r_, o_, pos_, done_, pref_ = pfx+"_m", pfx+"_s", pfx+"_r", pfx+"_o", pfx+"_p", pfx+"_d", pfx+"_rest"
+        lines = [
+            f"({{ let {s_}: str = ({sc}).clone()",
+            f"    let {r_}: str = ({rc}).clone()",
+            f"    let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre(({pat_code}).clone())? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}",
+            f"    let {o_}: str = \"\"",
+            f"    let {pos_}: u64 = 0u64",
+            f"    let {done_}: bool = false",
+            f"    let {pfx}_ne: bool = false",
+            f"    while {pos_} <= {s_}.len() && !{done_} {{",
+            f"        match {m_}.captures_at({s_}.clone(), {pos_}) {{",
+            f"            .Some(rx_groups) => {{",
+            f"                if rx_groups.len() > 0u64 {{ match rx_groups[0u64] {{",
+            f"                    .Some(sp) => {{ if sp.lo < {pos_} {{ {done_} = true }} else {{",
+            f"                        if sp.lo == sp.hi && {pfx}_ne && sp.lo == {pos_} {{",
+            f"                            if {pos_} < {s_}.len() {{ {o_}.push({s_}[{pos_}..({pos_} + 1u64)].clone()); {pos_} = {pos_} + 1u64; {pfx}_ne = false }} else {{ {done_} = true }}",
+            f"                        }} else {{",
+            f"                            {o_}.push({s_}[{pos_}..sp.lo].clone())",
+            f"                            {o_}.push({r_}.clone())",
+            f"                            if sp.lo == sp.hi {{",
+            f"                                if sp.hi < {s_}.len() {{ {o_}.push({s_}[sp.hi..(sp.hi + 1u64)].clone()); {pos_} = sp.hi + 1u64; {pfx}_ne = false }} else {{ {pos_} = {s_}.len() + 1u64; {pfx}_ne = false }}",
+            f"                            }} else {{ {pos_} = sp.hi; {pfx}_ne = true }}",
+            f"                        }}",
             f"                    }} }}",
             f"                    .None => {{ {done_} = true }}",
             f"                }} }} else {{ {done_} = true }}",
@@ -1325,3 +1441,16 @@ class PyExprMixin:
                 idx = next(i for i, l in enumerate(lines) if l.startswith(f"                        {o_}.push({s_}[{pos_}..sp.lo]"))
                 lines = lines[:idx+1] + exp_lines + lines[idx+1:]
         return "\n".join(lines), "str"
+
+    def regex_replace_code(self, pattern, src_node, repl_node):
+        sc, st = self.expr(src_node)
+        rc, rt = self.expr(repl_node)
+        if st != "str" or rt != "str":
+            raise UnsupportedDraft("regex ReplaceAllString needs str")
+        pfx = self.fresh("go_rr")
+        matched = replace_pattern(pattern, self, sc, rc, pfx)
+        if matched is not None:
+            return matched
+        if not any(ch in pattern for ch in ".\\*+?()[]{}|^$"):
+            return f"std.text.replace(({sc}).clone(), {blood_literal(pattern)}, ({rc}).clone())", "str"
+        return self.regex_replace_generic_code(blood_literal(pattern), sc, rc, repl_node, pfx)

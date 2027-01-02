@@ -254,7 +254,30 @@ class PyCallGoSystemMixin:
                 ]
                 return "\n".join(lines), "tuple<bool, bool>"
             raise UnsupportedDraft("unsupported regexp.MatchString pattern")
-        if name == "__go_regexp_compile" and len(node.args) == 1 and not node.keywords:
+        if name == "__go_regexp_dyn_match" and len(node.args) == 2 and not node.keywords:
+            pc, pt = self.expr(node.args[0])
+            sc, st = self.expr(node.args[1])
+            if pt != "str" or st != "str":
+                raise UnsupportedDraft("regexp.MatchString needs str")
+            m_ = self.fresh("go_rdm")
+            return (
+                f"({{ let {m_}: regex.PcreMatcher = try {{ regex.compile_pcre(({pc}).clone())? }} catch {{ regex.Refused {{ .. }} => fail PortError.Failed {{ kind: \"regexp: Compile failed\" }} }}; {m_}.is_match(({sc}).clone()) }})",
+                "bool",
+            )
+        if name == "__go_regexp_dyn_replace" and len(node.args) == 3 and not node.keywords:
+            pc, pt = self.expr(node.args[0])
+            sc, st = self.expr(node.args[1])
+            rc, rt = self.expr(node.args[2])
+            if pt != "str" or st != "str" or rt != "str":
+                raise UnsupportedDraft("regexp.ReplaceAllString needs str")
+            return self.regex_replace_generic_code(pc, sc, rc, node.args[2], self.fresh("go_rr"))
+        if name == "__go_regexp_dyn_replace_func" and len(node.args) == 3 and not node.keywords:
+            pc, pt = self.expr(node.args[0])
+            sc, st = self.expr(node.args[1])
+            if pt != "str" or st != "str":
+                raise UnsupportedDraft("regexp.ReplaceAllStringFunc needs str")
+            return self.regex_replace_func_code(pc, sc, node.args[2], self.fresh("go_rf"))
+        if name in ("__go_regexp_compile", "__go_regexp_compile_ok") and len(node.args) == 1 and not node.keywords:
             ac, at = self.expr(node.args[0])
             if at != "str":
                 raise UnsupportedDraft("regexp.Compile needs str")
@@ -290,15 +313,30 @@ class PyCallGoSystemMixin:
                 f"        }}",
                 f"    }}",
                 f"    if {v}_paren != 0i64 || {v}_br {{ {v}_ok = false }}",
-                f"    (1i64, {v}_ok)",
+                f"    " + (f"{v}_ok" if name == "__go_regexp_compile_ok" else f"(1i64, {v}_ok)"),
                 f"}})",
             ]
-            return "\n".join(lines), "tuple<i64, bool>"
+            return "\n".join(lines), ("bool" if name == "__go_regexp_compile_ok" else "tuple<i64, bool>")
         if name == "__go_regexp_quote_meta" and len(node.args) == 1 and not node.keywords:
             ac, at = self.expr(node.args[0])
             if at != "str":
                 raise UnsupportedDraft("regexp.QuoteMeta needs str")
-            return f"({ac}).clone()", "str"
+            v = self.fresh("go_rq")
+            s_, o_, i_, b_ = v+"_s", v+"_o", v+"_i", v+"_b"
+            lines = [
+                f"({{ let {s_}: str = ({ac}).clone()",
+                f"    let {o_} = std.bytes.Bytes.new()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {s_}.len().to_i64() {{",
+                f"        let {b_}: i64 = {s_}.byte({i_}.to_u64()).to_i64()",
+                f"        if {b_} == 92i64 || {b_} == 46i64 || {b_} == 43i64 || {b_} == 42i64 || {b_} == 63i64 || {b_} == 40i64 || {b_} == 41i64 || {b_} == 124i64 || {b_} == 91i64 || {b_} == 93i64 || {b_} == 123i64 || {b_} == 125i64 || {b_} == 94i64 || {b_} == 36i64 {{ {o_}.push_byte(92u8) }}",
+                f"        {o_}.push_byte({s_}.byte({i_}.to_u64()))",
+                f"        {i_} = {i_} + 1i64",
+                f"    }}",
+                f"    {o_}.to_str() ?? \"\"",
+                f"}})",
+            ]
+            return "\n".join(lines), "str"
         if name == "__go_path_match" and len(node.args) == 2 and not node.keywords:
             pc, pt = self.expr(node.args[0])
             sc, st = self.expr(node.args[1])
@@ -567,6 +605,28 @@ if std.text.contains(@FILE@, "/") {
             if name == "__go_bytes_equal":
                 return "(" + ac + " == " + bc + ")", "bool"
             return "std.text.contains(" + ac + ", " + bc + ")", "bool"
+        if name == "__go_bytes_repeat" and len(node.args) == 2 and not node.keywords:
+            ac, at = self.expr(node.args[0])
+            nc, nt = self.expr(node.args[1])
+            if at != "bytes" or nt != "i64":
+                raise UnsupportedDraft("bytes.Repeat needs bytes and int")
+            v = self.fresh("go_br")
+            data, cnt, out, i_, j_ = v+"_d", v+"_n", v+"_o", v+"_i", v+"_j"
+            lines = [
+                f"({{ let {data}: Vec<u8> = ({ac}).clone()",
+                f"    let {cnt}: i64 = {nc}",
+                f"    if {cnt} < 0i64 {{ fail PortError.Failed {{ kind: \"bytes: negative Repeat count\" }} }}",
+                f"    let {out} = Vec.new<u8>()",
+                f"    let {i_}: i64 = 0i64",
+                f"    while {i_} < {cnt} {{",
+                f"        let {j_}: u64 = 0u64",
+                f"        while {j_} < {data}.len() {{ {out}.push({data}[{j_}]); {j_} = {j_} + 1u64 }}",
+                f"        {i_} = {i_} + 1i64",
+                f"    }}",
+                f"    {out}",
+                f"}})",
+            ]
+            return "\n".join(lines), "bytes"
         if name == "__go_utf8_decode_str" and len(node.args) == 1 and not node.keywords:
             ac, at = self.expr(node.args[0])
             if at != "str":

@@ -145,6 +145,19 @@ class GoParserExprMixin:
                 kind, attr = self.next()
                 if kind != "id":
                     raise UnsupportedDraft("bad Go selector")
+                if isinstance(node, ast.Name) and node.id in getattr(self, "regexp_vars", {}) and attr in ("MatchString", "ReplaceAllString", "ReplaceAllStringFunc") and self.peek()[1] == "(":
+                    pat = ast.Name(id=self.regexp_vars[node.id], ctx=ast.Load())
+                    margs = self.args()
+                    if attr == "MatchString" and len(margs) == 1:
+                        node = ast.Call(func=ast.Name(id="__go_regexp_dyn_match", ctx=ast.Load()), args=[pat, margs[0]], keywords=[])
+                        continue
+                    if attr == "ReplaceAllString" and len(margs) == 2:
+                        node = ast.Call(func=ast.Name(id="__go_regexp_dyn_replace", ctx=ast.Load()), args=[pat, margs[0], margs[1]], keywords=[])
+                        continue
+                    if attr == "ReplaceAllStringFunc" and len(margs) == 2:
+                        node = ast.Call(func=ast.Name(id="__go_regexp_dyn_replace_func", ctx=ast.Load()), args=[pat, margs[0], margs[1]], keywords=[])
+                        continue
+                    raise UnsupportedDraft(f"unsupported regexp method {attr}")
                 fields = None
                 if isinstance(node, ast.Name) and node.id in getattr(self, "json_vars", {}):
                     fields = self.json_vars[node.id]

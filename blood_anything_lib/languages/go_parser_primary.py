@@ -259,7 +259,7 @@ class GoParserPrimaryMixin:
                 if self.peek()[1] != "(":
                     raise UnsupportedDraft(f"unsupported bytes.{bname}")
                 bargs = self.args()
-                bmap = {"Contains": "__go_bytes_contains", "HasPrefix": "__go_bytes_has_prefix", "HasSuffix": "__go_bytes_has_suffix", "Equal": "__go_bytes_equal", "IndexByte": "__go_bytes_index_byte"}
+                bmap = {"Contains": "__go_bytes_contains", "HasPrefix": "__go_bytes_has_prefix", "HasSuffix": "__go_bytes_has_suffix", "Equal": "__go_bytes_equal", "IndexByte": "__go_bytes_index_byte", "Repeat": "__go_bytes_repeat"}
                 if bname not in bmap or len(bargs) != 2:
                     raise UnsupportedDraft(f"unsupported bytes.{bname}")
                 return ast.Call(func=ast.Name(id=bmap[bname], ctx=ast.Load()), args=bargs, keywords=[])
@@ -515,6 +515,10 @@ class GoParserPrimaryMixin:
             if tok == "regexp" and self.peek()[1] == ".":
                 self.next()
                 _, rname = self.next()
+                if rname == "MustCompile" and self.peek()[1] == "(":
+                    rargs = self.args()
+                    if len(rargs) == 1:
+                        return ast.Call(func=ast.Name(id="__go_regexp_must_compile", ctx=ast.Load()), args=rargs, keywords=[])
                 if rname == "Compile" and self.peek()[1] == "(":
                     rargs = self.args()
                     if len(rargs) == 1:

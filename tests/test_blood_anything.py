@@ -12980,6 +12980,174 @@ class GoSimpleRegexReplaceTests(unittest.TestCase):
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
 
 
+class GoDynamicRegexpCompileTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_dynamic_must_compile_quote_meta_match_and_replace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module dynregexprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(r'''package app
+
+import (
+	"regexp"
+	"strings"
+)
+
+func UpsertEnv(envText, key, value string) string {
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=.*$`)
+	line := key + "=" + value
+	if re.MatchString(envText) {
+		return re.ReplaceAllString(envText, line)
+	}
+	if envText != "" && !strings.HasSuffix(envText, "\n") {
+		return envText + "\n" + line + "\n"
+	}
+	return envText + line + "\n"
+}
+
+func RemoveEnv(envText, key string) string {
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=.*\r?\n?`)
+	return re.ReplaceAllString(envText, "")
+}
+
+func HasKey(envText, key string) bool {
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=`)
+	return re.MatchString(envText)
+}
+''')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoTimeFormatLayoutTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_time_date_format_layouts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module timefmtprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"time\"\n\n"
+                "func Stamp() string { return time.Date(2024, 1, 2, 3, 4, 5, 6000000, time.UTC).Format(\"2006-01-02T15:04:05.000Z\") }\n"
+                "func Compact() string { return time.Date(2024, 11, 23, 9, 8, 7, 0, time.UTC).Format(\"20060102-150405\") }\n"
+                "func Day() string { return time.Date(2024, 11, 23, 9, 8, 7, 0, time.UTC).Format(\"20060102\") }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoDynamicRegexpCompileAndMatchTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_dynamic_regexp_compile_match_with_builder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxcompileprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(r'''package app
+
+import (
+	"regexp"
+	"strings"
+)
+
+func MatchAllow(pattern, modelID string) bool {
+	pattern = strings.TrimSpace(pattern)
+	target := strings.TrimSpace(modelID)
+	if pattern == "" || target == "" {
+		return false
+	}
+	if !strings.Contains(pattern, "*") {
+		return strings.EqualFold(pattern, target)
+	}
+	if pattern == "*" {
+		return true
+	}
+	var b strings.Builder
+	b.WriteString("(?i)^")
+	for i, part := range strings.Split(pattern, "*") {
+		if i > 0 {
+			b.WriteString(".*")
+		}
+		b.WriteString(regexp.QuoteMeta(part))
+	}
+	b.WriteString("$")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return false
+	}
+	return re.MatchString(target)
+}
+''')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoRegexpReplaceAllStringFuncTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_regexp_replace_all_string_func_static_and_dynamic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module rxfuncprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(r'''package app
+
+import "regexp"
+
+var brandRe = regexp.MustCompile(`OpenCode|OPENCODE|OpenClaw`)
+
+func Rewrite(s string) string {
+	return brandRe.ReplaceAllStringFunc(s, func(m string) string {
+		switch m {
+		case "OpenCode":
+			return "Antigravity"
+		case "OPENCODE":
+			return "ANTIGRAVITY"
+		}
+		return "antigravity"
+	})
+}
+
+func DynRewrite(s, key string) string {
+	re := regexp.MustCompile(regexp.QuoteMeta(key) + `|foo`)
+	return re.ReplaceAllStringFunc(s, func(m string) string {
+		if m == key {
+			return "KEY"
+		}
+		return "FOO"
+	})
+}
+''')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoBytesRepeatTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_bytes_repeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module bytesrepprobe\n\ngo 1.22\n")
+            (project / "app.go").write_text(
+                "package app\n\nimport \"bytes\"\n\n"
+                "func Pad(n int) string { return string(bytes.Repeat([]byte(\" \"), n)) }\n"
+                "func Triple() string { return string(bytes.Repeat([]byte(\"ab\"), 3)) }\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
 class GoRegexLiteralFindAndNilCompareTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
     def test_go_regex_literal_find_and_nil_compare(self):

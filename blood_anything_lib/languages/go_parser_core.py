@@ -14,6 +14,8 @@ class GoParserCoreMixin:
         self.replacers = {}
         self.hashers = {}
         self.closures = {}
+        self.regexp_vars = {}
+        self.regexp_seq = 0
         self.json_vars = {}
         self.json_list_vars = {}
         self.ptr_vars = {}
@@ -525,6 +527,13 @@ class GoParserCoreMixin:
                         expr = ast.Call(func=ast.Name(id=synthetic, ctx=ast.Load()), args=[ast.Constant(value=btype)], keywords=[])
                 else:
                     raise UnsupportedDraft("unsupported Go var type")
+            if (len(names) == 1 and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
+                    and expr.func.id == "__go_regexp_must_compile" and len(expr.args) == 1):
+                self.regexp_seq += 1
+                pat_name = f"__go_rxpat_{self.regexp_seq}"
+                self.regexp_vars[self.param_map.get(names[0], names[0])] = pat_name
+                self.accept(";")
+                return [ast.Assign(targets=[ast.Name(id=pat_name, ctx=ast.Store())], value=expr.args[0])]
             self.accept(";")
             return [ast.Assign(targets=[ast.Name(id=self.param_map.get(nm, nm), ctx=ast.Store())], value=expr) for nm in names]
         kind, peeked = self.peek()
@@ -557,6 +566,26 @@ class GoParserCoreMixin:
                 while self.accept(","):
                     values.append(self.expression())
                 expr = ast.Tuple(elts=values, ctx=ast.Load())
+            if (len(targets) == 2 and isinstance(targets[0], ast.Name) and targets[0].id != "_"
+                    and isinstance(targets[1], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "__go_regexp_compile"
+                    and len(expr.args) == 1):
+                self.regexp_seq += 1
+                pat_name = f"__go_rxpat_{self.regexp_seq}"
+                self.regexp_vars[targets[0].id] = pat_name
+                pat_expr = expr.args[0]
+                ok_expr = ast.Call(func=ast.Name(id="__go_regexp_compile_ok", ctx=ast.Load()), args=[pat_expr], keywords=[])
+                self.accept(";")
+                return [ast.Assign(targets=[ast.Name(id=pat_name, ctx=ast.Store())], value=pat_expr),
+                        ast.Assign(targets=[targets[1]], value=ok_expr)]
+            if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Name) and expr.func.id == "__go_regexp_must_compile"
+                    and len(expr.args) == 1):
+                self.regexp_seq += 1
+                pat_name = f"__go_rxpat_{self.regexp_seq}"
+                self.regexp_vars[targets[0].id] = pat_name
+                self.accept(";")
+                return ast.Assign(targets=[ast.Name(id=pat_name, ctx=ast.Store())], value=expr.args[0])
             if (len(targets) == 1 and isinstance(targets[0], ast.Name) and isinstance(expr, ast.Call)
                     and isinstance(expr.func, ast.Name) and expr.func.id == "__go_new_replacer"
                     and len(expr.args) >= 2 and len(expr.args) % 2 == 0):

@@ -217,6 +217,11 @@ class PyTranslator(PyExprMixin, PyJsonMixin, PyAssignMixin, PyControlMixin, PyCa
                 return self.regex_match_code(pat, node.args[0])
             if isinstance(pat, str) and node.func.attr == "ReplaceAllString" and len(node.args) == 2:
                 return self.regex_replace_code(pat, node.args[0], node.args[1])
+            if isinstance(pat, str) and node.func.attr == "ReplaceAllStringFunc" and len(node.args) == 2:
+                sc, st = self.expr(node.args[0])
+                if st != "str":
+                    raise UnsupportedDraft("regex ReplaceAllStringFunc needs str")
+                return self.regex_replace_func_code(blood_literal(pat), sc, node.args[1], self.fresh("go_rf"))
             if isinstance(pat, str) and len(node.args) == 1:
                 found = find_pattern(node.func.attr, pat, self, node)
                 if found is not None:
