@@ -14216,3 +14216,18 @@ class GoNamedStructSliceRuntimeTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoCoverageTablesRegexTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_coverage_tables_regex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module coverageprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "regexp"\n\nvar rePytestCovHeader = regexp.MustCompile(`^\\s*Name\\s+Stmts\\s+Miss\\s+Cover\\b`)\nvar reJestCovHeader = regexp.MustCompile(`^\\s*File\\s*\\|.*% Stmts`)\n\nfunc classifyLine(line string) string {\n\tif rePytestCovHeader.MatchString(line) {\n\t\treturn "pytest"\n\t}\n\tif reJestCovHeader.MatchString(line) {\n\t\treturn "jest"\n\t}\n\treturn "none"\n}\n\nfunc C1(s string) string {\n\treturn classifyLine(s) + ":" + classifyLine("Name  Stmts  Miss  Cover  Missing") + ":" + classifyLine("File | % Stmts | % Branch | % Funcs | % Lines") + ":" + classifyLine("  File|Stmts")\n}\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

@@ -1175,3 +1175,83 @@ def replace_style_block(self, sc, rc, pfx):
 
 REPLACE_HANDLERS[r"(?is)<script[^>]*>.*?</script>"] = replace_script_block
 REPLACE_HANDLERS[r"(?is)<style[^>]*>.*?</style>"] = replace_style_block
+
+
+def _cov_ws_cond(var):
+    return f"({var} == 32i64 || {var} == 9i64 || {var} == 10i64 || {var} == 12i64 || {var} == 13i64)"
+
+def _cov_word_cond(var):
+    return f"(({var} >= 48i64 && {var} <= 57i64) || ({var} >= 65i64 && {var} <= 90i64) || {var} == 95i64 || ({var} >= 97i64 && {var} <= 122i64))"
+
+
+def _cov_lit_cond(s_, base_expr, lit):
+    return " && ".join(
+        f"{s_}.byte(({base_expr} + {idx}i64).to_u64()).to_i64() == {ord(ch)}i64"
+        for idx, ch in enumerate(lit)
+    )
+
+
+def match_pytest_cov_header(self, ac, pfx):
+    s_ = pfx + "_s"
+    i_, n_, ok_, j_ = pfx + "_i", pfx + "_n", pfx + "_ok", pfx + "_j"
+    ws = lambda name: _cov_ws_cond(f"{s_}.byte({name}.to_u64()).to_i64()")
+    wcond = lambda name: _cov_word_cond(f"{s_}.byte({name}.to_u64()).to_i64()")
+    lines = [
+        f"({{ let {s_}: str = ({ac}).clone()",
+        f"    let {n_}: i64 = {s_}.len().to_i64()",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} < {n_} && {ws(i_)} {{ {i_} = {i_} + 1i64 }}",
+        f"    let {ok_}: bool = false",
+        f"    if {i_} + 4i64 <= {n_} && {_cov_lit_cond(s_, i_, 'Name')} {{",
+        f"        {i_} = {i_} + 4i64",
+        f"        let {j_}: i64 = {i_}",
+        f"        while {j_} < {n_} && {ws(j_)} {{ {j_} = {j_} + 1i64 }}",
+        f"        if {j_} > {i_} && {j_} + 5i64 <= {n_} && {_cov_lit_cond(s_, j_, 'Stmts')} {{",
+        f"            {i_} = {j_} + 5i64",
+        f"            {j_} = {i_}",
+        f"            while {j_} < {n_} && {ws(j_)} {{ {j_} = {j_} + 1i64 }}",
+        f"            if {j_} > {i_} && {j_} + 4i64 <= {n_} && {_cov_lit_cond(s_, j_, 'Miss')} {{",
+        f"                {i_} = {j_} + 4i64",
+        f"                {j_} = {i_}",
+        f"                while {j_} < {n_} && {ws(j_)} {{ {j_} = {j_} + 1i64 }}",
+        f"                if {j_} > {i_} && {j_} + 5i64 <= {n_} && {_cov_lit_cond(s_, j_, 'Cover')} {{",
+        f"                    let {pfx}_e: i64 = {j_} + 5i64",
+        f"                    if {pfx}_e == {n_} || !{wcond(f'{pfx}_e')} {{ {ok_} = true }}",
+        f"                }}",
+        f"            }}",
+        f"        }}",
+        f"    }}",
+        f"    {ok_}\n}})",
+    ]
+    return "\n".join(lines), "bool"
+
+
+def match_jest_cov_header(self, ac, pfx):
+    s_ = pfx + "_s"
+    i_, n_, ok_, k_ = pfx + "_i", pfx + "_n", pfx + "_ok", pfx + "_k"
+    ws = lambda name: _cov_ws_cond(f"{s_}.byte({name}.to_u64()).to_i64()")
+    lines = [
+        f"({{ let {s_}: str = ({ac}).clone()",
+        f"    let {n_}: i64 = {s_}.len().to_i64()",
+        f"    let {i_}: i64 = 0i64",
+        f"    while {i_} < {n_} && {ws(i_)} {{ {i_} = {i_} + 1i64 }}",
+        f"    let {ok_}: bool = false",
+        f"    if {i_} + 4i64 <= {n_} && {_cov_lit_cond(s_, i_, 'File')} {{",
+        f"        {i_} = {i_} + 4i64",
+        f"        while {i_} < {n_} && {ws(i_)} {{ {i_} = {i_} + 1i64 }}",
+        f"        if {i_} < {n_} && {s_}.byte({i_}.to_u64()).to_i64() == 124i64 {{",
+        f"            let {k_}: i64 = {i_} + 1i64",
+        f"            while {k_} + 7i64 <= {n_} {{",
+        f"                if {s_}.byte({k_}.to_u64()).to_i64() == 10i64 {{ break }}",
+        f"                if {_cov_lit_cond(s_, k_, '% Stmts')} {{ {ok_} = true; break }}",
+        f"                {k_} = {k_} + 1i64",
+        f"            }}",
+        f"        }}",
+        f"    }}",
+        f"    {ok_}\n}})",
+    ]
+    return "\n".join(lines), "bool"
+
+
+MATCH_HANDLERS[r"^\s*Name\s+Stmts\s+Miss\s+Cover\b"] = match_pytest_cov_header
+MATCH_HANDLERS[r"^\s*File\s*\|.*% Stmts"] = match_jest_cov_header
