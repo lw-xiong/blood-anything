@@ -14246,3 +14246,18 @@ class GoParseFloatArgHoistTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoEffectPropagationAndLoopMutationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_effect_propagation_and_loop_mutation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module effectprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport (\n\t"strconv"\n\t"strings"\n)\n\nfunc parsePct(s string) (float64, bool) {\n\tparts := strings.Split(s, "|")\n\tif len(parts) < 2 {\n\t\treturn 0, false\n\t}\n\tv, err := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)\n\tif err != nil {\n\t\treturn 0, false\n\t}\n\treturn v, true\n}\n\nfunc skipPairs(s string) int64 {\n\tparts := strings.Split(s, ",")\n\tn := int64(0)\n\tfor k := 0; k < len(parts); k++ {\n\t\tif parts[k] == "skip" {\n\t\t\tk = k + 1\n\t\t} else {\n\t\t\tn++\n\t\t}\n\t}\n\treturn n\n}\n\nfunc C1(s string) float64 {\n\tv, _ := parsePct(s)\n\treturn v + float64(skipPairs(s))\n}\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

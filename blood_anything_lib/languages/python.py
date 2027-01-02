@@ -182,7 +182,7 @@ class PyTranslator:
     OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}
     CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 
-    def __init__(self, param_types, return_type, drop_first=0, fails=False, defaults=None, functions=None, constants=None):
+    def __init__(self, param_types, return_type, drop_first=0, fails=False, defaults=None, functions=None, constants=None, question_calls=False):
         self.types = dict(param_types)
         self.params = {name for name in param_types if name != "__fn_name__"}
         self.ret = return_type
@@ -192,6 +192,7 @@ class PyTranslator:
         self.needs = set()
         self.defaults = dict(defaults or {})
         self.functions = dict(functions or {})
+        self.question_calls = question_calls
         self.constants = dict(constants or {})
         self.float_maps = {}
         self._tmp_counter = 0
@@ -1585,7 +1586,8 @@ class PyTranslator:
                         parts.append(f"{code}.clone()")
                     else:
                         parts.append(code)
-                return f"{fn_name}({', '.join(parts)})", ret_type
+                q = "?" if self.question_calls else ""
+                return f"{fn_name}({', '.join(parts)}){q}", ret_type
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
@@ -2862,7 +2864,8 @@ class PyTranslator:
                     fn_name, ret_type = self.functions[closure_node.func.id]
                     if ret_type != "bool":
                         raise UnsupportedDraft("Func predicate must return bool")
-                    pred_code, pred_type = f"{fn_name}({code_var})", "bool"
+                    q = "?" if self.question_calls else ""
+                    pred_code, pred_type = f"{fn_name}({code_var}){q}", "bool"
                 else:
                     pred_code, pred_type = self.inline_closure_expr(closure_node, arg_codes=[(code_var, "i64")])
                 if pred_type != "bool":
@@ -3876,7 +3879,8 @@ class PyTranslator:
                         parts.append(f"{code}.clone()")
                     else:
                         parts.append(code)
-                return f"{fn_name}({', '.join(parts)})", ret_type
+                q = "?" if self.question_calls else ""
+                return f"{fn_name}({', '.join(parts)}){q}", ret_type
             if name not in ("len", "bool", "abs", "sqrt", "atan2", "min", "max", "str", "int", "float", "trunc", "set", "range", "sum"):
                 raise UnsupportedDraft(f"unresolved dependency: {name}")
             raise UnsupportedDraft(f"unsupported call {name}")

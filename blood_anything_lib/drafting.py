@@ -194,7 +194,7 @@ def draft_unit(project, info):
             type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
             type_map["__fn_name__"] = info["blood_fn"]
             functions, constants = go_module_lookups(project, info)
-            code = PyTranslator(type_map, info["return_type"], fails=bool(info.get("errors")), functions=functions, constants=constants).translate(template)
+            code = PyTranslator(type_map, info["return_type"], fails=True, functions=functions, constants=constants, question_calls=True).translate(template)
         except UnsupportedDraft as error:
             return None, error.reason
         return code, None

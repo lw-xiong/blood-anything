@@ -55,7 +55,7 @@ def stub_for(info):
     )
     ret = info["return_type"]
     zero = blood_zero(ret)
-    fails = " fails { PortError }" if info.get("errors") else ""
+    fails = " fails { PortError }" if info.get("errors") or info.get("backend") == "go" else ""
     return f"pub fn {info['blood_fn']}({args}) -> {blood_type(ret)}{fails} {{\n    // stub\n    {zero}\n}}"
 
 
@@ -148,11 +148,7 @@ def tests_for_entry(key, info, env_wrap=False):
     for index, record in enumerate(info.get("records", []), start=1):
         title = blood_literal(f"{key} case {index}")
         setup, args = map_setup(record["args"], arg_types, f"a{index}")
-        call = f"{fn}({args})?{'' if False else ''}"
-        if fails:
-            call = f"{fn}({args})?"
-        else:
-            call = f"{fn}({args})"
+        call = f"{fn}({args})?"
         if map_result:
             variable = f"got_{index}"
             key_type, value_type = map_parts(return_type)
@@ -241,7 +237,7 @@ def prepare(project, state, unit, info, write_tests_now=True):
     info["blood_fn"] = allocate_blood_fn(unit, state)
     stub = stub_for(info)
     if not re.search(rf"\bpub\s+fn\s+{re.escape(info['blood_fn'])}\b", port_text):
-        if info.get("errors"):
+        if info.get("errors") or info.get("backend") == "go":
             port_text = ensure_port_error(port_text)
         port_text = port_text.rstrip() + "\n\n" + stub + "\n"
         write_text(port_path, port_text)

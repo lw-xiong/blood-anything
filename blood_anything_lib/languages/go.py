@@ -499,6 +499,11 @@ class GoParser:
             and cond.left.id == expected_var
             and ((step > 0 and isinstance(cond.ops[0], (ast.Lt, ast.LtE))) or (step < 0 and isinstance(cond.ops[0], (ast.Gt, ast.GtE))))
         )
+        if simple and any(
+            isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == expected_var for t in node.targets)
+            for node in ast.walk(ast.Module(body=body, type_ignores=[]))
+        ):
+            simple = False
         if not simple:
             if any(isinstance(node, ast.Continue) for node in ast.walk(ast.Module(body=body, type_ignores=[]))):
                 raise UnsupportedDraft("unsupported Go for condition")
