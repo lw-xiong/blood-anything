@@ -14156,3 +14156,18 @@ class GoOsArgsTests(unittest.TestCase):
                 self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
             state = json.loads((project / ".blood-anything/state.json").read_text())
             self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)
+
+
+class GoOsRenameNotExistTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("go"), "go toolchain not installed")
+    def test_go_os_is_not_exist_and_rename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "go.mod").write_text("module renameprobe\n\ngo 1.22\n")
+            go_src = 'package app\n\nimport "os"\n\nfunc renameAppLog(path, archive string) bool {\n\t_, err := os.Lstat(archive)\n\treturn os.IsNotExist(err) && os.Rename(path, archive) == nil\n}\n\nfunc R1(s string) bool { return renameAppLog("/nonexistent/source.log", "/nonexistent/archive.log") }\n'
+            (project / "app.go").write_text(go_src)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ba.cmd_transfuse(argparse.Namespace(project=str(project), inputs=None, adapter=None, refresh=True, timeout=60, only=None)), 0)
+                self.assertEqual(ba.cmd_draft(argparse.Namespace(project=str(project), language="go", json=True)), 0)
+            state = json.loads((project / ".blood-anything/state.json").read_text())
+            self.assertEqual(ba.run_gate(project, state, held_out=0, timeout=60), 0)

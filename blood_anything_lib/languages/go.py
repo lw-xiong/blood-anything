@@ -2121,8 +2121,8 @@ class GoParser:
                           "UserHomeDir": "__go_user_home_dir", "Geteuid": "__go_geteuid",
                           "ReadFile": "__go_read_file", "Hostname": "__go_hostname",
                           "Stat": "__go_stat", "Lstat": "__go_stat", "Readlink": "__go_read_link",
-                          "MkdirAll": "__go_mkdir_all"}
-                expected = 0 if oname in ("UserHomeDir", "Geteuid", "Hostname") else 2 if oname == "MkdirAll" else 1
+                          "MkdirAll": "__go_mkdir_all", "IsNotExist": "__go_is_not_exist", "Rename": "__go_rename"}
+                expected = 0 if oname in ("UserHomeDir", "Geteuid", "Hostname") else 2 if oname in ("MkdirAll", "Rename") else 1
                 if oname not in os_map or len(oargs) != expected:
                     raise UnsupportedDraft(f"unsupported os.{oname}")
                 return ast.Call(func=ast.Name(id=os_map[oname], ctx=ast.Load()), args=oargs, keywords=[])

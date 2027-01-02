@@ -2342,11 +2342,23 @@ class PyTranslator:
                     "(try { let go_st = std.sys.Fs.stat((" + pc + ").clone())?; "
                     "let go_md: i64 = ((if (go_st.mode & 0xF000u16) == 0x2000u16 { 2097152i64 } else { 0i64 }) | (go_st.mode & 0x1FFu16).to_i64()); "
                     "((match go_st.kind { std.sys.FileKind.Dir => true, _ => false }, go_st.len.to_i64(), go_md), true) } "
-                    "catch { std.sys.IoError { .. } => ((false, 0i64), false) })",
+                    "catch { std.sys.IoError { .. } => ((false, 0i64, 0i64), false) })",
                     "tuple<fileinfo, bool>",
                 )
             if name == "__go_fnv_new32a" and not node.args and not node.keywords:
                 return "2166136261i64", "fnv32"
+            if name == "__go_is_not_exist" and len(node.args) == 1 and not node.keywords:
+                ec, et = self.expr(node.args[0])
+                if et != "bool":
+                    raise UnsupportedDraft("os.IsNotExist needs error result")
+                return f"(!{ec})", "bool"
+            if name == "__go_rename" and len(node.args) == 2 and not node.keywords:
+                ac, at = self.expr(node.args[0])
+                bc, bt = self.expr(node.args[1])
+                if at != "str" or bt != "str":
+                    raise UnsupportedDraft("os.Rename needs str paths")
+                self.needs.add("std.sys.Fs")
+                return f"(try {{ std.sys.Fs.rename(({ac}).clone(), ({bc}).clone())?; true }} catch {{ std.sys.IoError {{ .. }} => false }})", "bool"
             if name == "__go_mkdir_all" and len(node.args) == 2 and not node.keywords:
                 pc, pt = self.expr(node.args[0])
                 if pt != "str":
