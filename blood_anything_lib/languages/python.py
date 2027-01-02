@@ -3035,7 +3035,7 @@ class PyTranslator:
             if name == "__go_format_int" and len(node.args) == 2 and not node.keywords:
                 x_code, x_type = self.expr(node.args[0])
                 base_node = node.args[1]
-                if x_type != "i64" or not (isinstance(base_node, ast.Constant) and isinstance(base_node.value, int) and base_node.value in (2, 8, 16, 36)):
+                if x_type != "i64" or not (isinstance(base_node, ast.Constant) and isinstance(base_node.value, int) and base_node.value in (2, 8, 10, 16, 36)):
                     raise UnsupportedDraft("FormatInt base")
                 base = base_node.value
                 value = self.fresh("go_fiv")
@@ -3563,8 +3563,7 @@ class PyTranslator:
                     raw_nested = self.constants.get(node.args[0].id)
                     if (isinstance(raw_nested, dict) and raw_nested
                             and all(isinstance(row, dict) for row in raw_nested.values())
-                            and any(any(isinstance(vv, (list, dict)) for vv in row.values())
-                                    for row in raw_nested.values())):
+                            and all(isinstance(vv, (list, dict)) for row in raw_nested.values() for vv in row.values())):
                         vals = [vv for row in raw_nested.values() for vv in row.values()]
                         sample = vals[0]
                         if isinstance(sample, list):
@@ -4017,38 +4016,46 @@ class PyTranslator:
                 for code, _btype in args[1:]:
                     expr = f"(if {code} {op} {expr} {{ {code} }} else {{ {expr} }})"
                 return expr, args[0][1]
+            if name == "__go_string" and len(args) == 1:
+                target_type = args[0][1]
+                if target_type == "i64":
+                    c = args[0][0]
+                    if c.isdigit() or (c.startswith("-") and c[1:].isdigit()):
+                        c = f"{c}i64"
+                    v = self.fresh("go_sc")
+                    return (
+                        f'({{ let {v}: i64 = {c}; let {v}_b: str = ""; '
+                        f'if {v} >= 0i64 && {v} <= 1114111i64 && !({v} >= 55296i64 && {v} <= 57343i64) '
+                        f'{{ std.text.push_char(mut {v}_b, std.text.Char({v}.to_u32())) }} '
+                        f'else {{ {v}_b = "\ufffd" }}; {v}_b }})', "str"
+                    )
+                if target_type == "bytes":
+                    return f"(std.text.from_utf8_lossy({args[0][0]}))", "str"
+                if target_type == "str":
+                    return args[0]
+                if target_type == "list<i64>":
+                    lines = [
+                        "{",
+                        f"    let go_rs_items = ({args[0][0]}).clone()",
+                        "    let go_rs_out = std.bytes.Bytes.new()",
+                        "    for go_rs_ch in go_rs_items {",
+                        '        let go_rs_buf = ""',
+                        "        if go_rs_ch >= 0i64 && go_rs_ch <= 1114111i64 && !(go_rs_ch >= 55296i64 && go_rs_ch <= 57343i64) {",
+                        "            std.text.push_char(mut go_rs_buf, std.text.Char(go_rs_ch.to_u32()))",
+                        "        } else {",
+                        '            go_rs_buf = "\ufffd"',
+                        "        }",
+                        "        go_rs_out.push_str(go_rs_buf)",
+                        "    }",
+                        '    go_rs_out.to_str() ?? ""',
+                        "}",
+                    ]
+                    return "(" + "\n".join(lines) + ")", "str"
+                raise UnsupportedDraft("unsupported Go string conversion")
+            if name == "str" and len(args) == 1 and args[0][1] == "i64":
+                return self.expr(ast.Call(func=ast.Name(id="__go_format_int", ctx=ast.Load()), args=[node.args[0], ast.Constant(value=10)], keywords=[]))
             if name == "str" and len(args) == 1 and args[0][1] == "bytes":
                 return f"(std.text.from_utf8_lossy({args[0][0]}))", "str"
-            if name == "str" and len(args) == 1 and args[0][1] == "list<i64>":
-                lines = [
-                    "{",
-                    f"    let go_rs_items = ({args[0][0]}).clone()",
-                    "    let go_rs_out = std.bytes.Bytes.new()",
-                    "    for go_rs_ch in go_rs_items {",
-                    '        let go_rs_buf = ""',
-                    "        if go_rs_ch >= 0i64 && go_rs_ch <= 1114111i64 && !(go_rs_ch >= 55296i64 && go_rs_ch <= 57343i64) {",
-                    "            std.text.push_char(mut go_rs_buf, std.text.Char(go_rs_ch.to_u32()))",
-                    "        } else {",
-                    '            go_rs_buf = "�"',
-                    "        }",
-                    "        go_rs_out.push_str(go_rs_buf)",
-                    "    }",
-                    '    go_rs_out.to_str() ?? ""',
-                    "}",
-                ]
-                return "(" + "\n".join(lines) + ")", "str"
-            if name == "str" and len(args) == 1 and args[0][1] == "i64":
-                # Go string(integer) converts a rune/code point, not decimal digits.
-                c = args[0][0]
-                if c.isdigit() or (c.startswith("-") and c[1:].isdigit()):
-                    c = f"{c}i64"
-                v = self.fresh("go_sc")
-                return (
-                    f'({{ let {v}: i64 = {c}; let {v}_b: str = ""; '
-                    f'if {v} >= 0i64 && {v} <= 1114111i64 && !({v} >= 55296i64 && {v} <= 57343i64) '
-                    f'{{ std.text.push_char(mut {v}_b, std.text.Char({v}.to_u32())) }} '
-                    f'else {{ {v}_b = "�" }}; {v}_b }})', "str"
-                )
             if name == "str" and len(args) == 1 and args[0][1] == "str":
                 return args[0]
             if name == "str" and len(args) == 1 and args[0][1] == "bool":
@@ -4535,6 +4542,12 @@ class PyTranslator:
         vc, vt = self.expr(node)
         if vt not in ("i64", "f64", "bool", "str"):
             raise UnsupportedDraft("unsupported json_raw value type")
+        if vt == "i64" and vc.lstrip("-").isdigit():
+            vc = vc + "i64"
+        if vt == "f64" and vc.lstrip("-").replace(".", "", 1).isdigit():
+            if "." not in vc:
+                vc = vc + ".0"
+            vc = vc + "f64"
         parts.append(f"std.json.encode({vc})")
 
     def json_sorted_encode(self, vc):

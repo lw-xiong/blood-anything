@@ -615,7 +615,7 @@ class GoParser:
                     else:
                         raise UnsupportedDraft("unsupported Go switch")
                 base = scrutinee.args[0]
-                kind_map = {"string": "str", "bool": "bool", "float64": "f64", "float32": "f64",
+                kind_map = {"string": "__go_string", "bool": "bool", "float64": "f64", "float32": "f64",
                             "int": "i64", "int64": "i64", "int32": "i64",
                             "map[string]any": "object", "map[string]interface{}": "object",
                             "[]any": "array", "[]interface{}": "array"}

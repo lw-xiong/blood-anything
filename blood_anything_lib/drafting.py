@@ -18,6 +18,113 @@ from blood_anything_lib.recorders.ruby import (find_ruby_function, ruby_body_to_
 from blood_anything_lib.state import (load_state)
 
 
+def _go_has_external_callers(project, info):
+    path = project / info["file"]
+    try:
+        source = path.read_text(errors="replace")
+    except OSError:
+        return True
+    norm = lambda text: re.sub(r"[^a-z0-9]", "", str(text).lower())
+    name = None
+    for match in re.finditer(r"(?m)^\s*func\s+([A-Za-z_]\w*)\s*\(", source):
+        if norm(match.group(1)) == norm(info["func"]):
+            name = match.group(1)
+            break
+    if not name:
+        return True
+    pattern = re.compile(r"\b" + re.escape(name) + r"\b")
+    for go_file in project.rglob("*.go"):
+        try:
+            text = go_file.read_text(errors="replace")
+        except OSError:
+            continue
+        occurrences = len(pattern.findall(text))
+        if go_file == path:
+            occurrences -= len(re.findall(r"(?m)^\s*func\s+" + re.escape(name) + r"\b", text))
+        if occurrences > 0:
+            return True
+    return False
+
+
+def _go_catch_wildcards(code):
+    """Pass remaining error cases through when a Go function can fail PortError."""
+    index = 0
+    while True:
+        start = code.find("catch {", index)
+        if start < 0:
+            return code
+        open_brace = code.find("{", start)
+        depth = 0
+        quote = None
+        i = open_brace
+        while i < len(code):
+            ch = code[i]
+            if quote:
+                if ch == "\\" and quote != "`":
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            elif ch in ('"', "`"):
+                quote = ch
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        if i >= len(code):
+            return code
+        block = code[open_brace: i + 1]
+        try_start = code.rfind("try {", 0, start)
+        needs_wildcard = False
+        if try_start >= 0 and "_ =>" not in block:
+            t_open = code.find("{", try_start)
+            t_depth = 0
+            t_quote = None
+            j = t_open
+            while j < start:
+                ch = code[j]
+                if t_quote:
+                    if ch == "\\" and t_quote != "`":
+                        j += 2
+                        continue
+                    if ch == t_quote:
+                        t_quote = None
+                elif ch in ('"', "`"):
+                    t_quote = ch
+                elif ch == "{":
+                    t_depth += 1
+                elif ch == "}":
+                    t_depth -= 1
+                    if t_depth == 0:
+                        break
+                j += 1
+            try_body = code[t_open:j + 1]
+            needs_wildcard = "PortError" in try_body
+        if needs_wildcard:
+            before = code[:i].rstrip()
+            sep = " " if before.endswith(",") else ", "
+            code = code[:i] + sep + "_ => ? " + code[i:]
+            index = i + 16
+        else:
+            index = i + 1
+
+
+def _go_finish_code(code, strip_unused=True):
+    code = _go_catch_wildcards(code)
+    if not strip_unused:
+        return code
+    first, sep, body = code.partition("\n")
+    if " fails { PortError }" not in first:
+        return code
+    clean = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', body)
+    if "PortError" in clean or "?" in clean or "try " in clean or "fail " in clean:
+        return code
+    return first.replace(" fails { PortError }", "", 1) + sep + body
+
+
 def draft_unit(project, info):
     backend = info.get("backend", "python")
     for btype in info.get("arg_types") or []:
@@ -305,6 +412,7 @@ def draft_unit(project, info):
                         if hk != go_name:
                             h_functions2[hk] = (hv, helper_info_rets.get(hk, "str"))
                     h_code = PyTranslator(h_types, helper_ret, fails=True, functions=h_functions2, constants=constants, question_calls=True).translate(h_tmpl)
+                    h_code = _go_finish_code(h_code, strip_unused=False)
                     break
                 except UnsupportedDraft as error:
                     dep = None
@@ -340,6 +448,7 @@ def draft_unit(project, info):
                 type_map = {name: btype for name, btype in zip(info["params"], info["arg_types"])}
                 type_map["__fn_name__"] = info["blood_fn"]
                 code = PyTranslator(type_map, info["return_type"], fails=True, functions=functions, constants=constants, question_calls=True).translate(template)
+                code = _go_finish_code(code, strip_unused=not _go_has_external_callers(project, info))
                 last_error = None
                 break
             except UnsupportedDraft as error:

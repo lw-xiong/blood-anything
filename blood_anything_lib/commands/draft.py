@@ -11,7 +11,7 @@ from blood_anything_lib.commands.record import (cmd_gate, cmd_transfuse)
 from blood_anything_lib.config import (SCHEMA, __version__)
 from blood_anything_lib.drafting import (draft_unit)
 from blood_anything_lib.gate.runner import (run_gate)
-from blood_anything_lib.gate.tests import (add_env_needs, normalize_block)
+from blood_anything_lib.gate.tests import (add_env_needs, ensure_port_error, normalize_block)
 from blood_anything_lib.languages.python import (UnsupportedDraft)
 from blood_anything_lib.recorders.curated import (CURATED_BACKENDS, curated_draft_source, curated_functions)
 from blood_anything_lib.state import (load_state, write_text)
@@ -229,6 +229,8 @@ def cmd_draft(args):
         drafted.append(key)
     if not getattr(args, "dry_run", False) and drafted:
         port_text = add_env_needs(port_text)
+        if "PortError" in port_text:
+            port_text = ensure_port_error(port_text)
     dry_run = bool(getattr(args, "dry_run", False))
     if not dry_run:
         port_path.write_text(port_text)
